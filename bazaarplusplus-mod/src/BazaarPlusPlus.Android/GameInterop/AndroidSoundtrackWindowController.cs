@@ -7,6 +7,7 @@ using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using Il2Cpp;
 using Il2CppAssets.Scripts.Audio;
+using Il2CppFMOD.Studio;
 using Il2CppTheBazaar;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -30,10 +31,51 @@ internal sealed class AndroidSoundtrackSessionRegistry
     private readonly Dictionary<string, int> _externalProtectedBanks = new(StringComparer.Ordinal);
     private nint _activeManagerPtr;
     private AndroidSoundtrackManagerState? _activeState;
+    private long _nextSeq;
+    private long _latestLifecycleSeq;
+    private long _latestPlaySeq;
+
+    public long NextSequence()
+    {
+        lock (_lock)
+            return ++_nextSeq;
+    }
+
+    public bool TryAdvanceLifecycleSequence(long seq)
+    {
+        lock (_lock)
+        {
+            if (seq < _latestLifecycleSeq)
+                return false;
+            _latestLifecycleSeq = seq;
+            if (seq > _latestPlaySeq)
+                _latestPlaySeq = seq;
+            return true;
+        }
+    }
+
+    public bool TryAdvancePlaySequence(long seq)
+    {
+        lock (_lock)
+        {
+            if (seq < _latestLifecycleSeq || seq < _latestPlaySeq)
+                return false;
+            _latestPlaySeq = seq;
+            return true;
+        }
+    }
+
+    public bool IsLifecycleSequenceCurrent(long seq)
+    {
+        lock (_lock)
+            return seq >= _latestLifecycleSeq;
+    }
 
     public AndroidSoundtrackManagerState BeginStateForManager(
         nint managerPointer,
-        Action? releaseHandle = null
+        object? manager = null,
+        Action? releaseHandle = null,
+        bool canReleaseReplacedHandleOnCurrentThread = false
     )
     {
         AndroidSoundtrackManagerState? replaced = null;
@@ -42,21 +84,17 @@ internal sealed class AndroidSoundtrackSessionRegistry
         {
             if (_activeState != null && _activeManagerPtr == managerPointer)
             {
-                if (releaseHandle != null)
-                    _activeState.AttachReleaseHandle(releaseHandle);
+                _activeState.AttachManager(manager, releaseHandle);
                 return _activeState;
             }
 
             replaced = _activeState;
-            current = new AndroidSoundtrackManagerState(releaseHandle);
+            current = new AndroidSoundtrackManagerState(manager, releaseHandle);
             _activeManagerPtr = managerPointer;
             _activeState = current;
         }
         if (replaced != null)
-        {
-            replaced.CancelSessionCts();
-            replaced.Ownership.InvalidateSoundtrackSession();
-        }
+            RetireState(replaced, canReleaseReplacedHandleOnCurrentThread);
         return current;
     }
 
@@ -70,6 +108,7 @@ internal sealed class AndroidSoundtrackSessionRegistry
 
     public AndroidSoundtrackManagerState? TryGetOrAdoptState(
         nint managerPointer,
+        object? manager = null,
         Action? releaseHandle = null
     )
     {
@@ -79,15 +118,45 @@ internal sealed class AndroidSoundtrackSessionRegistry
             {
                 if (_activeManagerPtr != managerPointer)
                     return null;
-                if (releaseHandle != null)
-                    _activeState.AttachReleaseHandle(releaseHandle);
+                _activeState.AttachManager(manager, releaseHandle);
                 return _activeState;
             }
 
-            var created = new AndroidSoundtrackManagerState(releaseHandle);
+            var created = new AndroidSoundtrackManagerState(manager, releaseHandle);
             _activeManagerPtr = managerPointer;
             _activeState = created;
             return created;
+        }
+    }
+
+    public bool IsActiveEntry(AndroidSoundtrackManagerState entry)
+    {
+        lock (_lock)
+            return ReferenceEquals(_activeState, entry);
+    }
+
+    // Only the currently active entry may claim a playlist handle release, preventing a replaced
+    // M1 entry's stale cancellation continuation from releasing a re-created M1 entry's handle.
+    public bool TryClaimActivePlaylistHandleRelease(
+        AndroidSoundtrackManagerState entry,
+        int session
+    )
+    {
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_activeState, entry))
+                return false;
+            return entry.Ownership.TryClaimPlaylistHandleRelease(session);
+        }
+    }
+
+    public bool TryClaimActiveAnyPlaylistHandleRelease(AndroidSoundtrackManagerState entry)
+    {
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_activeState, entry))
+                return false;
+            return entry.Ownership.TryClaimAnyPlaylistHandleRelease();
         }
     }
 
@@ -117,6 +186,14 @@ internal sealed class AndroidSoundtrackSessionRegistry
             return new HashSet<string>(_externalProtectedBanks.Keys, StringComparer.Ordinal);
     }
 
+    public bool IsExternalBankProtected(string? bankName)
+    {
+        if (string.IsNullOrEmpty(bankName))
+            return false;
+        lock (_lock)
+            return _externalProtectedBanks.ContainsKey(bankName!);
+    }
+
     public HashSet<string> SnapshotPendingMusicBanks(nint managerPointer)
     {
         AndroidSoundtrackManagerState? state;
@@ -135,16 +212,25 @@ internal sealed class AndroidSoundtrackSessionRegistry
             _activeState = null;
             _activeManagerPtr = 0;
             _externalProtectedBanks.Clear();
+            _latestLifecycleSeq = ++_nextSeq;
+            _latestPlaySeq = _latestLifecycleSeq;
         }
-        if (previous == null)
-            return;
+        if (previous != null)
+            RetireState(previous, canReleaseHandleOnCurrentThread);
+    }
 
-        previous.CancelSessionCts();
-        previous.Ownership.InvalidateSoundtrackSession();
-        if (
-            canReleaseHandleOnCurrentThread && previous.Ownership.TryClaimAnyPlaylistHandleRelease()
-        )
-            previous.TryInvokeReleaseHandle();
+    private static void RetireState(
+        AndroidSoundtrackManagerState state,
+        bool canReleaseHandleOnCurrentThread
+    )
+    {
+        state.CancelSessionCts();
+        state.Ownership.InvalidateSoundtrackSession();
+        if (canReleaseHandleOnCurrentThread && state.Ownership.TryClaimAnyPlaylistHandleRelease())
+            state.TryInvokeReleaseHandle();
+        else
+            state.Ownership.MarkPlaylistHandleRelinquished();
+        state.DetachManager();
     }
 
     private void IncrementExternalLocked(string? bankName)
@@ -168,28 +254,44 @@ internal sealed class AndroidSoundtrackSessionRegistry
 
 internal sealed class AndroidSoundtrackManagerState
 {
-    private readonly object _ctsLock = new();
+    private readonly object _sync = new();
+    private object? _managerRef;
     private Action? _releaseHandle;
     private CancellationTokenSource? _sessionCts;
     private CancellationToken _sessionToken = CancellationToken.None;
 
-    public AndroidSoundtrackManagerState(Action? releaseHandle = null)
+    public AndroidSoundtrackManagerState(object? manager = null, Action? releaseHandle = null)
     {
+        _managerRef = manager;
         _releaseHandle = releaseHandle;
     }
 
     public MusicBankOwnershipState Ownership { get; } = new();
 
-    public void AttachReleaseHandle(Action releaseHandle)
+    public void AttachManager(object? manager, Action? releaseHandle)
     {
-        lock (_ctsLock)
-            _releaseHandle = releaseHandle;
+        lock (_sync)
+        {
+            if (manager != null)
+                _managerRef = manager;
+            if (releaseHandle != null)
+                _releaseHandle = releaseHandle;
+        }
+    }
+
+    public void DetachManager()
+    {
+        lock (_sync)
+        {
+            _managerRef = null;
+            _releaseHandle = null;
+        }
     }
 
     public void TryInvokeReleaseHandle()
     {
         Action? release;
-        lock (_ctsLock)
+        lock (_sync)
             release = _releaseHandle;
         release?.Invoke();
     }
@@ -198,7 +300,7 @@ internal sealed class AndroidSoundtrackManagerState
     {
         get
         {
-            lock (_ctsLock)
+            lock (_sync)
                 return _sessionToken;
         }
     }
@@ -207,7 +309,7 @@ internal sealed class AndroidSoundtrackManagerState
     {
         CancellationTokenSource? previous;
         CancellationToken token;
-        lock (_ctsLock)
+        lock (_sync)
         {
             previous = _sessionCts;
             var next = new CancellationTokenSource();
@@ -222,7 +324,7 @@ internal sealed class AndroidSoundtrackManagerState
     public void CancelSessionCts()
     {
         CancellationTokenSource? previous;
-        lock (_ctsLock)
+        lock (_sync)
         {
             previous = _sessionCts;
             _sessionCts = null;
@@ -273,11 +375,62 @@ internal static class AndroidSoundtrackWindowController
 
     internal static void StartLoadSoundtrack(SoundManager? manager, SoundtrackSO? boardSoundtrack)
     {
+        var seq = Registry.NextSequence();
         if (!AndroidMainThread.Host.IsCurrentThread)
         {
-            AndroidMainThread.Host.Post(_ => StartLoadSoundtrack(manager, boardSoundtrack), null);
+            AndroidMainThread.Host.Post(
+                _ => StartLoadSoundtrackOnMain(manager, boardSoundtrack, seq),
+                null
+            );
             return;
         }
+        StartLoadSoundtrackOnMain(manager, boardSoundtrack, seq);
+    }
+
+    internal static void OnSoundtrackTrackPlayed(SoundManager? manager, uint trackIndex)
+    {
+        var seq = Registry.NextSequence();
+        if (!AndroidMainThread.Host.IsCurrentThread)
+        {
+            AndroidMainThread.Host.Post(
+                _ => OnSoundtrackTrackPlayedOnMain(manager, trackIndex, seq),
+                null
+            );
+            return;
+        }
+        OnSoundtrackTrackPlayedOnMain(manager, trackIndex, seq);
+    }
+
+    internal static void OnSoundtrackUnloaded(SoundManager? manager)
+    {
+        var seq = Registry.NextSequence();
+        if (!AndroidMainThread.Host.IsCurrentThread)
+        {
+            AndroidMainThread.Host.Post(_ => OnSoundtrackUnloadedOnMain(manager, seq), null);
+            return;
+        }
+        OnSoundtrackUnloadedOnMain(manager, seq);
+    }
+
+    internal static void OnMenuAudioStarted(SoundMenuHandler? handler)
+    {
+        var seq = Registry.NextSequence();
+        if (!AndroidMainThread.Host.IsCurrentThread)
+        {
+            AndroidMainThread.Host.Post(_ => OnMenuAudioStartedOnMain(handler, seq), null);
+            return;
+        }
+        OnMenuAudioStartedOnMain(handler, seq);
+    }
+
+    private static void StartLoadSoundtrackOnMain(
+        SoundManager? manager,
+        SoundtrackSO? boardSoundtrack,
+        long seq
+    )
+    {
+        if (!AndroidSoundtrackPatchGate.IsActive || !Registry.TryAdvanceLifecycleSequence(seq))
+            return;
 
         if (!IsAlive(manager))
             return;
@@ -289,16 +442,66 @@ internal static class AndroidSoundtrackWindowController
         }
 
         using (AndroidMainThread.Host.Enter())
-            _ = LoadSoundtrackWindowedAsync(manager!, boardSoundtrack!);
+        {
+            if (IsCombatAudioActive(manager!))
+                _ = DeferLoadUntilCombatEndsAsync(manager!, boardSoundtrack!, seq);
+            else
+                _ = LoadSoundtrackWindowedAsync(manager!, boardSoundtrack!);
+        }
     }
 
-    internal static void OnSoundtrackTrackPlayed(SoundManager? manager, uint trackIndex)
+    private static async Task DeferLoadUntilCombatEndsAsync(
+        SoundManager manager,
+        SoundtrackSO boardSoundtrack,
+        long seq
+    )
     {
-        if (!AndroidMainThread.Host.IsCurrentThread)
+        try
         {
-            AndroidMainThread.Host.Post(_ => OnSoundtrackTrackPlayed(manager, trackIndex), null);
-            return;
+            await AndroidMainThread.Host.WhenAsync(
+                () =>
+                    !AndroidSoundtrackPatchGate.IsActive
+                    || !Registry.IsLifecycleSequenceCurrent(seq)
+                    || !IsAlive(manager)
+                    || !IsAlive(boardSoundtrack)
+                    || SoundManager._quitting
+                    || AndroidLobbyScene.IsActive()
+                    || !IsCombatAudioActive(manager),
+                Timeout.InfiniteTimeSpan
+            );
+
+            if (
+                !AndroidSoundtrackPatchGate.IsActive
+                || !Registry.IsLifecycleSequenceCurrent(seq)
+                || !IsAlive(manager)
+                || !IsAlive(boardSoundtrack)
+                || SoundManager._quitting
+                || AndroidLobbyScene.IsActive()
+            )
+                return;
+
+            await LoadSoundtrackWindowedAsync(manager, boardSoundtrack);
         }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            BppLog.WarnEvent(
+                SoundtrackLoadFailedEvent,
+                ex,
+                ("reason", "deferred_combat_load_failed")
+            );
+        }
+    }
+
+    private static void OnSoundtrackTrackPlayedOnMain(
+        SoundManager? manager,
+        uint trackIndex,
+        long seq
+    )
+    {
+        if (!AndroidSoundtrackPatchGate.IsActive || !Registry.TryAdvancePlaySequence(seq))
+            return;
 
         if (!IsAlive(manager) || SoundManager._quitting)
             return;
@@ -311,13 +514,17 @@ internal static class AndroidSoundtrackWindowController
         )
             return;
 
-        if (trackIndex >= (uint)soundtrack.MusicTracks.Length)
+        if (trackIndex >= (uint)soundtrack.MusicTracks.Length || manager.TrackIndex != trackIndex)
             return;
 
         if (manager.MusicPlayer == null || !manager.MusicPlayer.MusicEvent.isValid())
             return;
 
-        var entry = Registry.TryGetOrAdoptState(manager.Pointer, CreateHandleReleaser(manager));
+        var entry = Registry.TryGetOrAdoptState(
+            manager.Pointer,
+            manager,
+            CreateHandleReleaser(manager)
+        );
         if (entry == null)
             return;
 
@@ -338,13 +545,10 @@ internal static class AndroidSoundtrackWindowController
             );
     }
 
-    internal static void OnSoundtrackUnloaded(SoundManager? manager)
+    private static void OnSoundtrackUnloadedOnMain(SoundManager? manager, long seq)
     {
-        if (!AndroidMainThread.Host.IsCurrentThread)
-        {
-            AndroidMainThread.Host.Post(_ => OnSoundtrackUnloaded(manager), null);
+        if (!AndroidSoundtrackPatchGate.IsActive || !Registry.TryAdvanceLifecycleSequence(seq))
             return;
-        }
 
         if (!IsAlive(manager))
             return;
@@ -362,15 +566,16 @@ internal static class AndroidSoundtrackWindowController
             SweepResidualMusicBanks(manager, entry.Ownership, "unload_soundtrack");
     }
 
-    internal static void OnMenuAudioStarted(SoundManager? manager)
+    private static void OnMenuAudioStartedOnMain(SoundMenuHandler? handler, long seq)
     {
-        if (!AndroidMainThread.Host.IsCurrentThread)
-        {
-            AndroidMainThread.Host.Post(_ => OnMenuAudioStarted(manager), null);
+        if (!AndroidSoundtrackPatchGate.IsActive || !Registry.TryAdvanceLifecycleSequence(seq))
             return;
-        }
 
-        if (!IsAlive(manager) || SoundManager._quitting)
+        if (!IsAlive(handler) || SoundManager._quitting)
+            return;
+
+        var manager = handler!._soundManager;
+        if (!IsAlive(manager))
             return;
 
         var entry = Registry.TryGetState(manager!.Pointer);
@@ -387,7 +592,7 @@ internal static class AndroidSoundtrackWindowController
             return;
         }
 
-        if (entry != null && entry.Ownership.TryClaimAnyPlaylistHandleRelease())
+        if (entry != null && Registry.TryClaimActiveAnyPlaylistHandleRelease(entry))
             manager.ReleasePlaylistHandle();
 
         SweepResidualMusicBanks(manager, entry?.Ownership, "main_menu");
@@ -402,6 +607,37 @@ internal static class AndroidSoundtrackWindowController
     internal static HashSet<string> SnapshotExternalProtectedMusicBanks() =>
         Registry.SnapshotExternalProtectedMusicBanks();
 
+    internal static bool IsBankProtectedOrActiveSoundtrack(
+        SoundManager? manager,
+        string? metadataBank,
+        string? assetBank
+    )
+    {
+        if (
+            Registry.IsExternalBankProtected(metadataBank)
+            || Registry.IsExternalBankProtected(assetBank)
+        )
+            return true;
+        if (!IsAlive(manager))
+            return false;
+        var soundtrack = manager!.PlayingSoundTrackSO;
+        if (!IsAlive(soundtrack))
+            return false;
+        var pending = Registry.SnapshotPendingMusicBanks(manager.Pointer);
+        if (
+            (!string.IsNullOrEmpty(metadataBank) && pending.Contains(metadataBank!))
+            || (!string.IsNullOrEmpty(assetBank) && pending.Contains(assetBank!))
+        )
+            return true;
+        var keep = SoundtrackWindowPolicy.BuildMusicKeepSet(
+            ExtractTrackPairs(soundtrack!),
+            (int)manager.TrackIndex,
+            Registry.TryGetState(manager.Pointer)?.Ownership.GetPreloadedTrackPair()
+        );
+        return (!string.IsNullOrEmpty(metadataBank) && keep.Contains(metadataBank!))
+            || (!string.IsNullOrEmpty(assetBank) && keep.Contains(assetBank!));
+    }
+
     internal static HashSet<string> SnapshotPendingMusicBanks(SoundManager? manager)
     {
         if (!IsAlive(manager))
@@ -411,16 +647,14 @@ internal static class AndroidSoundtrackWindowController
 
     internal static void Reset() => Registry.Reset(AndroidMainThread.Host.IsCurrentThread);
 
-    private static Action CreateHandleReleaser(SoundManager manager)
-    {
-        var weak = new WeakReference<SoundManager>(manager);
-        return () =>
+    private static Action CreateHandleReleaser(SoundManager manager) =>
+        () =>
         {
-            if (weak.TryGetTarget(out var target) && IsAlive(target))
+            if (IsAlive(manager))
             {
                 try
                 {
-                    target!.ReleasePlaylistHandle();
+                    manager.ReleasePlaylistHandle();
                 }
                 catch (Exception ex)
                 {
@@ -432,7 +666,6 @@ internal static class AndroidSoundtrackWindowController
                 }
             }
         };
-    }
 
     private static async Task LoadSoundtrackWindowedAsync(
         SoundManager manager,
@@ -447,7 +680,12 @@ internal static class AndroidSoundtrackWindowController
             if (!IsAlive(manager) || SoundManager._quitting)
                 return;
 
-            entry = Registry.BeginStateForManager(manager.Pointer, CreateHandleReleaser(manager));
+            entry = Registry.BeginStateForManager(
+                manager.Pointer,
+                manager,
+                CreateHandleReleaser(manager),
+                canReleaseReplacedHandleOnCurrentThread: AndroidMainThread.Host.IsCurrentThread
+            );
             session = entry.Ownership.BeginSoundtrackSession();
             var token = entry.BeginSessionCts();
 
@@ -455,12 +693,17 @@ internal static class AndroidSoundtrackWindowController
                 entry.Ownership,
                 session,
                 token,
-                new PlaylistAdapter(manager, entry.Ownership, boardSoundtrack)
+                new PlaylistAdapter(manager, entry, boardSoundtrack, session, token)
             );
-            if (!started && IsAlive(manager) && entry.Ownership.IsCurrentSession(session))
+            if (
+                !started
+                && IsAlive(manager)
+                && Registry.IsActiveEntry(entry)
+                && entry.Ownership.IsCurrentSession(session)
+            )
             {
                 manager.PlayingSoundTrackSO = null;
-                if (entry.Ownership.TryClaimPlaylistHandleRelease(session))
+                if (Registry.TryClaimActivePlaylistHandleRelease(entry, session))
                     manager.ReleasePlaylistHandle();
                 if (!SoundManager._quitting)
                     SweepResidualMusicBanks(manager, entry.Ownership, "load_failed");
@@ -471,17 +714,22 @@ internal static class AndroidSoundtrackWindowController
             if (
                 entry != null
                 && IsAlive(manager)
-                && entry.Ownership.TryClaimPlaylistHandleRelease(session)
+                && Registry.TryClaimActivePlaylistHandleRelease(entry, session)
             )
                 manager.ReleasePlaylistHandle();
         }
         catch (Exception ex)
         {
             BppLog.WarnEvent(SoundtrackLoadFailedEvent, ex, ("reason", "load_exception"));
-            if (entry != null && IsAlive(manager) && entry.Ownership.IsCurrentSession(session))
+            if (
+                entry != null
+                && IsAlive(manager)
+                && Registry.IsActiveEntry(entry)
+                && entry.Ownership.IsCurrentSession(session)
+            )
             {
                 manager.PlayingSoundTrackSO = null;
-                if (entry.Ownership.TryClaimPlaylistHandleRelease(session))
+                if (Registry.TryClaimActivePlaylistHandleRelease(entry, session))
                     manager.ReleasePlaylistHandle();
                 if (!SoundManager._quitting)
                     SweepResidualMusicBanks(manager, entry.Ownership, "load_exception");
@@ -489,11 +737,67 @@ internal static class AndroidSoundtrackWindowController
             else if (
                 entry != null
                 && IsAlive(manager)
-                && entry.Ownership.TryClaimPlaylistHandleRelease(session)
+                && Registry.TryClaimActivePlaylistHandleRelease(entry, session)
             )
             {
                 manager.ReleasePlaylistHandle();
             }
+        }
+    }
+
+    private static async Task ResumeInitialTrackAfterCombatAsync(
+        SoundManager manager,
+        AndroidSoundtrackManagerState entry,
+        SoundtrackSO expectedSoundtrack,
+        int session,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await AndroidMainThread.Host.WhenAsync(
+                () =>
+                    !AndroidSoundtrackPatchGate.IsActive
+                    || !IsAlive(manager)
+                    || SoundManager._quitting
+                    || !Registry.IsActiveEntry(entry)
+                    || !entry.Ownership.IsCurrentSession(session)
+                    || !SameNative(manager.PlayingSoundTrackSO, expectedSoundtrack)
+                    || AndroidLobbyScene.IsActive()
+                    || !IsCombatAudioActive(manager),
+                Timeout.InfiniteTimeSpan,
+                cancellationToken
+            );
+
+            // Give native BattleMusicStoppedCallback / ReplayMusicSession.EndCombat first chance to resume.
+            await AndroidMainThread.Host.FramesAsync(2, cancellationToken);
+
+            if (
+                !AndroidSoundtrackPatchGate.IsActive
+                || !IsAlive(manager)
+                || SoundManager._quitting
+                || !Registry.IsActiveEntry(entry)
+                || !entry.Ownership.IsCurrentSession(session)
+                || !SameNative(manager.PlayingSoundTrackSO, expectedSoundtrack)
+                || AndroidLobbyScene.IsActive()
+                || IsCombatAudioActive(manager)
+            )
+                return;
+
+            if (IsAnyMusicPlaying(manager))
+                return;
+
+            manager.PlayTrack(0u);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            BppLog.WarnEvent(
+                SoundtrackLoadFailedEvent,
+                ex,
+                ("reason", "post_combat_resume_failed")
+            );
         }
     }
 
@@ -511,7 +815,7 @@ internal static class AndroidSoundtrackWindowController
         {
             await AndroidMainThread.Host.FramesAsync(2, cancellationToken);
 
-            if (!IsAlive(manager) || SoundManager._quitting)
+            if (!IsAlive(manager) || SoundManager._quitting || !Registry.IsActiveEntry(entry))
                 return;
 
             if (!entry.Ownership.IsCurrentWindow(session, windowGen))
@@ -619,6 +923,7 @@ internal static class AndroidSoundtrackWindowController
             () =>
                 !IsAlive(manager)
                 || SoundManager._quitting
+                || !Registry.IsActiveEntry(entry)
                 || !entry.Ownership.IsCurrentWindow(session, windowGen)
                 || clock.Elapsed >= NextTrackPreloadDelay,
             Timeout.InfiniteTimeSpan,
@@ -628,6 +933,7 @@ internal static class AndroidSoundtrackWindowController
         if (
             !IsAlive(manager)
             || SoundManager._quitting
+            || !Registry.IsActiveEntry(entry)
             || !entry.Ownership.IsCurrentWindow(session, windowGen)
         )
             return;
@@ -637,7 +943,7 @@ internal static class AndroidSoundtrackWindowController
             session,
             windowGen,
             candidates,
-            new PreloadAdapter(manager, entry.Ownership, expectedSoundtrack)
+            new PreloadAdapter(manager, entry, expectedSoundtrack)
         );
     }
 
@@ -746,6 +1052,15 @@ internal static class AndroidSoundtrackWindowController
         return player != null && player.MusicEvent.isValid() && player.IsCombatMusic();
     }
 
+    private static bool IsAnyMusicPlaying(SoundManager manager)
+    {
+        var player = manager.MusicPlayer;
+        if (player == null || !player.MusicEvent.isValid())
+            return false;
+        return player.MusicEvent.getPlaybackState(out var state) == Il2CppFMOD.RESULT.OK
+            && state is not (PLAYBACK_STATE.STOPPED or PLAYBACK_STATE.STOPPING);
+    }
+
     private static List<BankPair> ExtractTrackPairs(SoundtrackSO soundtrack)
     {
         var count = soundtrack.MusicTracks?.Length ?? 0;
@@ -811,11 +1126,12 @@ internal static class AndroidSoundtrackWindowController
 
     private abstract class AudioAdapter(
         SoundManager soundManager,
-        MusicBankOwnershipState musicOwnership
+        AndroidSoundtrackManagerState managerState
     ) : ISoundtrackAudioAdapter
     {
         protected SoundManager Manager { get; } = soundManager;
-        protected MusicBankOwnershipState Ownership { get; } = musicOwnership;
+        protected AndroidSoundtrackManagerState State { get; } = managerState;
+        protected MusicBankOwnershipState Ownership => State.Ownership;
 
         // Wait until the game's LoadBankAsync genuinely settles (no 30s timeout) so background
         // suspension cannot drop pending ownership before Banks registration finishes;
@@ -839,12 +1155,14 @@ internal static class AndroidSoundtrackWindowController
 
     private sealed class PlaylistAdapter(
         SoundManager manager,
-        MusicBankOwnershipState ownership,
-        SoundtrackSO boardSoundtrack
-    ) : AudioAdapter(manager, ownership), ISoundtrackPlaylistAdapter<SoundtrackSO>
+        AndroidSoundtrackManagerState state,
+        SoundtrackSO boardSoundtrack,
+        int session,
+        CancellationToken sessionToken
+    ) : AudioAdapter(manager, state), ISoundtrackPlaylistAdapter<SoundtrackSO>
     {
         public async Task<SoundtrackSO?> LoadPlaylistAsync(
-            int session,
+            int loadSession,
             CancellationToken cancellationToken
         )
         {
@@ -857,7 +1175,7 @@ internal static class AndroidSoundtrackWindowController
 
             var playlistLoadHandle = Addressables.LoadAssetAsync<SoundtrackSO>(path);
             Manager._playlistLoadHandle = playlistLoadHandle;
-            Ownership.RegisterPlaylistHandle(session);
+            Ownership.RegisterPlaylistHandle(loadSession);
 
             await AndroidMainThread.Host.WhenAsync(
                 () => !IsAlive(Manager) || SoundManager._quitting || playlistLoadHandle.IsDone,
@@ -887,7 +1205,7 @@ internal static class AndroidSoundtrackWindowController
 
         public void ReleasePlaylistHandle()
         {
-            if (IsAlive(Manager))
+            if (IsAlive(Manager) && Registry.IsActiveEntry(State))
                 Manager.ReleasePlaylistHandle();
         }
 
@@ -917,7 +1235,7 @@ internal static class AndroidSoundtrackWindowController
 
         public void PlayInitialTrack(SoundtrackSO playlist, BankPair pair, long elapsedMs)
         {
-            if (SoundManager._quitting || !IsAlive(Manager))
+            if (SoundManager._quitting || !IsAlive(Manager) || !Registry.IsActiveEntry(State))
                 return;
 
             var combatActive = IsCombatAudioActive(Manager);
@@ -934,20 +1252,29 @@ internal static class AndroidSoundtrackWindowController
                 ("resident_banks", Manager.Banks?.Count ?? 0)
             );
 
-            if (!combatActive)
+            if (combatActive)
+                _ = ResumeInitialTrackAfterCombatAsync(
+                    Manager,
+                    State,
+                    playlist,
+                    session,
+                    sessionToken
+                );
+            else
                 Manager.PlayTrack(0u);
         }
     }
 
     private sealed class PreloadAdapter(
         SoundManager manager,
-        MusicBankOwnershipState ownership,
+        AndroidSoundtrackManagerState state,
         SoundtrackSO expectedSoundtrack
-    ) : AudioAdapter(manager, ownership), ISoundtrackPreloadAdapter
+    ) : AudioAdapter(manager, state), ISoundtrackPreloadAdapter
     {
         public bool IsWindowStillValid() =>
             IsAlive(Manager)
             && !SoundManager._quitting
+            && Registry.IsActiveEntry(State)
             && SameNative(Manager.PlayingSoundTrackSO, expectedSoundtrack);
 
         public void LogException(Exception exception) =>
@@ -955,7 +1282,7 @@ internal static class AndroidSoundtrackWindowController
 
         public void OnPreloaded(PreloadCandidate candidate, long elapsedMs)
         {
-            if (!IsAlive(Manager) || SoundManager._quitting)
+            if (!IsAlive(Manager) || SoundManager._quitting || !Registry.IsActiveEntry(State))
                 return;
 
             BppLog.InfoEvent(

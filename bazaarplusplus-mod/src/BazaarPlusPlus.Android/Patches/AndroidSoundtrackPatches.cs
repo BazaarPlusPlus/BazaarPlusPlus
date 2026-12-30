@@ -87,7 +87,7 @@ internal static class AndroidSoundMenuAudioPatch
             return;
         try
         {
-            AndroidSoundtrackWindowController.OnMenuAudioStarted(__instance?._soundManager);
+            AndroidSoundtrackWindowController.OnMenuAudioStarted(__instance);
         }
         catch (Exception ex)
         {

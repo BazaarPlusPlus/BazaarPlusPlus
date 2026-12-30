@@ -41,7 +41,7 @@ public sealed class AndroidAudioBankTests
     }
 
     [Fact]
-    public void SoundtrackRegistryIsolatesStaleManagersProtectsExternalPairsReleasesOnResetAndGatesActivation()
+    public void SoundtrackRegistryPreventsStaleSequenceAndM1M2M1HandleReleaseAndGatesActivation()
     {
         var registry = new AndroidSoundtrackSessionRegistry();
         AndroidSoundtrackPatchGate.Disable();
@@ -53,48 +53,79 @@ public sealed class AndroidAudioBankTests
             AndroidSoundtrackPatchGate.Disable();
             Assert.False(AndroidSoundtrackPatchGate.IsActive);
 
-            var firstReleases = 0;
-            var first = registry.BeginStateForManager(new nint(0x1000), () => firstReleases++);
-            Assert.Same(first, registry.TryGetState(new nint(0x1000)));
-            Assert.Null(registry.TryGetState(new nint(0x9999)));
-            Assert.Null(registry.TryGetOrAdoptState(new nint(0x9999)));
+            // Queued stale unload/menu/play sequences are rejected after a newer synchronous lifecycle call.
+            var staleUnloadSeq = registry.NextSequence();
+            var stalePlaySeq = registry.NextSequence();
+            var freshLoadSeq = registry.NextSequence();
+            Assert.True(registry.TryAdvanceLifecycleSequence(freshLoadSeq));
+            Assert.False(registry.TryAdvanceLifecycleSequence(staleUnloadSeq));
+            Assert.False(registry.TryAdvancePlaySequence(stalePlaySeq));
+            var freshPlaySeq = registry.NextSequence();
+            Assert.True(registry.TryAdvancePlaySequence(freshPlaySeq));
+            Assert.False(registry.TryAdvancePlaySequence(freshLoadSeq));
 
-            var firstSession = first.Ownership.BeginSoundtrackSession();
-            first.Ownership.RegisterPlaylistHandle(firstSession);
-            var firstToken = first.BeginSessionCts();
-            Assert.False(firstToken.IsCancellationRequested);
-            Assert.Equal(firstToken, first.CurrentSessionToken);
+            // M1 -> M2 -> M1: replacing M1 releases M1's old handle once, and M1's stale entry
+            // can never release the re-created M1 entry's handle.
+            var m1HandleReleases = 0;
+            var m1First = registry.BeginStateForManager(
+                new nint(0x1000),
+                manager: new object(),
+                releaseHandle: () => m1HandleReleases++,
+                canReleaseReplacedHandleOnCurrentThread: true
+            );
+            var m1Session1 = m1First.Ownership.BeginSoundtrackSession();
+            m1First.Ownership.RegisterPlaylistHandle(m1Session1);
+            var m1Token1 = m1First.BeginSessionCts();
 
-            var secondToken = first.BeginSessionCts();
-            Assert.True(firstToken.IsCancellationRequested);
-            Assert.False(secondToken.IsCancellationRequested);
-
-            var secondReleases = 0;
-            var replaced = registry.BeginStateForManager(new nint(0x2000), () => secondReleases++);
-            Assert.NotSame(first, replaced);
-            Assert.True(secondToken.IsCancellationRequested);
-            Assert.False(first.Ownership.IsCurrentSession(firstSession));
+            var m2HandleReleases = 0;
+            var m2 = registry.BeginStateForManager(
+                new nint(0x2000),
+                manager: new object(),
+                releaseHandle: () => m2HandleReleases++,
+                canReleaseReplacedHandleOnCurrentThread: true
+            );
+            Assert.Equal(1, m1HandleReleases);
+            Assert.True(m1Token1.IsCancellationRequested);
+            Assert.False(registry.IsActiveEntry(m1First));
             Assert.Null(registry.TryGetState(new nint(0x1000)));
             Assert.Null(registry.TryGetOrAdoptState(new nint(0x1000)));
 
-            var replacedSession = replaced.Ownership.BeginSoundtrackSession();
-            replaced.Ownership.RegisterPlaylistHandle(replacedSession);
-            var replacedToken = replaced.BeginSessionCts();
-            Assert.False(replacedToken.IsCancellationRequested);
+            var m2Session = m2.Ownership.BeginSoundtrackSession();
+            m2.Ownership.RegisterPlaylistHandle(m2Session);
 
+            // Re-enter M1 with a brand new entry; M2's handle releases once on replacement.
+            var m1Reentered = registry.BeginStateForManager(
+                new nint(0x1000),
+                manager: new object(),
+                releaseHandle: () => m1HandleReleases++,
+                canReleaseReplacedHandleOnCurrentThread: true
+            );
+            Assert.Equal(1, m2HandleReleases);
+            Assert.NotSame(m1First, m1Reentered);
+            var m1Session2 = m1Reentered.Ownership.BeginSoundtrackSession();
+            m1Reentered.Ownership.RegisterPlaylistHandle(m1Session2);
+            var m1Token2 = m1Reentered.BeginSessionCts();
+
+            // Stale M1 continuation from m1First cannot claim release against m1Reentered.
+            Assert.False(registry.TryClaimActivePlaylistHandleRelease(m1First, m1Session1));
+            Assert.False(registry.TryClaimActiveAnyPlaylistHandleRelease(m1First));
+            Assert.Equal(1, m1HandleReleases);
+
+            // Refcounted external PvE music bank protection survives duplicate protects until balanced.
             registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
             registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
-            Assert.Contains("PvE", registry.SnapshotExternalProtectedMusicBanks());
+            Assert.True(registry.IsExternalBankProtected("PvE"));
             registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets");
-            Assert.Contains("PvE", registry.SnapshotExternalProtectedMusicBanks());
+            Assert.True(registry.IsExternalBankProtected("PvE"));
             registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets");
-            Assert.Empty(registry.SnapshotExternalProtectedMusicBanks());
+            Assert.False(registry.IsExternalBankProtected("PvE"));
 
+            // Reset cancels active CTS, invalidates lifecycle sequence, and releases m1Reentered's handle once.
             registry.Reset(canReleaseHandleOnCurrentThread: true);
-            Assert.True(replacedToken.IsCancellationRequested);
-            Assert.Equal(0, firstReleases);
-            Assert.Equal(1, secondReleases);
-            Assert.Empty(registry.SnapshotPendingMusicBanks(new nint(0x2000)));
+            Assert.True(m1Token2.IsCancellationRequested);
+            Assert.False(registry.IsLifecycleSequenceCurrent(freshLoadSeq));
+            Assert.Equal(2, m1HandleReleases);
+            Assert.Empty(registry.SnapshotPendingMusicBanks(new nint(0x1000)));
             Assert.NotNull(registry.TryGetOrAdoptState(new nint(0x3000)));
         }
         finally

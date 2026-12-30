@@ -103,10 +103,9 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 var track = manager.PlayingSoundTrackSO?.PVEMusicTrack;
                 if (track == null || track.EventReference.IsNull)
                     return;
-                AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(
-                    track.BankName,
-                    track.BankAssetName
-                );
+                var metadata = track.BankName;
+                var assets = track.BankAssetName;
+                AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(metadata, assets);
                 var protectedBySession = false;
                 try
                 {
@@ -114,16 +113,17 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                         !await EnsureBankAsync(
                             manager,
                             FModBank.EBankType.Music,
-                            track.BankName,
-                            track.BankAssetName,
-                            releaseOnExit: true
+                            metadata,
+                            assets,
+                            releaseOnExit: true,
+                            timeout: Timeout.InfiniteTimeSpan
                         )
                     )
                         return;
                     Session.ReleaseOnExit(() =>
                         AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
-                            track.BankName,
-                            track.BankAssetName
+                            metadata,
+                            assets
                         )
                     );
                     protectedBySession = true;
@@ -132,8 +132,8 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 {
                     if (!protectedBySession)
                         AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
-                            track.BankName,
-                            track.BankAssetName
+                            metadata,
+                            assets
                         );
                 }
             }
@@ -150,7 +150,8 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
         FModBank.EBankType type,
         string metadata,
         string assets,
-        bool releaseOnExit = false
+        bool releaseOnExit = false,
+        TimeSpan? timeout = null
     )
     {
         if (string.IsNullOrEmpty(metadata) || string.IsNullOrEmpty(assets))
@@ -161,11 +162,23 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             return true;
         var loaded = await Il2CppTasks.AwaitAsync(
             manager.LoadBankAsync(type, metadata, assets),
-            "Replay audio bank"
+            "Replay audio bank",
+            timeout: timeout
         );
         // Native RunInterrupted owns the player board and playlist, never a new opponent bank.
         if (loaded && releaseOnExit && !hadMetadata && !hadAssets)
-            Session.ReleaseOnExit(() => manager.UnloadBank(metadata, assets));
+            Session.ReleaseOnExit(() =>
+            {
+                if (
+                    type != FModBank.EBankType.Music
+                    || !AndroidSoundtrackWindowController.IsBankProtectedOrActiveSoundtrack(
+                        manager,
+                        metadata,
+                        assets
+                    )
+                )
+                    manager.UnloadBank(metadata, assets);
+            });
         return loaded;
     }
 
