@@ -27,7 +27,7 @@
       android:hardwareAccelerated="true"
       tools:replace="android:appComponentFactory"
       tools:ignore="DataExtractionRules,MissingApplicationIcon">
-    <!-- Declares Android Game Mode support without opting out of platform interventions. -->
+    <!-- Declares Android Game Mode config; both flags false let platform/OEM interventions apply. -->
     <meta-data
         android:name="android.game_mode_config"
         android:resource="@xml/game_mode_config" />

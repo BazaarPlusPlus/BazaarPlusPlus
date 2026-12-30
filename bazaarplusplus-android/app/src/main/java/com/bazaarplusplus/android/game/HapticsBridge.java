@@ -1,10 +1,10 @@
 package com.bazaarplusplus.android.game;
 
 import android.annotation.SuppressLint;
-import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -63,6 +63,10 @@ public final class HapticsBridge {
             this.delayMs = delayMs;
         }
     }
+
+    private static final int LEGACY_TOUCH_DISABLED = 0;
+    private static final int LEGACY_TOUCH_ENABLED = 1;
+    private static final int LEGACY_TOUCH_UNREADABLE = -1;
 
     private static final Object LOCK = new Object();
     private static final AtomicInteger GENERATION = new AtomicInteger();
@@ -336,27 +340,28 @@ public final class HapticsBridge {
         if (decor == null || !decor.isAttachedToWindow() || !decor.hasWindowFocus()) return false;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && host != null) {
-            if (!isLegacyTouchFeedbackEnabled(host)) return false;
-            if (tryLinearMotorHaptic(host, cue)) return true;
+            int touchPref = readLegacyTouchFeedbackPreference(host);
+            if (touchPref == LEGACY_TOUCH_DISABLED) return false;
+            if (touchPref == LEGACY_TOUCH_ENABLED && tryLinearMotorHaptic(host, cue)) return true;
         }
         return decor.performHapticFeedback(fallbackEffect);
     }
 
     @SuppressWarnings("deprecation")
-    private static boolean isLegacyTouchFeedbackEnabled(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return true;
+    private static int readLegacyTouchFeedbackPreference(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return LEGACY_TOUCH_ENABLED;
         try {
             return Settings.System.getInt(
                     context.getContentResolver(),
                     Settings.System.HAPTIC_FEEDBACK_ENABLED,
                     1
-            ) != 0;
+            ) != 0 ? LEGACY_TOUCH_ENABLED : LEGACY_TOUCH_DISABLED;
         } catch (RuntimeException ignored) {
-            return true;
+            return LEGACY_TOUCH_UNREADABLE;
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.R)
+    @SuppressLint("NewApi")
     private static boolean tryLinearMotorHaptic(Context context, int cue) {
         if (cue < 0 || cue >= CUE_COUNT) return false;
         try {
@@ -375,7 +380,7 @@ public final class HapticsBridge {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Api33.vibrateTouch(vibrator, effect);
             } else {
-                vibrator.vibrate(effect);
+                Api30.vibrateLegacyTouch(vibrator, effect);
             }
             return true;
         } catch (RuntimeException ignored) {
@@ -383,16 +388,20 @@ public final class HapticsBridge {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.R)
+    @SuppressLint("NewApi")
     private static Vibrator ensureVibratorOnUiThread(Context context) {
         if (vibratorProbed) return cachedVibrator;
-        vibratorProbed = true;
         Vibrator vibrator = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ? Api31.defaultVibrator(context)
                 : context.getSystemService(Vibrator.class);
-        if (vibrator == null || !vibrator.hasVibrator()) return null;
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            vibratorProbed = true;
+            return null;
+        }
 
         int caps = Api30.querySupportedCaps(vibrator);
+        if (caps < 0) return null;
+        vibratorProbed = true;
         if (caps == 0) return null;
         cachedVibrator = vibrator;
         cachedSupportedCaps = caps;
@@ -425,32 +434,34 @@ public final class HapticsBridge {
         if (cleared) cancelLinearMotor();
     }
 
-    @TargetApi(Build.VERSION_CODES.R)
+    @SuppressLint("NewApi")
     private static final class Api30 {
+        private static final AudioAttributes TOUCH_AUDIO_ATTRIBUTES =
+                new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+
         private Api30() {}
 
         static int querySupportedCaps(Vibrator vibrator) {
+            boolean[] base = vibrator.arePrimitivesSupported(
+                    VibrationEffect.Composition.PRIMITIVE_TICK,
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                    VibrationEffect.Composition.PRIMITIVE_QUICK_FALL
+            );
+            if (base == null || base.length != 4) return -1;
             int caps = 0;
-            int[] api30Ids = new int[] {
-                VibrationEffect.Composition.PRIMITIVE_TICK,
-                VibrationEffect.Composition.PRIMITIVE_CLICK,
-                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-                VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
-            };
-            int[] api30Bits = new int[] { CAP_TICK, CAP_CLICK, CAP_QUICK_RISE, CAP_QUICK_FALL };
-            caps |= collectCaps(vibrator, api30Ids, api30Bits);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                caps |= Api31.queryExtraCaps(vibrator);
-            }
-            return caps;
-        }
+            if (base[0]) caps |= CAP_TICK;
+            if (base[1]) caps |= CAP_CLICK;
+            if (base[2]) caps |= CAP_QUICK_RISE;
+            if (base[3]) caps |= CAP_QUICK_FALL;
 
-        static int collectCaps(Vibrator vibrator, int[] ids, int[] bits) {
-            boolean[] supported = vibrator.arePrimitivesSupported(ids);
-            if (supported == null || supported.length != ids.length) return 0;
-            int caps = 0;
-            for (int i = 0; i < ids.length; i++) {
-                if (supported[i]) caps |= bits[i];
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                int extra = Api31.queryExtraCaps(vibrator);
+                if (extra < 0) return -1;
+                caps |= extra;
             }
             return caps;
         }
@@ -462,9 +473,14 @@ public final class HapticsBridge {
             }
             return composition.compose();
         }
+
+        @SuppressWarnings("deprecation")
+        static void vibrateLegacyTouch(Vibrator vibrator, VibrationEffect effect) {
+            vibrator.vibrate(effect, TOUCH_AUDIO_ATTRIBUTES);
+        }
     }
 
-    @TargetApi(Build.VERSION_CODES.S)
+    @SuppressLint("NewApi")
     private static final class Api31 {
         private Api31() {}
 
@@ -474,16 +490,19 @@ public final class HapticsBridge {
         }
 
         static int queryExtraCaps(Vibrator vibrator) {
-            int[] ids = new int[] {
-                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                VibrationEffect.Composition.PRIMITIVE_THUD,
-            };
-            int[] bits = new int[] { CAP_LOW_TICK, CAP_THUD };
-            return Api30.collectCaps(vibrator, ids, bits);
+            boolean[] extra = vibrator.arePrimitivesSupported(
+                    VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                    VibrationEffect.Composition.PRIMITIVE_THUD
+            );
+            if (extra == null || extra.length != 2) return -1;
+            int caps = 0;
+            if (extra[0]) caps |= CAP_LOW_TICK;
+            if (extra[1]) caps |= CAP_THUD;
+            return caps;
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.TIRAMISU)
+    @SuppressLint("NewApi")
     private static final class Api33 {
         private static final VibrationAttributes TOUCH_ATTRIBUTES =
                 VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH);
