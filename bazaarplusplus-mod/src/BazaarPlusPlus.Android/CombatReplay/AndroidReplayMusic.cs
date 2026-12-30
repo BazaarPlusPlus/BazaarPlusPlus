@@ -129,9 +129,14 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
         if (string.IsNullOrEmpty(metadata) || string.IsNullOrEmpty(assets))
             return false;
 
+        var managerPointer = manager.Pointer;
         var hadMetadata = manager.IsBankLoaded(metadata, false);
         var hadAssets = manager.IsBankLoaded(assets, false);
-        AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(metadata, assets);
+        AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(
+            managerPointer,
+            metadata,
+            assets
+        );
         var leaseTransferred = false;
         Il2CppSystem.Threading.Tasks.Task<bool>? nativeTask = null;
         try
@@ -141,6 +146,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 Session.ReleaseOnExit(() =>
                     AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
                         manager,
+                        managerPointer,
                         metadata,
                         assets,
                         unloadIfUnused: false
@@ -159,6 +165,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             Session.ReleaseOnExit(() =>
                 AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
                     manager,
+                    managerPointer,
                     metadata,
                     assets,
                     unloadIfUnused: ownedByReplay
@@ -174,6 +181,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 if (nativeTask != null && !nativeTask.IsCompleted)
                     _ = DrainLateReplayPveMusicLoadAsync(
                         manager,
+                        managerPointer,
                         nativeTask,
                         metadata,
                         assets,
@@ -182,6 +190,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 else
                     AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
                         manager,
+                        managerPointer,
                         metadata,
                         assets,
                         unloadIfUnused: !hadMetadata && !hadAssets
@@ -192,6 +201,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
 
     private static async Task DrainLateReplayPveMusicLoadAsync(
         SoundManager manager,
+        nint managerPointer,
         Il2CppSystem.Threading.Tasks.Task<bool> nativeTask,
         string metadata,
         string assets,
@@ -211,6 +221,7 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
         {
             AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
                 manager,
+                managerPointer,
                 metadata,
                 assets,
                 unloadIfUnused

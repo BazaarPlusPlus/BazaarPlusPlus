@@ -60,7 +60,7 @@ internal sealed class AndroidAudioBankSupervisor
                 manager.CommonBank,
                 manager.CommonAssetBank,
                 manager._boardAudioBank,
-                .. AndroidSoundtrackWindowController.SnapshotExternalProtectedMusicBanks(),
+                .. AndroidSoundtrackWindowController.SnapshotExternalProtectedMusicBanks(manager),
             ];
             var count = sweepMusic ? SweepMusic(manager, core, pendingMusic) : 0;
             count += SweepTutorial(manager, core);

@@ -27,6 +27,22 @@ internal static class AndroidSoundtrackPatchGate
 
 internal sealed class AndroidSoundtrackSessionRegistry
 {
+    private readonly struct ManagerBankKey(nint managerPointer, string bankName)
+        : IEquatable<ManagerBankKey>
+    {
+        public nint ManagerPointer { get; } = managerPointer;
+        public string BankName { get; } = bankName;
+
+        public bool Equals(ManagerBankKey other) =>
+            ManagerPointer == other.ManagerPointer
+            && string.Equals(BankName, other.BankName, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is ManagerBankKey other && Equals(other);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(ManagerPointer, StringComparer.Ordinal.GetHashCode(BankName));
+    }
+
     private struct ExternalBankLease
     {
         public int Count;
@@ -34,9 +50,7 @@ internal sealed class AndroidSoundtrackSessionRegistry
     }
 
     private readonly object _lock = new();
-    private readonly Dictionary<string, ExternalBankLease> _externalProtectedBanks = new(
-        StringComparer.Ordinal
-    );
+    private readonly Dictionary<ManagerBankKey, ExternalBankLease> _externalProtectedBanks = new();
     private readonly Dictionary<nint, long> _managerLifecycleSeq = new();
     private nint _activeManagerPtr;
     private nint _deferredManagerPtr;
@@ -128,17 +142,17 @@ internal sealed class AndroidSoundtrackSessionRegistry
         {
             if (managerPointer == 0 || seq <= _resetSeq)
                 return false;
-            var isActive = _activeState != null && _activeManagerPtr == managerPointer;
-            var isDeferred = _deferredManagerPtr == managerPointer && _deferredLoadSeq > 0;
-            var noOwner = _activeState == null && _deferredManagerPtr == 0;
-            if (!isActive && !isDeferred && !noOwner)
-                return false;
             if (
                 _managerLifecycleSeq.TryGetValue(managerPointer, out var managerSeq)
                 && seq < managerSeq
             )
                 return false;
             _managerLifecycleSeq[managerPointer] = seq;
+            var isActive = _activeState != null && _activeManagerPtr == managerPointer;
+            var isDeferred = _deferredManagerPtr == managerPointer && _deferredLoadSeq > 0;
+            var noOwner = _activeState == null && _deferredManagerPtr == 0;
+            if (!isActive && !isDeferred && !noOwner)
+                return false;
             if (isDeferred)
             {
                 _deferredManagerPtr = 0;
@@ -264,44 +278,65 @@ internal sealed class AndroidSoundtrackSessionRegistry
         }
     }
 
-    public void ProtectExternalMusicBankPair(string? metadataBank, string? assetBank)
+    public void ProtectExternalMusicBankPair(
+        nint managerPointer,
+        string? metadataBank,
+        string? assetBank
+    )
     {
+        if (managerPointer == 0)
+            return;
         lock (_lock)
         {
-            IncrementExternalLocked(metadataBank);
+            IncrementExternalLocked(managerPointer, metadataBank);
             if (!string.Equals(assetBank, metadataBank, StringComparison.Ordinal))
-                IncrementExternalLocked(assetBank);
+                IncrementExternalLocked(managerPointer, assetBank);
         }
     }
 
     public bool ReleaseExternalMusicBankPair(
+        nint managerPointer,
         string? metadataBank,
         string? assetBank,
         bool unloadIfUnused = false
     )
     {
+        if (managerPointer == 0)
+            return false;
         lock (_lock)
         {
-            var unloadMeta = DecrementExternalLocked(metadataBank, unloadIfUnused);
+            var unloadMeta = DecrementExternalLocked(managerPointer, metadataBank, unloadIfUnused);
             var unloadAsset = string.Equals(assetBank, metadataBank, StringComparison.Ordinal)
                 ? unloadMeta
-                : DecrementExternalLocked(assetBank, unloadIfUnused);
+                : DecrementExternalLocked(managerPointer, assetBank, unloadIfUnused);
             return unloadMeta && unloadAsset;
         }
     }
 
-    public HashSet<string> SnapshotExternalProtectedMusicBanks()
+    public HashSet<string> SnapshotExternalProtectedMusicBanks(nint managerPointer)
     {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (managerPointer == 0)
+            return result;
         lock (_lock)
-            return new HashSet<string>(_externalProtectedBanks.Keys, StringComparer.Ordinal);
+        {
+            foreach (var key in _externalProtectedBanks.Keys)
+            {
+                if (key.ManagerPointer == managerPointer)
+                    result.Add(key.BankName);
+            }
+        }
+        return result;
     }
 
-    public bool IsExternalBankProtected(string? bankName)
+    public bool IsExternalBankProtected(nint managerPointer, string? bankName)
     {
-        if (string.IsNullOrEmpty(bankName))
+        if (managerPointer == 0 || string.IsNullOrEmpty(bankName))
             return false;
         lock (_lock)
-            return _externalProtectedBanks.ContainsKey(bankName!);
+            return _externalProtectedBanks.ContainsKey(
+                new ManagerBankKey(managerPointer, bankName!)
+            );
     }
 
     public HashSet<string> SnapshotPendingMusicBanks(nint managerPointer)
@@ -347,29 +382,31 @@ internal sealed class AndroidSoundtrackSessionRegistry
         state.DetachManager();
     }
 
-    private void IncrementExternalLocked(string? bankName)
+    private void IncrementExternalLocked(nint managerPointer, string? bankName)
     {
-        if (string.IsNullOrEmpty(bankName))
+        if (managerPointer == 0 || string.IsNullOrEmpty(bankName))
             return;
-        _externalProtectedBanks.TryGetValue(bankName!, out var lease);
+        var key = new ManagerBankKey(managerPointer, bankName!);
+        _externalProtectedBanks.TryGetValue(key, out var lease);
         lease.Count++;
-        _externalProtectedBanks[bankName!] = lease;
+        _externalProtectedBanks[key] = lease;
     }
 
-    private bool DecrementExternalLocked(string? bankName, bool unloadIfUnused)
+    private bool DecrementExternalLocked(nint managerPointer, string? bankName, bool unloadIfUnused)
     {
-        if (string.IsNullOrEmpty(bankName))
+        if (managerPointer == 0 || string.IsNullOrEmpty(bankName))
             return false;
-        if (!_externalProtectedBanks.TryGetValue(bankName!, out var lease))
+        var key = new ManagerBankKey(managerPointer, bankName!);
+        if (!_externalProtectedBanks.TryGetValue(key, out var lease))
             return unloadIfUnused;
         lease.UnloadWhenZero |= unloadIfUnused;
         if (lease.Count <= 1)
         {
-            _externalProtectedBanks.Remove(bankName!);
+            _externalProtectedBanks.Remove(key);
             return lease.UnloadWhenZero;
         }
         lease.Count--;
-        _externalProtectedBanks[bankName!] = lease;
+        _externalProtectedBanks[key] = lease;
         return false;
     }
 }
@@ -573,16 +610,15 @@ internal static class AndroidSoundtrackWindowController
         if (!AndroidSoundtrackPatchGate.IsActive || !IsAlive(manager))
             return;
 
-        var hasBoardSoundtrack = IsAlive(boardSoundtrack);
-        var deferForCombat = hasBoardSoundtrack && IsCombatAudioActive(manager!);
-        if (!Registry.TryAcceptLoadSequence(seq, manager!.Pointer, deferForCombat))
-            return;
-
-        if (!hasBoardSoundtrack)
+        if (!IsAlive(boardSoundtrack))
         {
             BppLog.WarnEvent(SoundtrackLoadFailedEvent, ("reason", "null_board_soundtrack"));
             return;
         }
+
+        var deferForCombat = IsCombatAudioActive(manager!);
+        if (!Registry.TryAcceptLoadSequence(seq, manager!.Pointer, deferForCombat))
+            return;
 
         using (AndroidMainThread.Host.Enter())
         {
@@ -765,24 +801,27 @@ internal static class AndroidSoundtrackWindowController
         SweepResidualMusicBanks(manager, entry?.Ownership, "main_menu");
     }
 
-    internal static void ProtectExternalMusicBankPair(string? metadataBank, string? assetBank) =>
-        Registry.ProtectExternalMusicBankPair(metadataBank, assetBank);
+    internal static void ProtectExternalMusicBankPair(
+        nint managerPointer,
+        string? metadataBank,
+        string? assetBank
+    ) => Registry.ProtectExternalMusicBankPair(managerPointer, metadataBank, assetBank);
 
-    internal static void ReleaseExternalMusicBankPair(string? metadataBank, string? assetBank) =>
-        Registry.ReleaseExternalMusicBankPair(metadataBank, assetBank);
-
-    internal static HashSet<string> SnapshotExternalProtectedMusicBanks() =>
-        Registry.SnapshotExternalProtectedMusicBanks();
+    internal static HashSet<string> SnapshotExternalProtectedMusicBanks(SoundManager? manager) =>
+        IsAlive(manager)
+            ? Registry.SnapshotExternalProtectedMusicBanks(manager!.Pointer)
+            : new HashSet<string>(StringComparer.Ordinal);
 
     internal static bool IsBankProtectedOrActiveSoundtrack(
         SoundManager? manager,
+        nint managerPointer,
         string? metadataBank,
         string? assetBank
     )
     {
         if (
-            Registry.IsExternalBankProtected(metadataBank)
-            || Registry.IsExternalBankProtected(assetBank)
+            Registry.IsExternalBankProtected(managerPointer, metadataBank)
+            || Registry.IsExternalBankProtected(managerPointer, assetBank)
         )
             return true;
         if (!IsAlive(manager))
@@ -807,12 +846,14 @@ internal static class AndroidSoundtrackWindowController
 
     internal static void ReleaseExternalMusicLease(
         SoundManager? manager,
+        nint managerPointer,
         string? metadataBank,
         string? assetBank,
         bool unloadIfUnused
     )
     {
         var shouldUnload = Registry.ReleaseExternalMusicBankPair(
+            managerPointer,
             metadataBank,
             assetBank,
             unloadIfUnused
@@ -820,13 +861,14 @@ internal static class AndroidSoundtrackWindowController
         if (
             !shouldUnload
             || !IsAlive(manager)
+            || manager!.Pointer != managerPointer
             || SoundManager._quitting
             || string.IsNullOrEmpty(metadataBank)
             || string.IsNullOrEmpty(assetBank)
-            || IsBankProtectedOrActiveSoundtrack(manager, metadataBank, assetBank)
+            || IsBankProtectedOrActiveSoundtrack(manager, managerPointer, metadataBank, assetBank)
         )
             return;
-        if (manager!.IsBankLoaded(metadataBank!, false) && manager.IsBankLoaded(assetBank!, false))
+        if (manager.IsBankLoaded(metadataBank!, false) && manager.IsBankLoaded(assetBank!, false))
             manager.UnloadBank(metadataBank!, assetBank!);
     }
 
@@ -1233,7 +1275,7 @@ internal static class AndroidSoundtrackWindowController
             manager.CommonAssetBank ?? string.Empty,
             manager._boardAudioBank ?? string.Empty,
         };
-        foreach (var name in Registry.SnapshotExternalProtectedMusicBanks())
+        foreach (var name in Registry.SnapshotExternalProtectedMusicBanks(manager.Pointer))
             protectedBanks.Add(name);
         return protectedBanks;
     }

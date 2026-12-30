@@ -73,12 +73,23 @@ public sealed class AndroidAudioBankTests
             Assert.True(registry.TryAdvancePlaySequence(freshPlaySeq, managerA));
             Assert.False(registry.TryAdvancePlaySequence(queuedLoad2, managerA));
 
+            // Active M1 coexisting with unknown M2: an unload/menu for M2 records M2's watermark
+            // without side effects on M1, so an earlier queued Load(M2) is rejected when dequeued.
+            var m1Active = registry.BeginStateForManager(managerA, manager: new object());
+            Assert.True(registry.IsActiveEntry(m1Active));
+            var queuedOlderM2Load = registry.NextSequence();
+            var newerM2Unload = registry.NextSequence();
+            Assert.False(registry.TryAcceptUnloadOrMenuSequence(newerM2Unload, managerB));
+            Assert.True(registry.IsActiveEntry(m1Active));
+            Assert.False(
+                registry.TryAcceptLoadSequence(queuedOlderM2Load, managerB, deferForCombat: false)
+            );
+            Assert.True(registry.IsActiveEntry(m1Active));
+
             // Active M1 coexisting with combat-deferred M2:
             // (1) M1's unload cleans up M1 without cancelling M2's deferred load;
             // (2) Two consecutive deferred loads on M2 let the expired first finally call ClearDeferredLoad
             //     without wiping the second, so an external Unload(M2) still cancels the second cleanly.
-            var m1Active = registry.BeginStateForManager(managerA, manager: new object());
-            Assert.True(registry.IsActiveEntry(m1Active));
             var deferredM2First = registry.NextSequence();
             Assert.True(
                 registry.TryAcceptLoadSequence(deferredM2First, managerB, deferForCombat: true)
@@ -157,24 +168,68 @@ public sealed class AndroidAudioBankTests
             Assert.False(registry.TryClaimActiveAnyPlaylistHandleRelease(m1First));
             Assert.Equal(1, m1HandleReleases);
 
-            // Refcounted external PvE music bank protection retains unload ownership across FIFO releases.
-            registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
-            registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
-            Assert.True(registry.IsExternalBankProtected("PvE"));
-            Assert.False(
-                registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets", unloadIfUnused: true)
-            );
-            Assert.True(registry.IsExternalBankProtected("PvE"));
-            Assert.True(
-                registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets", unloadIfUnused: false)
-            );
-            Assert.False(registry.IsExternalBankProtected("PvE"));
-
-            // Non-owning duplicate external leases never claim unload on release.
-            registry.ProtectExternalMusicBankPair("Shared", "Shared.assets");
-            registry.ProtectExternalMusicBankPair("Shared", "Shared.assets");
+            // External PvE music bank leases are isolated per manager and preserve ownership
+            // across both FIFO and LIFO releases without leaking unload authority across managers.
+            registry.ProtectExternalMusicBankPair(managerA, "PvE", "PvE.assets");
+            registry.ProtectExternalMusicBankPair(managerA, "PvE", "PvE.assets");
+            registry.ProtectExternalMusicBankPair(managerB, "PvE", "PvE.assets");
+            Assert.True(registry.IsExternalBankProtected(managerA, "PvE"));
+            Assert.True(registry.IsExternalBankProtected(managerB, "PvE"));
             Assert.False(
                 registry.ReleaseExternalMusicBankPair(
+                    managerA,
+                    "PvE",
+                    "PvE.assets",
+                    unloadIfUnused: true
+                )
+            );
+            Assert.True(
+                registry.ReleaseExternalMusicBankPair(
+                    managerA,
+                    "PvE",
+                    "PvE.assets",
+                    unloadIfUnused: false
+                )
+            );
+            Assert.False(registry.IsExternalBankProtected(managerA, "PvE"));
+            // managerB's borrowed lease stays protected and does not inherit managerA's unload flag.
+            Assert.True(registry.IsExternalBankProtected(managerB, "PvE"));
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair(
+                    managerB,
+                    "PvE",
+                    "PvE.assets",
+                    unloadIfUnused: false
+                )
+            );
+            Assert.False(registry.IsExternalBankProtected(managerB, "PvE"));
+
+            // LIFO release order on same manager also preserves unload ownership.
+            registry.ProtectExternalMusicBankPair(managerA, "PvELifo", "PvELifo.assets");
+            registry.ProtectExternalMusicBankPair(managerA, "PvELifo", "PvELifo.assets");
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair(
+                    managerA,
+                    "PvELifo",
+                    "PvELifo.assets",
+                    unloadIfUnused: false
+                )
+            );
+            Assert.True(
+                registry.ReleaseExternalMusicBankPair(
+                    managerA,
+                    "PvELifo",
+                    "PvELifo.assets",
+                    unloadIfUnused: true
+                )
+            );
+
+            // Non-owning duplicate external leases never claim unload on release.
+            registry.ProtectExternalMusicBankPair(managerA, "Shared", "Shared.assets");
+            registry.ProtectExternalMusicBankPair(managerA, "Shared", "Shared.assets");
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair(
+                    managerA,
                     "Shared",
                     "Shared.assets",
                     unloadIfUnused: false
@@ -182,6 +237,7 @@ public sealed class AndroidAudioBankTests
             );
             Assert.False(
                 registry.ReleaseExternalMusicBankPair(
+                    managerA,
                     "Shared",
                     "Shared.assets",
                     unloadIfUnused: false
