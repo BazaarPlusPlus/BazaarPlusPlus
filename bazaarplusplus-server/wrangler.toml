@@ -31,6 +31,8 @@ R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
 GHOST_AUTH_MODE = "required"
 # Keeps APNs delivery off until APNs secrets and the minute cron are configured.
 APNS_PUSH_ENABLED = "false"
+APNS_TOPIC = "com.bazaarplusplus.ios"
+APNS_ENVIRONMENT = "production"
 
 [[routes]]
 pattern = "mod-api-v6.bazaarplusplus.com"
@@ -112,7 +114,7 @@ name = "PUSH_RATE_LIMITER"
 namespace_id = "1008"
 
 [ratelimits.simple]
-limit = 120
+limit = 30
 period = 60
 
 [[ratelimits]]

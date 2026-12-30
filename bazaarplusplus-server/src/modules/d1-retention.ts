@@ -162,7 +162,7 @@ export async function pruneExpiredPushState(
                SELECT account_id FROM push_grants INDEXED BY idx_push_grants_expires
                WHERE expires_at_ms <= ?1
                  AND quota_day < ?2
-               ORDER BY expires_at_ms ASC, account_id ASC
+               ORDER BY expires_at_ms ASC, quota_day ASC, account_id ASC
                LIMIT ?3
              )
              RETURNING account_id`

@@ -143,6 +143,7 @@ export async function decryptPushToken(
 
 function pemToPkcs8Bytes(pem: string): Uint8Array | null {
   const body = pem
+    .replace(/\\n/g, '\n')
     .replace(/-----BEGIN PRIVATE KEY-----/g, '')
     .replace(/-----END PRIVATE KEY-----/g, '')
     .replace(/\s+/g, '');

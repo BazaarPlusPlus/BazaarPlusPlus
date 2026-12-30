@@ -199,6 +199,159 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+async function seedDispatch(count: number, privateKeyPem: string) {
+  const topic = 'com.bazaarplusplus.ios';
+  const rows = await Promise.all(
+    Array.from({ length: count }, async (_, i) => {
+      const account = `dispatch-${i}`;
+      const cipher = await encryptPushToken(
+        env.PUSH_TOKEN_SECRET!,
+        account,
+        'sandbox',
+        topic,
+        (17 + i).toString(16).repeat(32)
+      );
+      return [
+        env.DB.prepare(`INSERT INTO push_grants
+        (account_id, token_hmac, token_cipher, registered_at_ms, generation, expires_at_ms)
+        VALUES (?1, ?1, ?2, ?3, 'active', ?4)`).bind(
+          account,
+          cipher,
+          NOW - 23000,
+          NOW + FIVE_DAYS_MS
+        ),
+        env.DB.prepare(`INSERT INTO ghost_inbox
+        (locator, receiver_account_id, grant_generation, uploader_account_id, battle_id,
+         bundle_id, source, event_key, created_at_ms, expires_at_ms, delivery_state, due_at_ms)
+        VALUES (?1, ?1, 'active', 'challenger', ?1, ?1, 'test', ?1, ?2, ?3, 'pending', ?4)`).bind(
+          account,
+          NOW - 19000,
+          NOW + THIRTY_DAYS_MS,
+          NOW + i
+        )
+      ];
+    })
+  );
+  await env.DB.batch(rows.flat());
+  return baseEnv({
+    APNS_PUSH_ENABLED: 'true',
+    APNS_TEAM_ID: 'TESTTEAM01',
+    APNS_KEY_ID: 'KEY1234567',
+    APNS_PRIVATE_KEY_P8: privateKeyPem,
+    APNS_TOPIC: topic,
+    APNS_ENVIRONMENT: 'sandbox'
+  });
+}
+
+describe('APNs dispatch', () => {
+  afterEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM ghost_inbox WHERE receiver_account_id LIKE 'dispatch-%'"
+      ),
+      env.DB.prepare(
+        "DELETE FROM push_grants WHERE account_id LIKE 'dispatch-%'"
+      )
+    ]);
+  });
+
+  test('preserves a future due time when the claim clock trails the scheduled tick', async () => {
+    const pushEnv = await seedDispatch(
+      1,
+      (await generateTestApnsKey()).privateKeyPem
+    );
+    const result = await dispatchDueGhostNotifications(
+      pushEnv,
+      NOW + 37,
+      60,
+      () => NOW - 113
+    );
+    expect(result.deferred).toBe(1);
+    expect(
+      await env.DB.prepare(
+        'SELECT due_at_ms, delivery_state FROM ghost_inbox'
+      ).first()
+    ).toEqual({ due_at_ms: NOW, delivery_state: 'pending' });
+  });
+
+  test('invalid provider key leaves every due row and quota untouched', async () => {
+    const pushEnv = await seedDispatch(4, 'invalid-p8');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('unexpected send'));
+    const result = await dispatchDueGhostNotifications(
+      pushEnv,
+      NOW + 7,
+      60,
+      () => NOW + 9
+    );
+    const rows =
+      await env.DB.prepare(`SELECT delivery_state, attempts, attempt_id, quota_used
+      FROM ghost_inbox JOIN push_grants ON account_id = receiver_account_id`).all();
+    expect(rows.results).toHaveLength(4);
+    for (const row of rows.results) {
+      expect(row).toEqual({
+        delivery_state: 'pending',
+        attempts: 0,
+        attempt_id: null,
+        quota_used: 0
+      });
+    }
+    expect(result.processed).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test('signs once for concurrent sends and renews after a 403 on the next tick', async () => {
+    const pushEnv = await seedDispatch(
+      6,
+      (await generateTestApnsKey()).privateKeyPem
+    );
+    const sign = vi.spyOn(crypto.subtle, 'sign');
+    const signatures = () =>
+      sign.mock.calls.filter(([, key]) => key.algorithm.name === 'ECDSA');
+    const headers: (string | null)[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+      headers.push(new Headers(init?.headers).get('authorization'));
+      return headers.length === 1
+        ? Response.json({ reason: 'InvalidProviderToken' }, { status: 403 })
+        : new Response(null);
+    });
+    expect(
+      await dispatchDueGhostNotifications(pushEnv, NOW + 4, 60, () => NOW + 4)
+    ).toMatchObject({ sent: 4, failed: 1 });
+    expect(signatures()).toHaveLength(1);
+    expect(headers).toHaveLength(5);
+    expect(headers[0]).toMatch(/^bearer /);
+    expect(new Set(headers).size).toBe(1);
+    expect(
+      (
+        await dispatchDueGhostNotifications(
+          pushEnv,
+          NOW + 60_000,
+          60,
+          () => NOW + 60_000
+        )
+      ).sent
+    ).toBe(1);
+    expect(signatures()).toHaveLength(2);
+    expect(headers[5]).not.toBe(headers[0]);
+  });
+
+  test('accepts escaped PEM newlines and cancels the success response stream', async () => {
+    const { privateKeyPem } = await generateTestApnsKey();
+    const pushEnv = await seedDispatch(
+      1,
+      privateKeyPem.replaceAll('\n', '\\n')
+    );
+    const cancel = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new ReadableStream({ cancel }))
+    );
+    expect((await dispatchDueGhostNotifications(pushEnv, NOW)).sent).toBe(1);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+});
+
 describe('push token cryptography', () => {
   test('encrypts APNs tokens with AAD bound to account, environment, and topic', async () => {
     const token = 'ab'.repeat(32);

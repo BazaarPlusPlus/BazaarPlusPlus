@@ -11,6 +11,7 @@ import {
 import { logError, logEvent } from '../observability';
 import {
   type ApnsEnvironment,
+  clearApnsJwtCache,
   decryptPushToken,
   generateGrantGeneration,
   generateOpaqueId,
@@ -93,6 +94,7 @@ interface ClaimedDeliveryRow {
 }
 
 interface PendingInspectRow {
+  due_at_ms: number | null;
   seq: number;
   expires_at_ms: number;
   grant_generation: string | null;
@@ -109,6 +111,7 @@ type DeliveryOutcome = 'sent' | 'skipped' | 'deferred' | 'retried' | 'failed';
 async function claimAndSendOne(
   db: D1Database,
   config: ApnsConfig,
+  jwt: string,
   seq: number,
   clock: () => number
 ): Promise<DeliveryOutcome> {
@@ -175,7 +178,7 @@ async function claimAndSendOne(
   if (claimed === null) {
     const inspected = await db
       .prepare(
-        `SELECT i.seq, i.expires_at_ms, i.grant_generation,
+        `SELECT i.seq, i.due_at_ms, i.expires_at_ms, i.grant_generation,
                 g.generation AS active_generation,
                 g.token_cipher AS grant_token_cipher,
                 g.expires_at_ms AS grant_expires_at_ms,
@@ -187,6 +190,9 @@ async function claimAndSendOne(
       .bind(seq)
       .first<PendingInspectRow>();
     if (inspected === null) return 'skipped';
+    if (inspected.due_at_ms === null || inspected.due_at_ms > claimNow) {
+      return 'deferred';
+    }
 
     const grantValid =
       inspected.expires_at_ms > claimNow &&
@@ -212,6 +218,7 @@ async function claimAndSendOne(
     }
 
     const nextDue = (inspected.last_sent_at_ms ?? 0) + PUSH_COOLDOWN_MS;
+    if (nextDue <= claimNow) return 'deferred';
     if (nextDue >= inspected.expires_at_ms) {
       await db
         .prepare(
@@ -227,9 +234,9 @@ async function claimAndSendOne(
       .prepare(
         `UPDATE ghost_inbox
          SET due_at_ms = ?2
-         WHERE seq = ?1 AND delivery_state = 'pending'`
+         WHERE seq = ?1 AND delivery_state = 'pending' AND due_at_ms = ?3`
       )
-      .bind(seq, nextDue)
+      .bind(seq, nextDue, inspected.due_at_ms)
       .run();
     return 'deferred';
   }
@@ -260,20 +267,6 @@ async function claimAndSendOne(
   if (claimed.expires_at_ms <= sendNow) {
     await markState(db, seq, attemptId, 'skipped', null);
     return 'skipped';
-  }
-
-  let jwt: string;
-  try {
-    jwt = await getApnsProviderJwt(
-      config.teamId,
-      config.keyId,
-      config.privateKeyPem,
-      sendNow
-    );
-  } catch {
-    await markState(db, seq, attemptId, 'failed', null);
-    logError('push.dispatch.jwt_failed', { seq });
-    return 'failed';
   }
 
   const payload = JSON.stringify({
@@ -313,6 +306,7 @@ async function claimAndSendOne(
   }
 
   if (response.status === 200) {
+    await response.body?.cancel().catch(() => undefined);
     await markState(db, seq, attemptId, 'sent', null);
     return 'sent';
   }
@@ -330,8 +324,10 @@ async function claimAndSendOne(
       apnsTimestampMs = body.timestamp;
     }
   } catch {
-    // Ignore non-JSON APNs error body.
+    await response.body?.cancel().catch(() => undefined);
   }
+
+  if (response.status === 403) clearApnsJwtCache();
 
   if (response.status === 410) {
     // Guard against a stale 410 wiping out a newer registration of the same account.
@@ -469,13 +465,26 @@ export async function dispatchDueGhostNotifications(
   };
   if (seqs.length === 0) return summary;
 
+  let jwt: string;
+  try {
+    jwt = await getApnsProviderJwt(
+      config.teamId,
+      config.keyId,
+      config.privateKeyPem,
+      clock()
+    );
+  } catch {
+    logError('push.dispatch.jwt_failed', { count: seqs.length });
+    return summary;
+  }
+
   let cursor = 0;
   async function workerLoop(): Promise<void> {
     while (cursor < seqs.length) {
       const seq = seqs[cursor];
       cursor += 1;
       // oxlint-disable-next-line no-await-in-loop -- bounded worker pool over due queue items
-      const outcome = await claimAndSendOne(env.DB, config!, seq, clock);
+      const outcome = await claimAndSendOne(env.DB, config!, jwt, seq, clock);
       summary.processed += 1;
       summary[outcome] += 1;
     }

@@ -1037,7 +1037,9 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
   vi.restoreAllMocks();
   expect(await plan(dueQuery)).toContain('idx_ghost_inbox_due');
   expect(await plan(pruneInboxQuery)).toContain('idx_ghost_inbox_expires');
-  expect(await plan(pruneGrantQuery)).toContain('idx_push_grants_expires');
+  const grantPlan = await plan(pruneGrantQuery);
+  expect(grantPlan).toContain('idx_push_grants_expires');
+  expect(grantPlan).not.toMatch(/USE TEMP B-TREE/);
   for (const q of [dueQuery, pruneInboxQuery, pruneGrantQuery]) {
     expect(await plan(q)).not.toMatch(/SCAN /);
   }
