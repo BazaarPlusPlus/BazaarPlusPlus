@@ -612,7 +612,7 @@ test('a release builds and signs its Android App and Interop Package, then strea
     expect.arrayContaining([
       'lib/arm64-v8a/libmain.so',
       'lib/arm64-v8a/libe_sqlite3.so',
-      'assets/lemon-runtime.zip',
+      'assets/lemon-runtime.zip.xz',
       `assets/${RUNTIME_FACTS}`
     ])
   );

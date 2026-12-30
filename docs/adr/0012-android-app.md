@@ -74,6 +74,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ### Android App 携带的内容
 
 - 运行时：Loader Release、`libe_sqlite3.so`（锁条目的 `nativeLibs`）与 Updater（`BazaarPlusPlus.Updater.dll`，在 LemonLoader 的 `deployment/Plugins/` 下）。它们的摘要是 `nonManagedPayloadDigest`，只由 `androidNonManagedPayloadDigest` 一处算出。
+- Loader Release 与 Updater 先打成不压缩的 zip，再整体用 xz 压缩（`assets/lemon-runtime.zip.xz`）。这样 APK 比逐文件 deflate 小约 3 MB。`runtimeZipSha256` 是里面那个 zip 的摘要，不随 xz 版本变。Android 没有公开的 xz API，所以 Android App 带 `org.tukaani:xz` 解压。interop 包与 Managed Payload 仍是普通 zip，因为签名和内容寻址都针对 zip 的字节。
 - 携带版本：构建时所有适配的 interop 包与 Managed Payload zip，以及描述它们的 `release.json`，都在 `assets/bpp-release/` 下（`CarriedRelease`）。没有它时，网络差的新用户装好 APK 后仍然进不了游戏。
 - interop 包与 Managed Payload 也可以单独下载。所以新版本发布后，已装的 Android App 不用重装，就能用新的适配。
 

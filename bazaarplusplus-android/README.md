@@ -22,7 +22,7 @@
 
 App 要求 arm64 和 Android 10（API 29）或更高版本。发行商 APK 最低 API 25，Google Play 版游戏最低 API 32。
 
-JDK 21 和 Android SDK，版本由 `toolchain.lock.json` 固定；Gradle 由 wrapper 固定。`ANDROID_HOME` 或 `local.properties` 指向 SDK。准备运行时需要 Bun 和 .NET SDK（构建 Updater），以及 game-libs 存储的访问权限。
+JDK 21 和 Android SDK，版本由 `toolchain.lock.json` 固定；Gradle 由 wrapper 固定。`ANDROID_HOME` 或 `local.properties` 指向 SDK。准备运行时需要 Bun、.NET SDK（构建 Updater）和 `xz` 命令（macOS 用 `brew install xz`），以及 game-libs 存储的访问权限。
 
 ## 构建与运行
 

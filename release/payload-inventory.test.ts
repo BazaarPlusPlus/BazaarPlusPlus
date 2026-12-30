@@ -63,7 +63,7 @@ test('each platform installs only its own host entries', () => {
         'MelonLoader/Mods/BazaarPlusPlus.Android.dll',
         'MelonLoader/UserLibs/MessagePack.dll',
         'lib/arm64-v8a/libe_sqlite3.so',
-        'assets/lemon-runtime.zip'
+        'assets/lemon-runtime.zip.xz'
       ],
       'android'
     )

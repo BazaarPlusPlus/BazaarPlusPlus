@@ -1,16 +1,18 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import { peFixture } from './test-support/pe-fixture.ts';
 
 import {
+  RUNTIME_ARCHIVE,
   RUNTIME_FACTS,
-  RUNTIME_ZIP,
   UPDATER_ASSET,
   buildInteropPackage,
   buildRuntimeZip,
+  compressRuntimeZip,
   loaderInteropRoots,
   payloadInteropRoots,
   devSignInterop,
@@ -32,6 +34,8 @@ const write = (root: string, relative: string, content: string): string => {
   fs.writeFileSync(file, content);
   return file;
 };
+const unxz = (archive: Buffer): Buffer =>
+  execFileSync('xz', ['--decompress', '--stdout'], { input: archive });
 const names = (zip: Buffer): string[] =>
   readZipEntries(zip).map(({ name }) => name);
 
@@ -109,7 +113,19 @@ test('staging writes the runtime zip, its facts and the native libraries the App
   expect(fs.readdirSync(path.join(outDir, 'jniLibs/arm64-v8a')).sort()).toEqual(
     ['libe_sqlite3.so', 'libmain.so']
   );
-  const zip = fs.readFileSync(path.join(outDir, 'assets', RUNTIME_ZIP));
+  const zip = unxz(
+    fs.readFileSync(path.join(outDir, 'assets', RUNTIME_ARCHIVE))
+  );
+  expect(
+    readZipEntries(zip).map(({ name, data }) => [name, String(data)])
+  ).toEqual(
+    expect.arrayContaining([
+      ['assets/LemonLoader/payload.json', '{}'],
+      ['assets/LemonLoader/runtime/loader/MelonLoader.dll', 'loader'],
+      ['assets/LemonLoader/runtime/dotnet/System.Runtime.dll', 'bcl'],
+      [UPDATER_ASSET, 'u']
+    ])
+  );
   expect(facts).toEqual({
     schemaVersion: 1,
     loader: { tag: 'v0.0.0-test', sha256: 'a'.repeat(64) },
@@ -122,6 +138,41 @@ test('staging writes the runtime zip, its facts and the native libraries the App
       fs.readFileSync(path.join(outDir, 'assets', RUNTIME_FACTS), 'utf8')
     )
   ).toEqual(facts);
+});
+
+test('the runtime archive compresses across files', () => {
+  const loader = loaderFixture();
+  // 100 kB of entropy as hex. Deflating each file first would shift the second
+  // copy off byte boundaries and hide it from xz.
+  const noise = crypto.randomBytes(100_000).toString('hex');
+  write(loader, 'assets/LemonLoader/first.dll', noise);
+  write(loader, 'assets/LemonLoader/second.dll', `other start ${noise}`);
+  const updaterDll = write(
+    tempDir('updater'),
+    'BazaarPlusPlus.Updater.dll',
+    'u'
+  );
+  const archive = compressRuntimeZip(
+    buildRuntimeZip({ loaderPath: loader, updaterDll })
+  );
+  expect(archive.length).toBeGreaterThan(100_000);
+  expect(archive.length).toBeLessThan(130_000);
+});
+
+test('compressing the runtime ignores the xz settings of the shell and names a missing xz', () => {
+  const zip = Buffer.from('runtime bytes '.repeat(500));
+  const expected = compressRuntimeZip(zip);
+  vi.stubEnv('XZ_DEFAULTS', '--check=none');
+  vi.stubEnv('XZ_OPT', '--format=lzma');
+  try {
+    expect(compressRuntimeZip(zip).equals(expected)).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(unxz(expected).equals(zip)).toBe(true);
+  expect(() =>
+    compressRuntimeZip(zip, path.join(tempDir('no-xz'), 'xz'))
+  ).toThrow(/needs the xz command/);
 });
 
 test('the Payload Inventory names the APK paths of what staging writes', () => {
