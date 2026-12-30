@@ -746,7 +746,7 @@ public final class HapticsBridge {
                 wf.pulse(10, mod(0.44f, scale));
                 return wf.build();
             case CUE_CARD_DROP: {
-                int dur = bias >= 0.08f ? 10 : (bias > 0.01f ? 18 : 52);
+                int dur = bias >= 0.16f ? 10 : (bias >= 0.05f ? 18 : 52);
                 wf.pulse(dur, mod(0.94f, scale));
                 return wf.build();
             }
@@ -969,7 +969,9 @@ public final class HapticsBridge {
 
         int caps = Api31.querySupportedCaps(vibrator);
         if (caps < 0) return null;
-        int tier = selectMotorTier(caps, Api31.hasAmplitudeControl(vibrator));
+        boolean hasAmplitude =
+                (caps & (CAP_TICK | CAP_CLICK)) == 0 && vibrator.hasAmplitudeControl();
+        int tier = selectMotorTier(caps, hasAmplitude);
         if (tier == TIER_FALLBACK) {
             vibratorProbed = true;
             return null;
@@ -1053,14 +1055,6 @@ public final class HapticsBridge {
                 return vibrator.getPrimitiveDurations(QUERY_PRIMITIVE_IDS);
             } catch (RuntimeException ignored) {
                 return null;
-            }
-        }
-
-        static boolean hasAmplitudeControl(Vibrator vibrator) {
-            try {
-                return vibrator.hasAmplitudeControl();
-            } catch (RuntimeException ignored) {
-                return false;
             }
         }
 

@@ -529,10 +529,12 @@ public final class HapticsBridgeTest {
 
     @Test
     public void resolveWaveform_modulatesScaleAndCardSizeTextureAndLocksFixedCues() {
-        HapticsBridge.WaveformSpec smallDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.84f, 0.10f);
-        HapticsBridge.WaveformSpec medDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.92f, 0.04f);
+        HapticsBridge.WaveformSpec smallDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.72f, 0.22f);
+        HapticsBridge.WaveformSpec stashDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.76f, 0.18f);
+        HapticsBridge.WaveformSpec medDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 0.84f, 0.10f);
         HapticsBridge.WaveformSpec largeDrop = HapticsBridge.resolveWaveform(HapticsBridge.CUE_CARD_DROP, 1.00f, 0.00f);
         assertEquals(10L, smallDrop.timingsMs[0]);
+        assertEquals(10L, stashDrop.timingsMs[0]);
         assertEquals(18L, medDrop.timingsMs[0]);
         assertEquals(52L, largeDrop.timingsMs[0]);
         assertTrue(smallDrop.amplitudes[0] < medDrop.amplitudes[0] && medDrop.amplitudes[0] < largeDrop.amplitudes[0]);
