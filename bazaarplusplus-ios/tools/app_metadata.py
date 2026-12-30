@@ -13,6 +13,16 @@ REQUIRED_PRIVACY_API_REASONS = {
     'NSPrivacyAccessedAPICategoryDiskSpace': 'E174.1',
     'NSPrivacyAccessedAPICategoryUserDefaults': 'CA92.1',
 }
+REQUIRED_PUSH_EXPORTS = frozenset({
+    '_bpp_ios_push_is_available',
+    '_bpp_ios_push_get_permission_state',
+    '_bpp_ios_push_request_permission',
+    '_bpp_ios_push_copy_device_token',
+    '_bpp_ios_push_dequeue_locator',
+    '_bpp_ios_push_load_credentials',
+    '_bpp_ios_push_save_credentials',
+    '_bpp_ios_push_clear_credentials',
+})
 
 
 def validate_version_segments(value, field_name):

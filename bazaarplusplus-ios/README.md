@@ -28,7 +28,7 @@ cp app/Signing.example.xcconfig app/Signing.local.xcconfig
 python3 tools/build.py device
 ```
 
-真机自动签名需要 Apple Development 身份和支持 Increased Memory Limit、Extended Virtual Addressing 的描述文件。仅验证编译和链接可加 `--unsigned`。产物位于 `build/ios/<target>/app-derived/Build/Products/Release-<sdk>/BazaarPlusPlus.app`。首次构建后可直接打开 `app/BazaarPlusPlus.xcodeproj` 调试。Xcode 会把 `PrivacyInfo.xcprivacy` 复制进应用。真机包解压后的大小上限为 3.85 GB。
+真机自动签名需要 Apple Development 身份和支持 Push Notifications（`aps-environment`）、Increased Memory Limit、Extended Virtual Addressing 的描述文件。仅验证编译和链接可加 `--unsigned`。产物位于 `build/ios/<target>/app-derived/Build/Products/Release-<sdk>/BazaarPlusPlus.app`。首次构建后可直接打开 `app/BazaarPlusPlus.xcodeproj` 调试。Xcode 会把 `PrivacyInfo.xcprivacy` 复制进应用。真机包解压后的大小上限为 3.85 GB。
 
 ## 侧载与 TestFlight
 

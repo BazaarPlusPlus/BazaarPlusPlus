@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <UnityFramework/UnityFramework.h>
 #import <mach-o/ldsyms.h>
+#import "GhostPushHost.h"
 #include "../../runtime/engine/landscape_layout.h"
 
 static int savedArgc;
@@ -43,6 +44,10 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
 
 @implementation GameScene
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    (void)session;
+    if (options.notificationResponse != nil) {
+        [[BPPGhostPushHost shared] handleNotificationResponse:options.notificationResponse];
+    }
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     UIViewController *splash = [BPPSplashViewController new];
     splash.view.backgroundColor = UIColor.blackColor;
@@ -130,6 +135,25 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
 @interface GameDelegate : UIResponder <UIApplicationDelegate>
 @end
 @implementation GameDelegate
+- (BOOL)application:(UIApplication *)application
+        didFinishLaunchingWithOptions:(NSDictionary<UIApplicationLaunchOptionsKey, id> *)launchOptions {
+    (void)application;
+    [[BPPGhostPushHost shared] installOnLaunchWithOptions:launchOptions];
+    return YES;
+}
+
+- (void)application:(UIApplication *)application
+        didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken {
+    (void)application;
+    [[BPPGhostPushHost shared] handleDeviceTokenData:deviceToken];
+}
+
+- (void)application:(UIApplication *)application
+        didFailToRegisterForRemoteNotificationsWithError:(NSError *)error {
+    (void)application;
+    [[BPPGhostPushHost shared] handleRemoteNotificationRegistrationError:error];
+}
+
 - (UIInterfaceOrientationMask)application:(UIApplication *)application
         supportedInterfaceOrientationsForWindow:(UIWindow *)window {
     UIViewController *root = window.rootViewController;

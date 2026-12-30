@@ -57,7 +57,12 @@ def verify_entitlements(app, required_path):
     required = plistlib.loads(required_path.read_bytes())
     signed = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', str(app)]))
     for key, value in required.items():
-        if signed.get(key) != value:
+        actual = signed.get(key)
+        if key == 'aps-environment':
+            # Xcode rewrites development -> production when signing archives for App Store / TestFlight.
+            if actual not in ('development', 'production'):
+                raise ValueError(f'Missing or incorrect signed entitlement: {key}')
+        elif actual != value:
             raise ValueError(f'Missing or incorrect signed entitlement: {key}')
 
 
@@ -82,13 +87,22 @@ def verify_versions(archive, app, short_version, build_number):
                 raise ValueError(f'{path}/Info.plist: expected {key}={expected}, got {values.get(key)!r}')
 
 
+def verify_push_exports(framework):
+    exported = set(subprocess.check_output(['xcrun', 'nm', '-gjU', str(framework)], text=True).splitlines())
+    missing = sorted(app_metadata.REQUIRED_PUSH_EXPORTS - exported)
+    if missing:
+        raise ValueError(f'UnityFramework missing required push bridge exports: {missing}')
+
+
 def verify_archive(archive, short_version, build_number):
     app = archive / 'Products/Applications/BazaarPlusPlus.app'
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
     verify_entitlements(app, ROOT / 'app/Resources/device.entitlements')
     app_metadata.check_app_bundle_size(app)
     app_metadata.check_privacy_manifest(app / 'PrivacyInfo.xcprivacy')
-    verify_dsym(app / 'Frameworks/UnityFramework.framework/UnityFramework', archive / 'dSYMs/UnityFramework.framework.dSYM')
+    framework = app / 'Frameworks/UnityFramework.framework/UnityFramework'
+    verify_push_exports(framework)
+    verify_dsym(framework, archive / 'dSYMs/UnityFramework.framework.dSYM')
     verify_versions(archive, app, short_version, build_number)
 
 

@@ -66,6 +66,11 @@ class AppMetadataTests(unittest.TestCase):
         self.assertIn('supportedInterfaceOrientationsForWindow:', src)
         self.assertIn('root.supportedInterfaceOrientations', src)
         self.assertIn('[controller bppHandleDidEnterBackground]', src)
+        self.assertIn('didFinishLaunchingWithOptions:', src)
+        self.assertIn('didRegisterForRemoteNotificationsWithDeviceToken:', src)
+        self.assertIn('didFailToRegisterForRemoteNotificationsWithError:', src)
+        self.assertIn('[[BPPGhostPushHost shared] installOnLaunchWithOptions:launchOptions]', src)
+        self.assertIn('[[BPPGhostPushHost shared] handleNotificationResponse:options.notificationResponse]', src)
         for selector, event in [('didUpdateEffectiveGeometry', 'GeometryChanged'),
                                 ('sceneDidBecomeActive', 'BecameActive'),
                                 ('sceneWillEnterForeground', 'EnteringForeground')]:
@@ -98,6 +103,7 @@ class AppMetadataTests(unittest.TestCase):
     def test_device_entitlements_do_not_hardcode_get_task_allow(self):
         entitlements = plistlib.loads((ROOT / 'app/Resources/device.entitlements').read_bytes())
         self.assertNotIn('get-task-allow', entitlements)
+        self.assertEqual(entitlements['aps-environment'], 'development')
         self.assertIs(entitlements['com.apple.developer.kernel.increased-memory-limit'], True)
         self.assertIs(entitlements['com.apple.developer.kernel.extended-virtual-addressing'], True)
 
@@ -391,7 +397,8 @@ class TestFlightTests(unittest.TestCase):
         dsym.mkdir()
         (dsym / 'symbols').touch()
         self.uuid = 'UUID: 115B89C9-5802-4811-9DBE-40F9DC8497F0 (arm64) '
-        self.output.side_effect = [self.required.read_bytes(), self.uuid + 'framework', self.uuid + 'symbols']
+        self.push_exports = '\n'.join(sorted(app_metadata.REQUIRED_PUSH_EXPORTS)) + '\n'
+        self.output.side_effect = [self.required.read_bytes(), self.push_exports, self.uuid + 'framework', self.uuid + 'symbols']
 
     def test_parse_options_and_signing(self):
         self.assertTrue(testflight.parse_args([]).aot_mod)
@@ -467,6 +474,23 @@ class TestFlightTests(unittest.TestCase):
                 with self.subTest(values=values), self.assertRaisesRegex(ValueError, key):
                     testflight.main(['--skip-build'])
         self.assertFalse(any('-exportArchive' in call.args[0] for call in self.run_command.call_args_list))
+
+    def test_aps_environment_accepts_production_and_rejects_invalid(self):
+        signed = plistlib.loads(self.required.read_bytes())
+        signed['aps-environment'] = 'production'
+        self.output.side_effect = [plistlib.dumps(signed), self.push_exports, self.uuid + 'framework', self.uuid + 'symbols']
+        testflight.verify_archive(self.archive, '6.8.0', '13639.60901')
+        signed['aps-environment'] = 'sandbox'
+        self.output.side_effect = [plistlib.dumps(signed)]
+        with self.assertRaisesRegex(ValueError, 'aps-environment'):
+            testflight.verify_entitlements(self.app, self.required)
+
+    def test_missing_push_exports_stops_archive_verification(self):
+        signed = plistlib.loads(self.required.read_bytes())
+        incomplete = '\n'.join(sorted(app_metadata.REQUIRED_PUSH_EXPORTS - {'_bpp_ios_push_clear_credentials'}))
+        self.output.side_effect = [plistlib.dumps(signed), incomplete]
+        with self.assertRaisesRegex(ValueError, 'missing required push bridge exports'):
+            testflight.verify_archive(self.archive, '6.8.0', '13639.60901')
 
     def test_missing_or_mismatched_symbol_uuids(self):
         for symbols in ['', self.uuid.replace('115B', '115C'), self.uuid.replace('arm64', 'x86_64')]:
