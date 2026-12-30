@@ -12,7 +12,7 @@ import type { AndroidManifestVersion } from './android-apk.ts';
 import { cliMain } from './game-libs.ts';
 import type { CliOptions } from './game-libs.ts';
 import {
-  LOADER_MANAGED_DIRECTORY,
+  LOADER_REFERENCE_DIRECTORY,
   assertPortableInteropArchive,
   captureInteropSnapshot,
   checkGameLibsLock,
@@ -206,6 +206,10 @@ function toolchain(root: string) {
       {
         name: 'assets/LemonLoader/runtime/loader/net6/MelonLoader.dll',
         data: Buffer.from('melon')
+      },
+      {
+        name: 'reference/net6/MelonLoader.dll',
+        data: Buffer.from('melon IL')
       }
     ])
   );
@@ -770,7 +774,7 @@ test('InteropPath.props resolves the fetched interop and loader directories from
   expect(evaluate()).toEqual({
     InteropPath: `${path.join(directory, 'interop')}/`,
     LemonLoaderPath: `${loaderPath}/`,
-    LemonLoaderManagedPath: `${loaderPath}/${LOADER_MANAGED_DIRECTORY}/`,
+    LemonLoaderManagedPath: `${loaderPath}/${LOADER_REFERENCE_DIRECTORY}/`,
     BppInteropGameVersion: ANDROID_VERSION
   });
 }, 60000);
