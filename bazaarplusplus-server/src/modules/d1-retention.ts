@@ -4,6 +4,7 @@ import {
   D1_RETENTION_MS
 } from '../limits';
 import { logError, logEvent } from '../observability';
+import { utcQuotaDay } from './apns-dispatcher';
 
 const AUTH_CHALLENGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -128,4 +129,67 @@ export async function pruneExpiredReviews(
     deleted_reviews: deleted
   });
   return deleted;
+}
+
+export async function pruneExpiredPushState(
+  db: D1Database,
+  scheduledAtMs: number
+): Promise<{ deletedInbox: number; deletedGrants: number }> {
+  const today = utcQuotaDay(scheduledAtMs);
+  let deletedInbox = 0;
+  let deletedGrants = 0;
+  try {
+    for (let batch = 0; batch < D1_RETENTION_MAX_BATCHES; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- bounded batches commit independently
+      const [inbox, grants] = await db.batch([
+        db
+          .prepare(
+            `DELETE FROM ghost_inbox
+             WHERE seq IN (
+               SELECT seq FROM ghost_inbox INDEXED BY idx_ghost_inbox_expires
+               WHERE expires_at_ms <= ?1
+               ORDER BY expires_at_ms ASC, seq ASC
+               LIMIT ?2
+             )
+             RETURNING seq`
+          )
+          .bind(scheduledAtMs, D1_RETENTION_BATCH_SIZE),
+        // Preserve same-day quota counters until UTC day rolls over so re-registration cannot reset daily caps.
+        db
+          .prepare(
+            `DELETE FROM push_grants
+             WHERE account_id IN (
+               SELECT account_id FROM push_grants INDEXED BY idx_push_grants_expires
+               WHERE expires_at_ms <= ?1
+                 AND quota_day < ?2
+               ORDER BY expires_at_ms ASC, account_id ASC
+               LIMIT ?3
+             )
+             RETURNING account_id`
+          )
+          .bind(scheduledAtMs, today, D1_RETENTION_BATCH_SIZE)
+      ]);
+      deletedInbox += inbox.results.length;
+      deletedGrants += grants.results.length;
+      if (
+        inbox.results.length < D1_RETENTION_BATCH_SIZE &&
+        grants.results.length < D1_RETENTION_BATCH_SIZE
+      ) {
+        break;
+      }
+    }
+  } catch (error) {
+    logError('d1.push_retention.failed', {
+      scheduled_at_ms: scheduledAtMs,
+      deleted_inbox: deletedInbox,
+      deleted_grants: deletedGrants
+    });
+    throw error;
+  }
+  logEvent('d1.push_retention', {
+    scheduled_at_ms: scheduledAtMs,
+    deleted_inbox: deletedInbox,
+    deleted_grants: deletedGrants
+  });
+  return { deletedInbox, deletedGrants };
 }

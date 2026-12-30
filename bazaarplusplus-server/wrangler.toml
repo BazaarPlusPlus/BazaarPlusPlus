@@ -29,6 +29,8 @@ R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
 #   unauthenticated Mod clients under GHOST_UNAUTH_RATE_LIMITER.
 # - "required": rejects unauthenticated GET /ghost-battles with 401.
 GHOST_AUTH_MODE = "required"
+# Keeps APNs delivery off until APNs secrets and the minute cron are configured.
+APNS_PUSH_ENABLED = "false"
 
 [[routes]]
 pattern = "mod-api-v6.bazaarplusplus.com"
@@ -100,6 +102,22 @@ period = 60
 [[ratelimits]]
 name = "SHARED_REVIEW_RATE_LIMITER"
 namespace_id = "1007"
+
+[ratelimits.simple]
+limit = 60
+period = 60
+
+[[ratelimits]]
+name = "PUSH_RATE_LIMITER"
+namespace_id = "1008"
+
+[ratelimits.simple]
+limit = 120
+period = 60
+
+[[ratelimits]]
+name = "GHOST_INBOX_RATE_LIMITER"
+namespace_id = "1009"
 
 [ratelimits.simple]
 limit = 60

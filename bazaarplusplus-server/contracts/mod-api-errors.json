@@ -127,6 +127,12 @@
       "meaning": "A BPP Account already uses this email"
     },
     {
+      "code": "push_device_conflict",
+      "status": 409,
+      "retryable": false,
+      "meaning": "Another active installation or push token is already registered"
+    },
+    {
       "code": "window_expired",
       "status": 410,
       "retryable": false,

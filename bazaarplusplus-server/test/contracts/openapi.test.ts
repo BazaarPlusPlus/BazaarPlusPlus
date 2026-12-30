@@ -100,6 +100,31 @@ describe('the OpenAPI document', () => {
       ROUTES.map((r) => `${r.method} ${r.path}`).sort()
     );
   });
+
+  test('marks Authorization as required on inbox and resolve while keeping legacy discovery optional', async () => {
+    const document = (await fetchDocument()) as unknown as {
+      paths: Record<
+        string,
+        Record<
+          string,
+          {
+            parameters?: Array<{
+              name: string;
+              in: string;
+              required?: boolean;
+            }>;
+          }
+        >
+      >;
+    };
+    const authParam = (path: string, method: string) =>
+      document.paths[path]?.[method]?.parameters?.find(
+        (param) => param.in === 'header' && param.name === 'Authorization'
+      );
+    expect(authParam('/ghost-battles/inbox', 'get')?.required).toBe(true);
+    expect(authParam('/ghost-battles/resolve', 'post')?.required).toBe(true);
+    expect(authParam('/ghost-battles', 'get')?.required).not.toBe(true);
+  });
 });
 
 test.each([

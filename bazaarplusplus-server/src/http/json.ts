@@ -28,6 +28,20 @@ export function htmlResponse(
   });
 }
 
+export function noContentResponse(init: {
+  requestId: string;
+  headers?: HeadersInit;
+}): Response {
+  const headers = new Headers(init.headers);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Request-Id', init.requestId);
+
+  return new Response(null, {
+    status: 204,
+    headers
+  });
+}
+
 export function jsonError(
   error: {
     code: string;

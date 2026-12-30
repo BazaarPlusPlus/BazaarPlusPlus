@@ -8,6 +8,8 @@ export interface Env {
   ACCOUNT_RATE_LIMITER: RateLimit;
   LOGIN_EMAIL_RATE_LIMITER: RateLimit;
   SHARED_REVIEW_RATE_LIMITER: RateLimit;
+  PUSH_RATE_LIMITER: RateLimit;
+  GHOST_INBOX_RATE_LIMITER: RateLimit;
   PUBLIC_DOCS_ENABLED?: string;
   EMAIL?: SendEmail;
 
@@ -24,4 +26,11 @@ export interface Env {
   ACCOUNT_CODE_SECRET?: string;
   ACCOUNT_EMAIL_FROM?: string;
   TURNSTILE_SECRET_KEY?: string;
+  PUSH_TOKEN_SECRET?: string;
+  APNS_PUSH_ENABLED?: string;
+  APNS_TEAM_ID?: string;
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY_P8?: string;
+  APNS_TOPIC?: string;
+  APNS_ENVIRONMENT?: string;
 }

@@ -72,7 +72,11 @@ export default defineConfig({
           ACCOUNT_CODE_SECRET: 'test-account-code-secret-for-vitest-only',
           ACCOUNT_EMAIL_FROM: 'noreply@bazaarplusplus.com',
           // Cloudflare's documented always-pass test secret.
-          TURNSTILE_SECRET_KEY: TURNSTILE_PASS_SECRET
+          TURNSTILE_SECRET_KEY: TURNSTILE_PASS_SECRET,
+          PUSH_TOKEN_SECRET: 'test-push-token-secret-for-vitest-only',
+          APNS_TOPIC: 'com.bazaarplusplus.ios',
+          APNS_ENVIRONMENT: 'sandbox',
+          APNS_PUSH_ENABLED: 'false'
         },
         // Keeps tests offline: a fetch no test stubs reaches this stand-in.
         outboundService: fakeSiteverify,

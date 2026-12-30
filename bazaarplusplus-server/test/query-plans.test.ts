@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import worker from '../src/index';
 import { sha256Hex } from '../src/modules/account-crypto';
+import { dispatchDueGhostNotifications } from '../src/modules/apns-dispatcher';
+import { pruneExpiredPushState } from '../src/modules/d1-retention';
+import { signGhostSessionToken } from '../src/modules/ghost-session';
 import { handleWebApiRequest } from '../src/modules/web-account-api';
 import { seedBundleBacklog } from './fixtures/backlog';
 import { type RecordedD1Query, recordD1 } from './fixtures/d1';
@@ -825,5 +828,217 @@ test('Bot identity, name and upload queries use indexed lookups', async () => {
     expect(detail).not.toMatch(/SCAN (?!CONSTANT ROW)/);
     if (q.sql.includes('FROM bundles'))
       expect(detail).toContain('idx_bundles_uploader_stored');
+  }
+});
+
+test('Ghost inbox and resolve queries use indexed seeks over a large backlog', async () => {
+  await env.DB.prepare(`DELETE FROM ghost_inbox`).run();
+  await env.DB.prepare(`DELETE FROM bundles`).run();
+  await seedBundleBacklog(env.DB, 5, NOW - 60_000);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       )
+       SELECT 'loc_bystander_' || printf('%08d', n),
+              'bystander-' || (n % 50),
+              NULL,
+              'backlog-uploader',
+              'bystander-battle-' || n,
+              '01J9' || printf('%022d', 0),
+              'test',
+              'ev-bystander-' || n,
+              ?1,
+              ?2,
+              'none',
+              NULL
+       FROM seq`
+    ).bind(NOW - 30_000, NOW + 60_000),
+    env.DB.prepare(
+      `INSERT INTO ghost_battle_summaries (
+         uploader_account_id, battle_id, bundle_id, opponent_account_id,
+         recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id,
+         player_display_name, object_key
+       )
+       SELECT 'backlog-uploader', 'plan-inbox-battle-' || bundle_id, bundle_id,
+              'plan-inbox-owner', ?1, 0, 1, 1, 'win', 'Player', 'Uploader', object_key
+       FROM bundles`
+    ).bind(NOW - 30_000),
+    env.DB.prepare(
+      `INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       )
+       SELECT 'loc_owner_' || substr(bundle_id, 15, 12),
+              'plan-inbox-owner',
+              NULL,
+              'backlog-uploader',
+              'plan-inbox-battle-' || bundle_id,
+              bundle_id,
+              'test',
+              'ev-owner-' || bundle_id,
+              ?1,
+              ?2,
+              'none',
+              NULL
+       FROM bundles`
+    ).bind(NOW - 30_000, NOW + 60_000)
+  ]);
+
+  const { sessionToken } = await signGhostSessionToken(
+    env.ACCOUNT_CODE_SECRET!,
+    'plan-inbox-owner',
+    NOW
+  );
+  const queries = recordD1(env.DB, { includeFirst: true });
+  const inboxRes = await worker.fetch(
+    new Request('https://worker.test/ghost-battles/inbox?limit=10', {
+      headers: { Authorization: `Bearer ${sessionToken}` }
+    }),
+    {
+      ...env,
+      GHOST_INBOX_RATE_LIMITER: { limit: async () => ({ success: true }) }
+    }
+  );
+  expect(inboxRes.status).toBe(200);
+  const inboxBody = await inboxRes.json<{ items: Array<{ id: string }> }>();
+  expect(inboxBody.items).toHaveLength(5);
+
+  const inboxQuery = query(
+    queries,
+    /FROM ghost_inbox INDEXED BY idx_ghost_inbox_receiver_seq/
+  );
+  expect(inboxQuery.result.meta.rows_read).toBeLessThan(20);
+
+  const resolveRes = await worker.fetch(
+    new Request('https://worker.test/ghost-battles/resolve', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ id: inboxBody.items[0].id })
+    }),
+    {
+      ...env,
+      GHOST_INBOX_RATE_LIMITER: { limit: async () => ({ success: true }) }
+    }
+  );
+  expect(resolveRes.status).toBe(200);
+
+  const locatorQuery = query(queries, /FROM ghost_inbox WHERE locator = \?1/);
+  const summaryQuery = query(
+    queries,
+    /FROM ghost_battle_summaries AS g JOIN bundles AS b/
+  );
+
+  vi.restoreAllMocks();
+  expect(await plan(inboxQuery)).toContain('idx_ghost_inbox_receiver_seq');
+  expect(await plan(locatorQuery)).toContain('sqlite_autoindex_ghost_inbox');
+  const summaryPlan = await plan(summaryQuery);
+  expect(summaryPlan).toContain(
+    'SEARCH g USING PRIMARY KEY (uploader_account_id=? AND battle_id=?)'
+  );
+  expect(summaryPlan).toContain('SEARCH b USING PRIMARY KEY (bundle_id=?)');
+  for (const q of queries) {
+    expect(await plan(q)).not.toMatch(/SCAN /);
+  }
+});
+
+test('APNs due queue scan and push retention use indexed seeks over a large backlog', async () => {
+  await env.DB.prepare(`DELETE FROM ghost_inbox`).run();
+  await env.DB.prepare(`DELETE FROM push_grants`).run();
+
+  // Seed 400 non-due inbox rows and 3 due expired/pending rows, plus 100 grants.
+  await env.DB.batch([
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 399)
+       INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       )
+       SELECT 'loc_nodue_' || printf('%012d', n),
+              'bystander-' || (n % 40),
+              NULL,
+              'backlog-uploader',
+              'nodue-battle-' || n,
+              '01J9' || printf('%022d', 0),
+              'test',
+              'ev-nodue-' || n,
+              ?1,
+              ?2,
+              'none',
+              NULL
+       FROM seq`
+    ).bind(NOW - 30_000, NOW + 60_000),
+    env.DB.prepare(
+      `INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       ) VALUES
+         ('loc_due_plan_000000001', 'due-acct-1', 'gen_missing_0000000001', 'up-1', 'b-due-1', '01J90000000000000000000000', 'test', 'ev-due-1', ?1, ?2, 'pending', ?3),
+         ('loc_exp_plan_000000002', 'exp-acct-1', NULL, 'up-1', 'b-exp-1', '01J90000000000000000000000', 'test', 'ev-exp-1', ?1, ?4, 'none', NULL)`
+    ).bind(NOW - 30_000, NOW + 60_000, NOW - 1, NOW - 10),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 99)
+       INSERT INTO push_grants (
+         account_id, installation_id, token_hmac, token_cipher,
+         registration_version, registered_at_ms, generation, expires_at_ms,
+         quota_day, quota_used, last_sent_at_ms
+       )
+       SELECT 'plan-grant-' || n, NULL, NULL, NULL, 1, 1, 'gen_pg_' || printf('%015d', n),
+              CASE WHEN n < 2 THEN ?1 ELSE ?2 END,
+              '2020-01-01', 0, 0
+       FROM seq`
+    ).bind(NOW - 10, NOW + 60_000)
+  ]);
+
+  const queries = recordD1(env.DB, { includeFirst: true });
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  await dispatchDueGhostNotifications(
+    {
+      ...env,
+      APNS_PUSH_ENABLED: 'true',
+      APNS_TEAM_ID: 'TESTTEAM01',
+      APNS_KEY_ID: 'KEY1234567',
+      APNS_PRIVATE_KEY_P8: 'unused-when-skipped'
+    },
+    NOW
+  );
+  const dueQuery = query(
+    queries,
+    /FROM ghost_inbox INDEXED BY idx_ghost_inbox_due/
+  );
+  expect(dueQuery.result.meta.rows_read).toBeLessThan(10);
+
+  const retention = await pruneExpiredPushState(env.DB, NOW);
+  expect(retention).toEqual({ deletedInbox: 1, deletedGrants: 2 });
+
+  const pruneInboxQuery = query(
+    queries,
+    /DELETE FROM ghost_inbox WHERE seq IN \( SELECT seq FROM ghost_inbox INDEXED BY idx_ghost_inbox_expires/
+  );
+  const pruneGrantQuery = query(
+    queries,
+    /DELETE FROM push_grants WHERE account_id IN \( SELECT account_id FROM push_grants INDEXED BY idx_push_grants_expires/
+  );
+
+  vi.restoreAllMocks();
+  expect(await plan(dueQuery)).toContain('idx_ghost_inbox_due');
+  expect(await plan(pruneInboxQuery)).toContain('idx_ghost_inbox_expires');
+  expect(await plan(pruneGrantQuery)).toContain('idx_push_grants_expires');
+  for (const q of [dueQuery, pruneInboxQuery, pruneGrantQuery]) {
+    expect(await plan(q)).not.toMatch(/SCAN /);
   }
 });
