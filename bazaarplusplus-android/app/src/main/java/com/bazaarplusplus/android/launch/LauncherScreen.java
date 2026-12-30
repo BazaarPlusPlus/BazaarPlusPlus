@@ -6,7 +6,7 @@ import java.util.List;
 
 final class LauncherScreen {
     enum Status {
-        CHECKING(Tone.BUSY), PREPARING(Tone.BUSY), DOWNLOADING(Tone.BUSY),
+        CHECKING(Tone.BUSY), PREPARING(Tone.BUSY), DOWNLOADING(Tone.BUSY), UNPACKING(Tone.BUSY),
         READY(Tone.OK), WAITING(Tone.WARN), GAME_UPDATE(Tone.WARN),
         NOT_INSTALLED(Tone.NEUTRAL), REPLACE(Tone.BAD), OFFLINE(Tone.NEUTRAL);
 
@@ -47,12 +47,14 @@ final class LauncherScreen {
     }
 
     static final class Progress {
-        final boolean interop;
+        enum Kind { INTEROP, PLUGIN, UNPACK }
+
+        final Kind kind;
         final long received;
         final long total;
 
-        Progress(boolean interop, long received, long total) {
-            this.interop = interop;
+        Progress(Kind kind, long received, long total) {
+            this.kind = kind;
             this.received = received;
             this.total = total;
         }
@@ -124,7 +126,9 @@ final class LauncherScreen {
     }
 
     static LauncherScreen launching(Facts facts, Progress progress) {
-        return new LauncherScreen(progress == null ? Status.PREPARING : Status.DOWNLOADING, null, sourceRow(facts), List.of(),
+        Status status = progress == null ? Status.PREPARING
+                : progress.kind == Progress.Kind.UNPACK ? Status.UNPACKING : Status.DOWNLOADING;
+        return new LauncherScreen(status, null, sourceRow(facts), List.of(),
                 facts.appUpdate, null, progress, facts.gameVersion, facts.adaptedVersion, true);
     }
 

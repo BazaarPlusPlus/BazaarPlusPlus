@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "archives": {
+    "interop.zip.xz": {
+      "cd79de459197f2c78468ccde016d2db02eb061908af6eafe40b14a0d4c38b73b": [
+        "assets/LemonLoader/runtime/interop/Assembly-CSharp.dll/f1643740932cdf1f1726d025adbccc44287adcab196f89b8450fa537af0c9e23",
+        "assets/LemonLoader/runtime/interop/Il2Cppmscorlib.dll/ea3a0376911513f366db8c6a5a82e97e025432c1abe4a63e232b579329a49318"
+      ],
+      "d75b06c995fc87d87b5a454ee3cd7ef7ccbf439baf54c3623986bd19da05defc": [
+        "assets/LemonLoader/runtime/interop/Assembly-CSharp.dll/12ae4904e9fb0303476a644fd535e3047cecc351a91b70ba31f02e9a79a66fe5",
+        "assets/LemonLoader/runtime/interop/Il2Cppmscorlib.dll/ea3a0376911513f366db8c6a5a82e97e025432c1abe4a63e232b579329a49318"
+      ]
+    },
+    "managed.zip.xz": {
+      "a1792d7044124d646f711d5cdcc112e0d21968289c01f4b84bb089b3851c91b0": [
+        "files/MelonLoader/Mods/Core.dll/0d45f5fd462b8c70bffb10021ac1bcff3f58f29b1faf7568595095427d42812c",
+        "manifest.txt/b19f8edae2ee6c225b7278b289c2823ab9accfa225c5d67c4bef270b88ea55f0"
+      ],
+      "337cd5cdc5d05d53812525207dff92b62d8b7a9aec6b7221ca99a8f340aee1d0": [
+        "files/MelonLoader/Mods/Core.dll/0d45f5fd462b8c70bffb10021ac1bcff3f58f29b1faf7568595095427d42812c",
+        "manifest.txt/f4761aa023c3639dc371a2336ee3514ab6236bad28c5a0ebf2e52fb6e42030d1"
+      ]
+    }
+  }
+}

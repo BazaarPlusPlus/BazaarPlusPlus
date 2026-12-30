@@ -10,12 +10,14 @@ import static org.junit.Assert.fail;
 
 import android.content.ContextWrapper;
 
+import com.bazaarplusplus.android.TestCarried;
 import com.bazaarplusplus.android.TestZips;
 import com.bazaarplusplus.android.game.GameCodeHash;
 import com.bazaarplusplus.android.launch.LaunchGate.Tier;
 import com.bazaarplusplus.android.payload.FastCdcChunker;
 import com.bazaarplusplus.android.payload.ManagedPayloadChunkIndex;
 import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
+import com.bazaarplusplus.android.release.CarriedPackage;
 import com.bazaarplusplus.android.release.Download;
 import com.bazaarplusplus.android.release.InteropStatement;
 import com.bazaarplusplus.android.release.PlatformManifest;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.LongConsumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 
@@ -235,6 +238,8 @@ public class BppLaunchTest {
         File preparedWith;
         Runnable probe = () -> {};
         Set<String> corrupt = Set.of();
+        Map<String, CarriedPackage> carried = Map.of();
+        long runtimeSize;
 
         FakeHost(Release release) {
             this.release = release;
@@ -276,6 +281,14 @@ public class BppLaunchTest {
             };
         }
 
+        @Override public CarriedPackage carried(PlatformManifest.Artifact file) {
+            return carried.get(name(file));
+        }
+
+        @Override public long runtimeUnpackSize() {
+            return runtimeSize;
+        }
+
         @Override public long appVersionCode() {
             events.add("appVersionCode");
             return APP.versionCode;
@@ -286,8 +299,13 @@ public class BppLaunchTest {
             return APP;
         }
 
-        @Override public void prepareGame(File interopDir) throws Exception {
+        @Override public void prepareGame(File interopDir, LongConsumer runtimeRead) throws Exception {
             events.add("prepareGame");
+            if (runtimeSize > 0) {
+                // Several reads fall within one percent.
+                long half = runtimeSize / 2;
+                for (long read : new long[] {half, half, runtimeSize}) runtimeRead.accept(read);
+            }
             assertTrue(new File(interopDir, "Assembly-CSharp.dll").isFile());
             preparedWith = interopDir;
             probe.run();
@@ -337,6 +355,8 @@ public class BppLaunchTest {
         @Override public void preparing() {}
 
         @Override public void downloading(boolean interop, long received, long total) {}
+
+        @Override public void unpacking(int percent) {}
     };
 
     void prepare(FakeHost host, LaunchInputs in) throws Exception {
@@ -693,6 +713,8 @@ public class BppLaunchTest {
                         @Override public void downloading(boolean interop, long received, long total) {
                             fail("downloading in " + tier);
                         }
+
+                        @Override public void unpacking(int percent) { fail("unpacking in " + tier); }
                     });
                     fail(tier + " development=" + development + " prepared");
                 } catch (IOException e) {
@@ -704,6 +726,94 @@ public class BppLaunchTest {
             }
         }
         assertEquals("five tiers refuse without a Development interop, two with one", 7, refused);
+    }
+
+    /** Records "preparing", "download <what>" and "<percent>" without repeats of the first two. */
+    static final class Recorded implements BppLaunch.Progress {
+        final List<String> steps = new ArrayList<>();
+        final List<Integer> percents = new ArrayList<>();
+
+        private void add(String step) {
+            if (steps.isEmpty() || !steps.get(steps.size() - 1).equals(step)) steps.add(step);
+        }
+
+        @Override public void preparing() { add("preparing"); }
+
+        @Override public void downloading(boolean interop, long received, long total) {
+            add("download " + (interop ? "interop" : "managed"));
+        }
+
+        @Override public void unpacking(int percent) {
+            add("unpack");
+            percents.add(percent);
+        }
+    }
+
+    @Test
+    public void aCarriedReleaseLaunchesWithoutSourcesUnderOneRisingBar() throws Exception {
+        earlierLaunch();
+        installMods("6.0.0");
+        FakeHost host = new FakeHost(new Release());
+        CarriedPackage interop = TestCarried.pack(host.release.interop, host.release.playInterop);
+        CarriedPackage managed = TestCarried.pack(host.release.payload, host.release.playPayload);
+        host.carried = Map.of("interop", interop, "managed", managed);
+        host.runtimeSize = 2 * (interop.size + managed.size);
+        Recorded progress = new Recorded();
+        new BppLaunch(host, dirs()).prepare(inputs(host, "6.0.0"), progress);
+
+        assertEquals("nothing is downloaded", List.of(), host.sources());
+        assertEquals("assembly", text(new File(interopTree(host.release.interop), "Assembly-CSharp.dll")));
+        assertEquals("core", text(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
+        assertEquals("downloads a carried release replaces are deleted", List.of(), names(dirs().interopCache));
+        assertEquals(List.of(), names(dirs().managedPayloadCache));
+        assertTrue(record().isFile());
+        assertEquals(List.of("unpack"), progress.steps);
+        for (int i = 1; i < progress.percents.size(); i++) {
+            assertTrue(progress.percents.toString(), progress.percents.get(i) > progress.percents.get(i - 1));
+        }
+        // The two packages are a third of the bytes; half of the runtime brings the bar to two thirds.
+        List<Integer> percents = progress.percents;
+        assertEquals(List.of(33, 66, 100), percents.subList(percents.size() - 3, percents.size()));
+    }
+
+    @Test
+    public void onlyWhatIsNotUnpackedYetMovesTheBar() throws Exception {
+        FakeHost host = new FakeHost(new Release());
+        CarriedPackage interop = TestCarried.pack(host.release.interop);
+        host.carried = Map.of("interop", interop, "managed", TestCarried.pack(host.release.payload));
+        prepare(host, inputs(host, "6.0.0"));
+
+        host.prepared = false;
+        installMods(RELEASE);
+        Recorded unchanged = new Recorded();
+        new BppLaunch(host, dirs()).prepare(inputs(host, RELEASE), unchanged);
+        assertEquals("nothing to unpack shows no bar", List.of(), unchanged.steps);
+
+        host.runtimeSize = 1000;
+        Recorded runtimeOnly = new Recorded();
+        new BppLaunch(host, dirs()).prepare(inputs(host, RELEASE), runtimeOnly);
+        assertEquals(List.of(50, 100), runtimeOnly.percents);
+    }
+
+    @Test
+    public void aCarriedInteropPackageOfAnotherReleaseIsDownloaded() throws Exception {
+        FakeHost host = new FakeHost(new Release());
+        host.carried = Map.of("managed", TestCarried.pack(host.release.payload));
+        Recorded progress = new Recorded();
+        new BppLaunch(host, dirs()).prepare(inputs(host, "6.0.0"), progress);
+        assertEquals(List.of("source interop", "open interop"), host.sources());
+        assertEquals(List.of("download interop", "preparing", "unpack"), progress.steps);
+        assertEquals("assembly", text(new File(interopTree(host.release.interop), "Assembly-CSharp.dll")));
+    }
+
+    @Test
+    public void aDevelopmentLaunchShowsTheRuntimeUnpacking() throws Exception {
+        FakeHost host = new FakeHost(new Release());
+        host.runtimeSize = 1000;
+        Recorded progress = new Recorded();
+        new BppLaunch(host, dirs()).prepare(new LaunchInputs(LauncherScreenTest.decision(Tier.NEWER_WAITING, true), true,
+                GAME, GAME_VERSION_NAME, GAME_VERSION_CODE, null, null, null, List.of(), developmentInterop()), progress);
+        assertEquals(List.of(50, 100), progress.percents);
     }
 
     @Test
@@ -846,8 +956,9 @@ public class BppLaunchTest {
         boolean[] corruptZip = {false};
         LaunchHost incHost = new LaunchHost() {
             @Override public boolean gamePrepared() { return false; }
-            @Override public boolean hasCarried(PlatformManifest.Artifact file) {
-                return carried && file == m.adaptations.get("publisher").managedPayload.file;
+            @Override public CarriedPackage carried(PlatformManifest.Artifact file) throws IOException {
+                return carried && file == m.adaptations.get("publisher").managedPayload.file
+                        ? TestCarried.pack(fullZip, playPayload) : null;
             }
             @Override public Download.Source source(PlatformManifest.Artifact file) {
                 fetchedUrls.add("artifact:" + file.url);
@@ -867,7 +978,7 @@ public class BppLaunchTest {
             }
             @Override public long appVersionCode() { return APP.versionCode; }
             @Override public LaunchRecord.App app() { return APP; }
-            @Override public void prepareGame(File interopDir) {}
+            @Override public void prepareGame(File interopDir, LongConsumer runtimeRead) {}
             @Override public long processId() { return PID; }
         };
 
@@ -880,7 +991,7 @@ public class BppLaunchTest {
         assertUserFilesKept();
         if (carried) {
             assertFalse(fetchedUrls.stream().anyMatch(url -> url.startsWith("url:")));
-            assertTrue(fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
+            assertFalse(fetchedUrls.contains("artifact:" + m.adaptations.get("publisher").managedPayload.file.url));
             assertArrayEquals(modNew, read(new File(dirs().updates, RELEASE + "/files/MelonLoader/Mods/BazaarPlusPlus.Core.dll")));
             return;
         }

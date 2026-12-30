@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.bazaarplusplus.android.TestCarried;
 import com.bazaarplusplus.android.TestZips;
 import com.bazaarplusplus.android.io.AtomicFiles;
 
@@ -137,5 +138,31 @@ public class RuntimeFilesTest {
         assertEquals("play", AtomicFiles.readUtf8(new File(second, "Assembly-CSharp.dll")));
         assertFalse(first.exists());
         assertTrue(runtime.isDirectory());
+    }
+
+    @Test
+    public void carriedInteropFollowsTheRulesOfADownloadedOne() throws IOException {
+        File root = tmp.getRoot();
+        String prefix = ROOT + "runtime/interop/";
+        byte[] publisher = zip(Map.of(prefix + "Assembly-CSharp.dll", "publisher", prefix + "Il2Cppmscorlib.dll", "library"));
+        byte[] play = zip(Map.of(prefix + "Assembly-CSharp.dll", "play", prefix + "Il2Cppmscorlib.dll", "library"));
+        assertFalse(RuntimeFiles.hasInterop(root, A));
+        File first = RuntimeFiles.interopDir(root, TestCarried.pack(publisher, play), A, read -> {});
+        assertTrue(RuntimeFiles.hasInterop(root, A));
+        assertEquals(new File(root, "interop-trees/" + A), first);
+        assertEquals(java.util.Set.of("Assembly-CSharp.dll", "Il2Cppmscorlib.dll"), java.util.Set.of(first.list()));
+        assertEquals("publisher", AtomicFiles.readUtf8(new File(first, "Assembly-CSharp.dll")));
+        for (String bad : List.of(ROOT + "payload.json", prefix + "nested/x.dll", prefix + "../other")) {
+            byte[] stray = zip(Map.of(prefix + "Assembly-CSharp.dll", "ok", bad, "bad"));
+            assertThrows(IOException.class, () -> RuntimeFiles.interopDir(root, TestCarried.pack(stray), B, read -> {}));
+            assertEquals(List.of(A), List.of(first.getParentFile().list()));
+        }
+        File second = RuntimeFiles.interopDir(root, TestCarried.pack(play, publisher), B, read -> {});
+        assertEquals("play", AtomicFiles.readUtf8(new File(second, "Assembly-CSharp.dll")));
+        assertFalse(first.exists());
+    }
+
+    private byte[] zip(Map<String, String> entries) throws IOException {
+        return Files.readAllBytes(TestZips.write(tmp.newFile(), entries).toPath());
     }
 }

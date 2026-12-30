@@ -3,6 +3,7 @@
   <string name="status_checking">正在檢查…</string>
   <string name="status_preparing">正在準備…</string>
   <string name="status_downloading">正在下載…</string>
+  <string name="status_unpacking">正在解壓縮…</string>
   <string name="status_ready">可以開始</string>
   <string name="status_waiting">等待適配</string>
   <string name="status_game_update">需要更新遊戲</string>
@@ -28,6 +29,7 @@
   <string name="dev_interop">正在使用開發 interop。</string>
   <string name="progress_interop">interop · %1$s / %2$s</string>
   <string name="progress_plugin">外掛 · %1$s / %2$s</string>
+  <string name="progress_unpack">僅在安裝或更新後進行一次</string>
   <string name="check_failed">未能檢查遊戲：%1$s</string>
   <string name="launch_failed">未能啟動遊戲：%1$s</string>
 

@@ -8,6 +8,7 @@ import com.bazaarplusplus.android.loader.LoaderDeployment;
 import com.bazaarplusplus.android.loader.RuntimeFiles;
 import com.bazaarplusplus.android.payload.ManagedPayloadIncremental;
 import com.bazaarplusplus.android.payload.ManagedPayloadStaging;
+import com.bazaarplusplus.android.release.CarriedPackage;
 import com.bazaarplusplus.android.release.Download;
 import com.bazaarplusplus.android.release.InteropStatement;
 import com.bazaarplusplus.android.release.PlatformManifest;
@@ -16,6 +17,7 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.function.LongConsumer;
 import java.util.zip.ZipException;
 
 final class BppLaunch {
@@ -25,6 +27,33 @@ final class BppLaunch {
         void preparing();
 
         void downloading(boolean interop, long received, long total);
+
+        void unpacking(int percent);
+    }
+
+    /** One bar for everything a launch unpacks, measured in bytes of compressed archive. */
+    private static final class Unpacking {
+        private final Progress progress;
+        private final long total;
+        private long finished;
+        private int shown = -1;
+
+        Unpacking(Progress progress, long total) {
+            this.progress = progress;
+            this.total = total;
+        }
+
+        /** Later calls continue after {@code size}, whether or not the archive was read to its end. */
+        LongConsumer next(long size) {
+            long start = finished;
+            finished += size;
+            return read -> {
+                int percent = total <= 0 ? 0 : (int) (Math.min(start + Math.min(read, size), total) * 100 / total);
+                if (percent <= shown) return;
+                shown = percent;
+                progress.unpacking(percent);
+            };
+        }
     }
 
     private final LaunchHost host;
@@ -48,7 +77,7 @@ final class BppLaunch {
         File external = dirs.external;
         if (!external.isDirectory() && !external.mkdirs()) throw new IOException("Cannot create " + external);
         if (in.devInterop != null) {
-            prepareDevelopment(in, appVersionCode);
+            prepareDevelopment(in, appVersionCode, progress);
             return;
         }
         PlatformManifest manifest = in.manifest;
@@ -59,38 +88,44 @@ final class BppLaunch {
         if (!InteropStatement.verify(interop.file.sha256, in.hash, purpose, interop.signature, in.trusted)) {
             throw new IOException("The interop statement for " + interop.file.sha256 + " (" + purpose + ") does not verify");
         }
-        File zip = Download.cachedOrFetch(host.source(interop.file), interop.file.size, interop.file.sha256,
-                new File(dirs.interopCache, interop.file.sha256 + ".zip"),
-                (received, total) -> progress.downloading(true, received, total));
-        progress.preparing();
-        File interopDir;
-        try {
-            interopDir = RuntimeFiles.interopDir(dirs.noBackup, zip, interop.file.sha256);
-        } catch (ZipException | EOFException e) {
-            zip.setWritable(true);
-            zip.delete();
-            throw e;
-        }
-        keepOnly(dirs.interopCache, zip.getName());
-
         String release = manifest.version;
-        File updates = dirs.updates;
-        String staged = null;
         // Another game needs different interop. Older Updaters also reject history schema changes (ADR 0012).
         String game = adaptation.game.hash.toString();
         boolean switched = !game.equals(ManagedPayloadStaging.remembered(dirs.stagedGame));
         Long installedHistory = ManagedPayloadStaging.installedHistoryDatabaseUserVersion(external);
         boolean historySchemaChanged = installedHistory != null && installedHistory != manifest.historyDatabaseUserVersion;
         boolean replaceInstalled = switched || historySchemaChanged;
-        if (replaceInstalled || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0) {
+        boolean stagePayload = replaceInstalled
+                || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0;
+        PlatformManifest.Artifact payload = adaptation.managedPayload.file;
+
+        CarriedPackage carriedInterop = host.carried(interop.file);
+        CarriedPackage carriedPayload = stagePayload ? host.carried(payload) : null;
+        long interopUnpackSize = carriedInterop == null || RuntimeFiles.hasInterop(dirs.noBackup, interop.file.sha256)
+                ? 0 : carriedInterop.size;
+        long payloadUnpackSize = carriedPayload == null ? 0 : carriedPayload.size;
+        long runtimeUnpackSize = host.runtimeUnpackSize();
+        Unpacking unpacking = new Unpacking(progress, interopUnpackSize + payloadUnpackSize + runtimeUnpackSize);
+
+        File interopDir;
+        if (carriedInterop != null) {
+            interopDir = RuntimeFiles.interopDir(dirs.noBackup, carriedInterop, interop.file.sha256,
+                    unpacking.next(interopUnpackSize));
+            keepOnly(dirs.interopCache, null);
+        } else {
+            interopDir = downloadInterop(interop.file, progress);
+        }
+
+        File updates = dirs.updates;
+        String staged = null;
+        if (stagePayload) {
             File payloadDir = dirs.managedPayloadCache;
-            PlatformManifest.Artifact payload = adaptation.managedPayload.file;
             File cachedPayloadZip = new File(payloadDir, payload.sha256 + ".zip");
             List<String> removed = List.of();
             boolean stagedIncrementally = false;
             if (adaptation.managedPayload.chunkIndex != null
                     && !Download.matches(cachedPayloadZip, payload.size, payload.sha256)
-                    && !host.hasCarried(payload)) {
+                    && carriedPayload == null) {
                 ManagedPayloadIncremental.Outcome incremental = ManagedPayloadIncremental.tryStage(
                         adaptation.managedPayload, release, external, updates, replaceInstalled, host::urlSource,
                         (received, total) -> progress.downloading(false, received, total));
@@ -111,11 +146,16 @@ final class BppLaunch {
                 }
             }
             if (!stagedIncrementally) {
-                File payloadZip = Download.cachedOrFetch(host.source(payload), payload.size, payload.sha256,
-                        cachedPayloadZip, (received, total) -> progress.downloading(false, received, total));
-                keepOnly(payloadDir, payloadZip.getName());
-                progress.preparing();
-                ManagedPayloadStaging.stage(payloadZip, updates, release);
+                if (carriedPayload != null) {
+                    ManagedPayloadStaging.stage(carriedPayload, updates, release, unpacking.next(payloadUnpackSize));
+                    keepOnly(payloadDir, null);
+                } else {
+                    File payloadZip = Download.cachedOrFetch(host.source(payload), payload.size, payload.sha256,
+                            cachedPayloadZip, (received, total) -> progress.downloading(false, received, total));
+                    keepOnly(payloadDir, payloadZip.getName());
+                    progress.preparing();
+                    ManagedPayloadStaging.stage(payloadZip, updates, release);
+                }
                 if (replaceInstalled) removed = ManagedPayloadStaging.removeInstalled(external);
                 staged = release;
                 ManagedPayloadStaging.remember(dirs.stagedGame, game);
@@ -131,13 +171,30 @@ final class BppLaunch {
         List<String> pruned = ManagedPayloadStaging.prune(updates, staged);
         if (!pruned.isEmpty()) AppLog.i(TAG, "deleted Updates/ entries this launch did not stage: " + pruned);
 
-        startGame(appVersionCode, interopDir, interop.file.sha256);
+        startGame(appVersionCode, interopDir, interop.file.sha256, unpacking.next(runtimeUnpackSize));
         LaunchRecord record = new LaunchRecord(host.processId(), host.app(), release,
                 new LaunchRecord.Game(InstalledGame.PACKAGE, in.gameVersionName, in.gameVersionCode,
                         in.hash.il2cppSha256, in.hash.metadataSha256),
                 new LaunchRecord.Interop(interop.file.sha256, interop.snapshotSha256));
         File written = record.write(external);
         AppLog.i(TAG, "wrote " + written + ": release " + release + " interop " + interop.file.sha256);
+    }
+
+    private File downloadInterop(PlatformManifest.Artifact interop, Progress progress) throws IOException {
+        File zip = Download.cachedOrFetch(host.source(interop), interop.size, interop.sha256,
+                new File(dirs.interopCache, interop.sha256 + ".zip"),
+                (received, total) -> progress.downloading(true, received, total));
+        progress.preparing();
+        File interopDir;
+        try {
+            interopDir = RuntimeFiles.interopDir(dirs.noBackup, zip, interop.sha256);
+        } catch (ZipException | EOFException e) {
+            zip.setWritable(true);
+            zip.delete();
+            throw e;
+        }
+        keepOnly(dirs.interopCache, zip.getName());
+        return interopDir;
     }
 
     static void refuseUnlessAllowed(LaunchGate.Decision decision) throws IOException {
@@ -148,19 +205,22 @@ final class BppLaunch {
     }
 
     /** Clear a stale Launch Record so the Updater treats this as a development deployment (ADR 0012). */
-    private void prepareDevelopment(LaunchInputs inputs, long appVersionCode) throws Exception {
+    private void prepareDevelopment(LaunchInputs inputs, long appVersionCode, Progress progress) throws Exception {
         String sha256 = Sha256.of(inputs.devInterop);
         File interopDir = RuntimeFiles.interopDir(dirs.noBackup, inputs.devInterop, sha256);
-        startGame(appVersionCode, interopDir, sha256);
+        long runtimeUnpackSize = host.runtimeUnpackSize();
+        startGame(appVersionCode, interopDir, sha256,
+                new Unpacking(progress, runtimeUnpackSize).next(runtimeUnpackSize));
         File record = new File(dirs.external, LaunchRecord.PATH);
         if (record.exists() && !record.delete()) throw new IOException("Cannot delete " + record);
         AppLog.i(TAG, "Development interop " + sha256 + ": no Launch Record");
     }
 
-    private void startGame(long appVersionCode, File interopDir, String interopSha256) throws Exception {
+    private void startGame(long appVersionCode, File interopDir, String interopSha256, LongConsumer runtimeRead)
+            throws Exception {
         AppLog.i(TAG, "loader deployment reset: " + LoaderDeployment.apply(dirs.loaderDeployment,
                 new File(dirs.external, "MelonLoader"), new LoaderDeployment.Identity(appVersionCode, interopSha256)));
-        host.prepareGame(interopDir);
+        host.prepareGame(interopDir, runtimeRead);
     }
 
     private static void keepOnly(File dir, String keep) {
