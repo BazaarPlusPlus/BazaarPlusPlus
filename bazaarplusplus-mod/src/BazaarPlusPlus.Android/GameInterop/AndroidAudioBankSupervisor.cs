@@ -41,11 +41,13 @@ internal sealed class AndroidAudioBankSupervisor
             }
 
             var lobby = AndroidLobbyScene.IsActive();
+            var pendingMusic = AndroidSoundtrackWindowController.SnapshotPendingMusicBanks(manager);
             // A pending pair interrupts the idle streak even if one half is already registered.
             var quiet =
                 lobby
                 && manager._inFlightBankLoads is { Count: 0 }
-                && manager._inFlightVOBankLoads is { Count: 0 };
+                && manager._inFlightVOBankLoads is { Count: 0 }
+                && pendingMusic.Count == 0;
             var sweepMusic = ConfirmIdle(quiet && manager.PlayingSoundTrackSO == null);
             if (!quiet)
                 return;
@@ -58,8 +60,9 @@ internal sealed class AndroidAudioBankSupervisor
                 manager.CommonBank,
                 manager.CommonAssetBank,
                 manager._boardAudioBank,
+                .. AndroidSoundtrackWindowController.SnapshotExternalProtectedMusicBanks(manager),
             ];
-            var count = sweepMusic ? SweepMusic(manager, core) : 0;
+            var count = sweepMusic ? SweepMusic(manager, core, pendingMusic) : 0;
             count += SweepTutorial(manager, core);
             if (count > 0)
                 BppLog.InfoEvent(
@@ -94,7 +97,11 @@ internal sealed class AndroidAudioBankSupervisor
         }
     }
 
-    private static int SweepMusic(SoundManager manager, string[] core)
+    private static int SweepMusic(
+        SoundManager manager,
+        string[] core,
+        IReadOnlyCollection<string> pendingMusic
+    )
     {
         var banks = manager.Banks;
         if (banks == null)
@@ -104,7 +111,7 @@ internal sealed class AndroidAudioBankSupervisor
             if (entry.Value?.Type == FModBank.EBankType.Music)
                 music.Add(entry.Key);
         var count = 0;
-        foreach (var name in FmodBankPolicy.SelectMusicBanksForFullSweep(music, core))
+        foreach (var name in FmodBankPolicy.SelectMusicBanksForFullSweep(music, core, pendingMusic))
             if (manager.IsBankLoaded(name, false))
             {
                 manager.UnloadRegisteredBank(name, banks);

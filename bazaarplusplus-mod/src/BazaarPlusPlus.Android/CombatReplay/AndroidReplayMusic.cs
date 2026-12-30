@@ -101,15 +101,13 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             else
             {
                 var track = manager.PlayingSoundTrackSO?.PVEMusicTrack;
+                if (track == null || track.EventReference.IsNull)
+                    return;
                 if (
-                    track == null
-                    || track.EventReference.IsNull
-                    || !await EnsureBankAsync(
+                    !await EnsureReplayPveMusicBankAsync(
                         manager,
-                        FModBank.EBankType.Music,
                         track.BankName,
-                        track.BankAssetName,
-                        releaseOnExit: true
+                        track.BankAssetName
                     )
                 )
                     return;
@@ -119,6 +117,115 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
         catch (Exception ex)
         {
             outcome.ReportDegradation(ReplayPlaybackReasonCode.AudioWarmupFailed, ex);
+        }
+    }
+
+    private static async Task<bool> EnsureReplayPveMusicBankAsync(
+        SoundManager manager,
+        string metadata,
+        string assets
+    )
+    {
+        if (string.IsNullOrEmpty(metadata) || string.IsNullOrEmpty(assets))
+            return false;
+
+        var managerPointer = manager.Pointer;
+        var hadMetadata = manager.IsBankLoaded(metadata, false);
+        var hadAssets = manager.IsBankLoaded(assets, false);
+        AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(
+            managerPointer,
+            metadata,
+            assets
+        );
+        var leaseTransferred = false;
+        Il2CppSystem.Threading.Tasks.Task<bool>? nativeTask = null;
+        try
+        {
+            if (hadMetadata && hadAssets)
+            {
+                Session.ReleaseOnExit(() =>
+                    AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                        manager,
+                        managerPointer,
+                        metadata,
+                        assets,
+                        unloadIfUnused: false
+                    )
+                );
+                leaseTransferred = true;
+                return true;
+            }
+
+            nativeTask = manager.LoadBankAsync(FModBank.EBankType.Music, metadata, assets);
+            var loaded = await Il2CppTasks.AwaitAsync(nativeTask, "Replay audio bank");
+            if (!loaded)
+                return false;
+
+            var ownedByReplay = !hadMetadata && !hadAssets;
+            Session.ReleaseOnExit(() =>
+                AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                    manager,
+                    managerPointer,
+                    metadata,
+                    assets,
+                    unloadIfUnused: ownedByReplay
+                )
+            );
+            leaseTransferred = true;
+            return true;
+        }
+        finally
+        {
+            if (!leaseTransferred)
+            {
+                if (nativeTask != null && !nativeTask.IsCompleted)
+                    _ = DrainLateReplayPveMusicLoadAsync(
+                        manager,
+                        managerPointer,
+                        nativeTask,
+                        metadata,
+                        assets,
+                        unloadIfUnused: !hadMetadata && !hadAssets
+                    );
+                else
+                    AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                        manager,
+                        managerPointer,
+                        metadata,
+                        assets,
+                        unloadIfUnused: !hadMetadata && !hadAssets
+                    );
+            }
+        }
+    }
+
+    private static async Task DrainLateReplayPveMusicLoadAsync(
+        SoundManager manager,
+        nint managerPointer,
+        Il2CppSystem.Threading.Tasks.Task<bool> nativeTask,
+        string metadata,
+        string assets,
+        bool unloadIfUnused
+    )
+    {
+        try
+        {
+            await Il2CppTasks.AwaitAsync(
+                nativeTask,
+                "Replay late audio bank drain",
+                timeout: Timeout.InfiniteTimeSpan
+            );
+        }
+        catch { }
+        finally
+        {
+            AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                manager,
+                managerPointer,
+                metadata,
+                assets,
+                unloadIfUnused
+            );
         }
     }
 

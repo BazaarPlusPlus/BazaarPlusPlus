@@ -29,7 +29,11 @@ internal static class AndroidPatchHost
 
     public static void Publish(AndroidInteractionFeatures features) => Features = features;
 
-    public static void Retire() => Features = null;
+    public static void Retire()
+    {
+        Features = null;
+        AndroidSoundtrackPatchGate.Disable();
+    }
 
     public static AndroidPatchMode Mode { get; private set; } = AndroidPatchMode.Disabled;
 
@@ -133,20 +137,31 @@ internal static class AndroidPatchHost
         Mode = mode;
         PluginVersion = version;
         Composition = composition;
+        AndroidSoundtrackPatchGate.Disable();
         if (mode == AndroidPatchMode.Disabled)
             return;
 
+        var soundtrackPatchesInstalled = 0;
         foreach (var type in AccessTools.GetTypesFromAssembly(typeof(AndroidPatchHost).Assembly))
         {
             try
             {
                 var targets = harmony.CreateClassProcessor(type).Patch();
                 if (targets is { Count: > 0 })
+                {
+                    if (
+                        type == typeof(AndroidSoundtrackLoadPatch)
+                        || type == typeof(AndroidSoundtrackPlayTrackPatch)
+                        || type == typeof(AndroidSoundtrackUnloadPatch)
+                        || type == typeof(AndroidSoundMenuAudioPatch)
+                    )
+                        soundtrackPatchesInstalled++;
                     BppLog.InfoEvent(
                         new BppLogEvent(BppLogFeatureScope.Android, "android.patch.installed"),
                         ("patch_type", type.FullName),
                         ("targets", string.Join(",", targets.Select(Describe)))
                     );
+                }
             }
             catch (Exception exception)
             {
@@ -157,6 +172,9 @@ internal static class AndroidPatchHost
                 );
             }
         }
+        AndroidSoundtrackPatchGate.SetInstalled(
+            mode == AndroidPatchMode.Enabled && soundtrackPatchesInstalled == 4
+        );
         if (mode == AndroidPatchMode.Enabled)
             InstallTooltipDock();
         InstallCombatSpeedDetour();
