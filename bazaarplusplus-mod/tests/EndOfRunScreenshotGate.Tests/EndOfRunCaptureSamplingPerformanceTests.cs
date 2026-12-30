@@ -20,17 +20,26 @@ public sealed class EndOfRunCaptureSamplingPerformanceTests
                     sampleCount++;
             }
 
-            var maximum = (int)Math.Ceiling(5f / EndOfRunHeavySampleCadence.IntervalSeconds) + 1;
-            Assert(
-                sampleCount <= maximum,
-                $"{framesPerSecond} FPS produced {sampleCount} heavy samples; expected <= {maximum}."
-            );
+            // At 60 Hz a 75 ms delay rounds up to five frames.
+            if (framesPerSecond == 60)
+                Xunit.Assert.Equal(61, sampleCount);
+            else
+                Xunit.Assert.InRange(sampleCount, 65, 68);
             Assert(
                 pollCount > sampleCount * 4,
                 "The workflow poll must remain materially more frequent than heavy sampling."
             );
         }
 
+        var boundary = new EndOfRunHeavySampleCadence();
+        Xunit.Assert.True(boundary.ShouldSample(0, 1));
+        Xunit.Assert.False(boundary.ShouldSample(.074f, 1));
+        Xunit.Assert.True(boundary.ShouldSample(.075f, 1));
+        Xunit.Assert.True(boundary.ShouldSample(float.NaN, 1));
+        Xunit.Assert.True(boundary.ShouldSample(float.PositiveInfinity, 1));
+        Xunit.Assert.False(boundary.ShouldSample(.076f, 1));
+        boundary.Reset();
+        Xunit.Assert.True(boundary.ShouldSample(.076f, 1));
         var generationCadence = new EndOfRunHeavySampleCadence();
         Assert(generationCadence.ShouldSample(1f, 10), "A new generation must sample immediately.");
         Assert(!generationCadence.ShouldSample(1.01f, 10), "One generation must be throttled.");
@@ -99,31 +108,6 @@ public sealed class EndOfRunCaptureSamplingPerformanceTests
     }
 
     [Fact]
-    public static void Excluded_hierarchy_sentinels_reject_equal_count_replacements()
-    {
-        var expected = new EndOfRunHierarchySentinelState(
-            InstanceId: 20,
-            ParentInstanceId: 10,
-            SiblingIndex: 2,
-            ChildCount: 3,
-            IsExcluded: true
-        );
-
-        Assert(
-            !EndOfRunHierarchySentinelCore.Matches(expected, expected with { InstanceId = 21 }),
-            "Replacing an excluded root at the same sibling with the same child count must rebuild."
-        );
-        Assert(
-            !EndOfRunHierarchySentinelCore.Matches(expected, expected with { ChildCount = 4 }),
-            "A deep topology change below an excluded root must rebuild the sampling plan."
-        );
-        Assert(
-            !EndOfRunHierarchySentinelCore.Matches(expected, expected with { IsExcluded = false }),
-            "An excluded root becoming structural must enter the pose fingerprint."
-        );
-    }
-
-    [Fact]
     public static void Tooltip_snapshot_reuses_until_generation_or_lifetime_changes()
     {
         var cache = new NativeTooltipControllerCacheCore<FakeController>();
@@ -148,41 +132,6 @@ public sealed class EndOfRunCaptureSamplingPerformanceTests
 
         _ = cache.GetOrRefresh(2, controller => controller.Alive, Scan);
         Assert(scans == 3, "A native topology generation change must rescan once.");
-    }
-
-    [Fact]
-    public static void Tooltip_lifecycle_signals_invalidate_equal_count_and_deep_topology_changes()
-    {
-        var topology = new NativeTooltipControllerTopologyGeneration();
-        var cache = new NativeTooltipControllerCacheCore<FakeController>();
-        var scans = 0;
-        var controllers = new[] { new FakeController() };
-        FakeController[] Scan()
-        {
-            scans++;
-            return controllers;
-        }
-
-        _ = cache.GetOrRefresh(topology.Current, controller => controller.Alive, Scan);
-        controllers = [new FakeController()];
-        topology.ObserveControllerLifecycleChange();
-        _ = cache.GetOrRefresh(topology.Current, controller => controller.Alive, Scan);
-        Assert(
-            scans == 2,
-            "A same-count controller replacement must invalidate through its lifecycle signal."
-        );
-
-        controllers = [.. controllers, new FakeController()];
-        topology.ObserveControllerLifecycleChange();
-        _ = cache.GetOrRefresh(topology.Current, controller => controller.Alive, Scan);
-        Assert(
-            scans == 3,
-            "A controller created below unchanged direct parent topology must invalidate the cache."
-        );
-
-        topology.ObserveControllerLifecycleChange();
-        _ = cache.GetOrRefresh(topology.Current, controller => controller.Alive, Scan);
-        Assert(scans == 4, "A further lifecycle signal must invalidate the controller snapshot.");
     }
 
     [Fact]

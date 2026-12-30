@@ -9,39 +9,41 @@ public sealed class WavHeaderTests
     );
 
     [Fact]
-    public static void StereoHeader()
+    public static void StereoSamplesAreWrittenAtOffsetsAndSizesPatchedOnClose()
     {
-        var header = BuildHeader(48000, 2, 8);
-        TestReflection.Assert(header.Length == 44, "WAV header must be exactly 44 bytes.");
-
-        TestReflection.Assert(Ascii(header, 0, 4) == "RIFF", "bytes 0-3 must be 'RIFF'.");
-        TestReflection.Assert(
-            U32(header, 4) == 36u + 8u,
-            "bytes 4-7 must be LE (36+dataByteLength)=44."
-        );
-        TestReflection.Assert(Ascii(header, 8, 4) == "WAVE", "bytes 8-11 must be 'WAVE'.");
-        TestReflection.Assert(Ascii(header, 12, 4) == "fmt ", "bytes 12-15 must be 'fmt '.");
-        TestReflection.Assert(
-            U32(header, 16) == 16u,
-            "bytes 16-19 must be LE 16 (fmt chunk size)."
-        );
-        TestReflection.Assert(
-            U16(header, 20) == 3,
-            "bytes 20-21 must be LE 3 (WAVE_FORMAT_IEEE_FLOAT)."
-        );
-        TestReflection.Assert(U16(header, 22) == 2, "bytes 22-23 must be LE 2 (channels).");
-        TestReflection.Assert(
-            U32(header, 24) == 48000u,
-            "bytes 24-27 must be LE 48000 (sample rate)."
-        );
-        TestReflection.Assert(
-            U32(header, 28) == 48000u * 2u * 4u,
-            "bytes 28-31 must be LE byteRate=384000."
-        );
-        TestReflection.Assert(U16(header, 32) == 2 * 4, "bytes 32-33 must be LE blockAlign=8.");
-        TestReflection.Assert(U16(header, 34) == 32, "bytes 34-35 must be LE 32 (bitsPerSample).");
-        TestReflection.Assert(Ascii(header, 36, 4) == "data", "bytes 36-39 must be 'data'.");
-        TestReflection.Assert(U32(header, 40) == 8u, "bytes 40-43 must be LE 8 (dataByteLength).");
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var writer = (IDisposable)Activator.CreateInstance(WavType, path, 48000, 2)!;
+            var write = WavType
+                .GetMethod("WriteSamples")!
+                .CreateDelegate<Action<float[], int, int>>(writer);
+            float[] buffer = [99, -1, 0.25f, 0.5f, -0.75f, 1, 88];
+            write(buffer, 1, 2);
+            write(buffer, 2, 4);
+            writer.Dispose();
+            writer.Dispose();
+            using var reader = new BinaryReader(File.OpenRead(path));
+            Assert.Equal("RIFF"u8.ToArray(), reader.ReadBytes(4));
+            Assert.Equal(60, reader.ReadInt32());
+            Assert.Equal("WAVEfmt "u8.ToArray(), reader.ReadBytes(8));
+            Assert.Equal(16, reader.ReadInt32());
+            Assert.Equal(3, reader.ReadInt16());
+            Assert.Equal(2, reader.ReadInt16());
+            Assert.Equal(48000, reader.ReadInt32());
+            Assert.Equal(384000, reader.ReadInt32());
+            Assert.Equal(8, reader.ReadInt16());
+            Assert.Equal(32, reader.ReadInt16());
+            Assert.Equal("data"u8.ToArray(), reader.ReadBytes(4));
+            Assert.Equal(24, reader.ReadInt32());
+            foreach (float sample in new float[] { -1, .25f, .25f, .5f, -.75f, 1 })
+                Assert.Equal(sample, reader.ReadSingle());
+            Assert.Equal(reader.BaseStream.Length, reader.BaseStream.Position);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -76,14 +78,6 @@ public sealed class WavHeaderTests
             method.Invoke(null, new object[] { sampleRate, channels, dataByteLength })
             ?? throw new InvalidOperationException("BuildHeader returned null.")
         );
-    }
-
-    private static string Ascii(byte[] b, int offset, int len)
-    {
-        var chars = new char[len];
-        for (var i = 0; i < len; i++)
-            chars[i] = (char)b[offset + i];
-        return new string(chars);
     }
 
     private static uint U32(byte[] b, int o) =>
@@ -207,11 +201,9 @@ public sealed class CfrPacerTests
 
         var jumpNow = 10.0 * interval;
         var r = Tick(pacer, jumpNow, hasFrame: true, latestSeq: seq, ref lastEmitted);
-        TestReflection.Assert(r.Emit <= 3, $"maxEmitsPerTick clamp must hold (emit={r.Emit}).");
-        TestReflection.Assert(
-            r.Dropped > 0,
-            $"Overshoot resync must count skipped slots as dropped (dropped={r.Dropped})."
-        );
+        Assert.Equal(3, r.Emit);
+        Assert.Equal(2, r.Repeat);
+        Assert.Equal(6, r.Dropped);
 
         var before = Tick(
             pacer,
@@ -472,34 +464,29 @@ public sealed class CopyTimingTests
             type,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null,
-            args: new object[] { 5 },
+            args: new object[] { 100 },
             culture: null
         )!;
-        foreach (var value in new long[] { 1, 2, 3, 4, 100 })
-        {
-            TestReflection.Invoke(
-                type,
-                timing,
-                "ObserveMicroseconds",
-                new[] { typeof(long) },
-                new object[] { value }
+        (long, long, long) Read() =>
+            (
+                (long)TestReflection.GetProp(type, timing, "P50Microseconds")!,
+                (long)TestReflection.GetProp(type, timing, "P95Microseconds")!,
+                (long)TestReflection.GetProp(type, timing, "P99Microseconds")!
             );
-        }
+        Assert.Equal((0L, 0L, 0L), Read());
+        void Observe(long value) =>
+            TestReflection.Invoke(type, timing, "ObserveMicroseconds", [typeof(long)], [value]);
+        Observe(-10);
+        Assert.Equal((0L, 0L, 0L), Read());
+        Observe(999);
+        Observe(888);
+        // A permutation of 1..100 replaces the outliers and the negative sample.
+        for (int i = 0; i < 100; i++)
+            Observe(1 + (i * 37) % 100);
 #if DEBUG
-        TestReflection.Assert(
-            (long)TestReflection.GetProp(type, timing, "P50Microseconds")! == 3,
-            "Copy timing p50 must select the median of every retained sample."
-        );
-        TestReflection.Assert(
-            (long)TestReflection.GetProp(type, timing, "P95Microseconds")! == 100,
-            "Copy timing p95 must select the 95th percentile sample."
-        );
+        Assert.Equal((50L, 95L, 99L), Read());
 #else
-        TestReflection.Assert(
-            (long)TestReflection.GetProp(type, timing, "P50Microseconds")! == 0
-                && (long)TestReflection.GetProp(type, timing, "P95Microseconds")! == 0,
-            "A Release build must keep no copy timing samples."
-        );
+        Assert.Equal((0L, 0L, 0L), Read());
 #endif
     }
 }
