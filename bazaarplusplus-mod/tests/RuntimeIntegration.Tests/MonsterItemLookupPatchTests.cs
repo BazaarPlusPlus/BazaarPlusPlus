@@ -2,11 +2,15 @@
 
 using System.Reflection;
 using System.Runtime.Loader;
+using BazaarGameClient.Domain.Models.Cards;
 using BazaarPlusPlus.GameInterop.MonsterBoardPreview;
 using BazaarPlusPlus.GameInterop.Touch;
-using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.Patches.Tooltips;
 using HarmonyLib;
+using TheBazaar;
+using TheBazaar.Tooltips;
+using TheBazaar.UI;
+using TheBazaar.UI.Tooltips;
 using Xunit;
 
 namespace RuntimeIntegration.Tests;
@@ -100,30 +104,75 @@ public sealed class MonsterItemLookupPatchTests
         );
     }
 
-    [Fact]
-    public void AllowNativeToggle_and_Resolve_fail_open_when_unmounted_or_null()
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, false)]
+    public void NativeToggleOnlyYieldsToAvailableOutOfCombatLookup(
+        bool combat,
+        bool canOpen,
+        bool suppress,
+        bool allowed
+    )
     {
-        var resolve = typeof(NativeMonsterItemHover).GetMethod(
-            "Resolve",
-            BindingFlags.NonPublic | BindingFlags.Static
+        Assert.Equal(
+            allowed,
+            MonsterItemLookupPatch.AllowToggle(combat, () => canOpen, () => suppress)
         );
-        var shouldSuppress = typeof(NativeMonsterItemHover).GetMethod(
-            "ShouldSuppressNativeToggle",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-        Assert.NotNull(resolve);
-        Assert.NotNull(shouldSuppress);
-        Assert.Null(resolve!.Invoke(null, [null]));
-        Assert.False((bool)shouldSuppress!.Invoke(null, [null])!);
+    }
 
-        var allowNativeToggle = typeof(MonsterItemLookupPatch).GetMethod(
-            "AllowNativeToggle",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-        Assert.NotNull(allowNativeToggle);
-
-        BppPatchHost.Reset();
-        var allowed = (bool)allowNativeToggle!.Invoke(null, [null])!;
-        Assert.True(allowed);
+    [Fact]
+    public void LookupRequiresLockedMonsterAndExactPooledPreview()
+    {
+        static void Set(object target, string name, object? value) =>
+            AccessTools.Field(target.GetType(), name).SetValue(target, value);
+        var primary = UnityFixture.Create<CardTooltipController>();
+        var secondary = UnityFixture.Create<CardTooltipController>();
+        var board = UnityFixture.Create<MonsterBoardTooltip>();
+        var monster = UnityFixture.Create<CardTooltipData>();
+        var item = new ItemCard { TemplateId = Guid.NewGuid() };
+        var data = UnityFixture.Create<CardTooltipData>();
+        var other = UnityFixture.Create<CardTooltipData>();
+        Set(data, "_cardInstance", item);
+        Set(other, "_cardInstance", new ItemCard { TemplateId = item.TemplateId });
+        var exact = UnityFixture.Create<CardPreviewItem>();
+        var decoy = UnityFixture.Create<CardPreviewItem>();
+        Set(exact, "_tooltipData", data);
+        Set(decoy, "_tooltipData", other);
+        Set(board, "_activeCards", new List<CardPreviewItem> { decoy, exact });
+        Set(primary, "_monsterBoardTooltip", board);
+        Set(primary, "<CurrentTooltipData>k__BackingField", monster);
+        Set(secondary, "_primaryTooltipController", primary);
+        Set(secondary, "<CurrentTooltipData>k__BackingField", data);
+        var run = AccessTools.Property(typeof(Data), "Run");
+        var previous = run.GetValue(null);
+        try
+        {
+            run.SetValue(
+                null,
+                new BazaarGameClient.Domain.Models.Run
+                {
+                    Player = new BazaarGameClient.Domain.Models.Player(),
+                }
+            );
+            Set(primary, "isLocked", true);
+            Assert.Null(NativeMonsterItemHover.Resolve(secondary));
+            Set(
+                monster,
+                "_monster",
+                UnityFixture.Create<BazaarGameShared.Domain.Players.TMonster>()
+            );
+            Assert.Same(exact, NativeMonsterItemHover.Resolve(secondary));
+            Set(primary, "isLocked", false);
+            Assert.Null(NativeMonsterItemHover.Resolve(secondary));
+            Set(primary, "isLocked", true);
+            item.TemplateId = Guid.Empty;
+            Assert.Null(NativeMonsterItemHover.Resolve(secondary));
+        }
+        finally
+        {
+            run.SetValue(null, previous);
+        }
     }
 }

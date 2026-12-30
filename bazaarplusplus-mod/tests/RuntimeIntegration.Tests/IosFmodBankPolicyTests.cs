@@ -12,13 +12,23 @@ public sealed class IosFmodBankPolicyTests : IosPatchTestBase
     {
         var runtime = Assembly.Load("TheBazaarRuntime");
         var lruType = runtime.GetType("VOBankLru", throwOnError: true)!;
-        var lru = Activator.CreateInstance(
+        var manager = UnityFixture.Create<SoundManager>();
+        var field = HarmonyLib.AccessTools.Field(typeof(SoundManager), "_voBankLru");
+        var capacity = HarmonyLib.AccessTools.Field(lruType, "_capacity");
+        var desktop = Activator.CreateInstance(
             lruType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null,
-            [IosVoBankLruTuner.IosVoBankCacheCapacity],
+            [8],
             null
         )!;
+        field.SetValue(manager, desktop);
+        Assert.Equal(8, capacity.GetValue(desktop));
+        IosVoBankLruTuner.TuneVoBankLru(manager);
+        var lru = field.GetValue(manager)!;
+        Assert.Equal(3, capacity.GetValue(lru));
+        IosVoBankLruTuner.TuneVoBankLru(manager);
+        Assert.Same(lru, field.GetValue(manager));
         var touch = lruType.GetMethod("Touch", BindingFlags.Instance | BindingFlags.Public)!;
         var takeEvictions = lruType.GetMethod(
             "TakeEvictions",
@@ -27,6 +37,12 @@ public sealed class IosFmodBankPolicyTests : IosPatchTestBase
         var contains = lruType.GetMethod("Contains", BindingFlags.Instance | BindingFlags.Public)!;
         var countProp = lruType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public)!;
 
+        var busy = UnityFixture.Create<SoundManager>();
+        touch.Invoke(desktop, ["busy"]);
+        field.SetValue(busy, desktop);
+        IosVoBankLruTuner.TuneVoBankLru(busy);
+        Assert.Same(desktop, field.GetValue(busy));
+        Assert.True((bool)contains.Invoke(desktop, ["busy"])!);
         touch.Invoke(lru, ["VO_Heroes_Vanessa"]); // Player hero (always in use)
         touch.Invoke(lru, ["VO_Heroes_Pyg"]); // Old opponent 1
         touch.Invoke(lru, ["VO_Heroes_Mak"]); // Old opponent 2

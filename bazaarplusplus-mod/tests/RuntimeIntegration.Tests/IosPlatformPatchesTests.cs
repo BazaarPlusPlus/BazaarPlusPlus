@@ -266,36 +266,52 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
         Assert.Empty(cinemachinePatches);
     }
 
-    [Fact]
-    public void Ios_settings_patch_restores_alternative_input_toggle_and_binds_preference()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ios_settings_patch_restores_alternative_input_toggle_and_binds_preference(
+        bool alternative
+    )
     {
-        var runtime = Assembly.Load("TheBazaarRuntime");
-        var optionsType = runtime.GetType("OptionsDialogController", throwOnError: true)!;
-        var altField = optionsType.GetField(
-            "AlternativeInputToggle",
-            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
-        );
-        Assert.NotNull(altField);
-
-        var prefsType = runtime.GetType("PreferencesData", throwOnError: true)!;
-        var altProp = prefsType.GetProperty(
-            "AlternativeInput",
-            BindingFlags.Instance | BindingFlags.Public
-        );
-        Assert.NotNull(altProp);
-        Assert.NotNull(altProp!.GetSetMethod());
-
-        var stubOptions = RuntimeHelpers.GetUninitializedObject(optionsType);
-        InvokeStatic(
-            typeof(IosSettingsAccountButtonPatch),
-            "RestoreAlternativeInputToggle",
-            [stubOptions]
-        );
-        InvokeStatic(
-            typeof(IosSettingsAccountButtonPatch),
-            "DetachAlternativeInputToggle",
-            [stubOptions]
-        );
+        var data = AccessTools.Field(typeof(PlayerPreferences), "data");
+        var previous = data.GetValue(null);
+        var prefs = (PreferencesData)RuntimeHelpers.GetUninitializedObject(typeof(PreferencesData));
+        prefs.AlternativeInput = alternative;
+        var changes = new UnityEngine.Events.UnityEvent<bool>();
+        bool toggle = !alternative,
+            sibling = alternative,
+            selected = !alternative;
+        void Activate()
+        {
+            Assert.Equal(alternative, toggle);
+            Assert.Equal(!alternative, sibling);
+            toggle = !alternative;
+            sibling = alternative;
+        }
+        try
+        {
+            data.SetValue(null, prefs);
+            IosSettingsAccountButtonPatch.Bind(
+                changes,
+                value => sibling = value,
+                value => toggle = value,
+                Activate,
+                value => selected = value
+            );
+            Assert.Equal(alternative, toggle);
+            Assert.Equal(alternative, selected);
+            Assert.Equal(!alternative, sibling);
+            Assert.Equal(alternative, prefs.AlternativeInput);
+            changes.Invoke(!alternative);
+            Assert.Equal(!alternative, prefs.AlternativeInput);
+            IosSettingsAccountButtonPatch.Detach(changes);
+            changes.Invoke(alternative);
+            Assert.Equal(!alternative, prefs.AlternativeInput);
+        }
+        finally
+        {
+            data.SetValue(null, previous);
+        }
     }
 
     [Fact]

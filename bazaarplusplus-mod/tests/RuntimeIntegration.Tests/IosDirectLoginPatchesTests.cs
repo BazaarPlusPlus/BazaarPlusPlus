@@ -42,6 +42,25 @@ public sealed class IosDirectLoginPatchesTests : IosPatchTestBase
             (bool)InvokeStatic(typeof(IosClientPlatformOverridePatch), "Prefix", platformArgs)!
         );
         Assert.Equal(macosPlatform, platformArgs[0]);
+        var setting = HarmonyLib.AccessTools.Property(
+            typeof(IosDirectLoginConfig),
+            "SdkClientPlatform"
+        );
+        var alternate = Enum.GetValues(clientPlatformType)
+            .Cast<object>()
+            .First(value => !value.Equals(macosPlatform));
+        try
+        {
+            setting.SetValue(null, alternate);
+            Assert.False(
+                (bool)InvokeStatic(typeof(IosClientPlatformOverridePatch), "Prefix", platformArgs)!
+            );
+            Assert.Equal(alternate, platformArgs[0]);
+        }
+        finally
+        {
+            setting.SetValue(null, macosPlatform);
+        }
 
         // 4. AppLoader.IsSteamBuild -> false
         var isSteamArgs = new object?[] { true };
@@ -73,5 +92,25 @@ public sealed class IosDirectLoginPatchesTests : IosPatchTestBase
 
         Assert.False(onEnterProceed);
         Assert.False(onExitProceed);
+        var email = Managers.ELoginState.LogIn;
+        Assert.Equal(
+            email,
+            IosAccountOptionsFallbackPatch.Next(Managers.ELoginState.Landing, email)
+        );
+        Assert.Equal(
+            Managers.ELoginState.Landing,
+            IosAccountOptionsFallbackPatch.Next(email, email)
+        );
+        Action? back = () => { };
+        Assert.False(IosAccountOptionsFallbackPatch.Exit(false, value => back = value));
+        Assert.Null(back);
+        var view = HarmonyLib.AccessTools.Field(optionsStateType, "_view");
+        view.SetValue(state, UnityFixture.Create(view.FieldType));
+        Assert.True(
+            (bool)InvokeStatic(typeof(IosAccountOptionsFallbackPatch), "OnEnterPrefix", [state])!
+        );
+        Assert.True(
+            (bool)InvokeStatic(typeof(IosAccountOptionsFallbackPatch), "OnExitPrefix", [state])!
+        );
     }
 }

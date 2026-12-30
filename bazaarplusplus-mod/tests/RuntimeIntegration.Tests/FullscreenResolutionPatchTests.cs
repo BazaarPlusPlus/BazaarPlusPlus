@@ -23,6 +23,59 @@ public sealed class FullscreenResolutionPatchTests
         };
     }
 
+    [Theory]
+    [InlineData(3440, 1440, 3440, 1440)]
+    [InlineData(2560, 1080, 2560, 1080)]
+    [InlineData(5120, 1440, 3360, 1440)]
+    [InlineData(1440, 1080, 1440, 900)]
+    [InlineData(1920, 1200, 1920, 1200)]
+    [InlineData(1920, 1080, 1920, 1080)]
+    [InlineData(100, 5000, 100, 62)]
+    public void FitsWithinGameAspect(int w, int h, int width, int height)
+    {
+        var size = FullscreenResolutionPatch.FitGameAspect(w, h);
+        Assert.Equal((width, height), size);
+        Assert.InRange(size.Width, 1, w);
+        Assert.InRange(size.Height, 1, h);
+        // The game aliases 43:18 and 64:27 to 21:9 before comparing ratios.
+        var ratio = TheBazaar.AspectRatioCalculator.GetCurrentRatio(
+            new Vector2Int(size.Width, size.Height)
+        );
+        Assert.InRange((double)ratio.x / ratio.y, 1.6, 21d / 9);
+        Assert.Equal(size, FullscreenResolutionPatch.FitGameAspect(size.Width, size.Height));
+    }
+
+    [Fact]
+    public void OnlyMatchingFullscreenSelectionOverridesNativeIndex()
+    {
+        Vector2Int[] sizes = [new(1920, 1080), new(5120, 1440)];
+        int result = -1;
+        Assert.True(
+            FullscreenResolutionIndexPatch.ResolveIndex(
+                FullScreenMode.Windowed,
+                () => throw new InvalidOperationException(),
+                ref result
+            )
+        );
+        foreach (int index in new[] { -1, 0, 2 })
+            Assert.True(
+                FullscreenResolutionIndexPatch.ResolveIndex(
+                    FullScreenMode.FullScreenWindow,
+                    () => (index, sizes, 3360, 1440),
+                    ref result
+                )
+            );
+        Assert.Equal(-1, result);
+        Assert.False(
+            FullscreenResolutionIndexPatch.ResolveIndex(
+                FullScreenMode.FullScreenWindow,
+                () => (1, sizes, 3360, 1440),
+                ref result
+            )
+        );
+        Assert.Equal(1, result);
+    }
+
     [Fact]
     public void Applying_display_preferences_replaces_the_single_native_resolution_call()
     {

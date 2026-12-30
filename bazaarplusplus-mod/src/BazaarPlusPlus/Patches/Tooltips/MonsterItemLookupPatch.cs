@@ -93,11 +93,15 @@ internal static class MonsterItemLookupPatch
     [HarmonyPatch(typeof(CardTooltipController), nameof(CardTooltipController.LockTooltipToggle))]
     private static bool AllowNativeToggle(CardTooltipController __instance)
     {
-        if (Data.IsInCombat || !CanOpenLiveBuildPanel())
-            return true;
-
-        return !NativeMonsterItemHover.ShouldSuppressNativeToggle(__instance);
+        return AllowToggle(
+            Data.IsInCombat,
+            CanOpenLiveBuildPanel,
+            () => NativeMonsterItemHover.ShouldSuppressNativeToggle(__instance)
+        );
     }
+
+    internal static bool AllowToggle(bool combat, Func<bool> canOpen, Func<bool> suppress) =>
+        combat || !canOpen() || !suppress();
 
     private static bool CanOpenLiveBuildPanel() =>
         BppPatchHost.TryGetFeatures(out var features)
