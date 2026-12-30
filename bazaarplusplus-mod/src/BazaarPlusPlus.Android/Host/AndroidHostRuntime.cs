@@ -353,6 +353,7 @@ internal sealed class AndroidHostRuntime
         AndroidAppLifecycle.FocusChanged = null;
         var features = AndroidPatchHost.Features;
         AndroidPatchHost.Retire();
+        AndroidSoundtrackWindowController.Reset();
         AndroidChineseTranslationCatalog.Reset();
         TooltipPositionPatch.Reset();
         _overlayPanels?.SetTooltipPreview(null);
