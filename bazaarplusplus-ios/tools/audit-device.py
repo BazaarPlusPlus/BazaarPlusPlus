@@ -121,7 +121,7 @@ def audit(target, app, game, output):
     required = {'_bpp_native_selftest', '_SteamAPI_Init', '_mono_aot_module_mscorlib_info',
                 '_bpp_fmod_selftest', '_bpp_fmod_register_resonance', '_bpp_fmod_studio_initialize',
                 '_bpp_fmod_studio_release', '_bpp_fmod_mixer_suspend', '_bpp_fmod_mixer_resume',
-                '_bpp_ios_haptic', '_bpp_ios_haptic_scaled', '_bpp_ios_haptic_prepare'}
+                '_bpp_ios_haptic', '_bpp_ios_haptic_scaled', '_bpp_ios_haptic_prepare'} | set(app_metadata.REQUIRED_PUSH_EXPORTS)
     silent = (out / 'fmod-stub').exists()
     if not silent:
         required.update({'_FMOD_ResonanceAudioListener_GetDSPDescription',

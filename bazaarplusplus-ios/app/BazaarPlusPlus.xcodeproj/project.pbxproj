@@ -176,6 +176,17 @@
 			<key>productType</key>
 			<string>com.apple.product-type.application</string>
 		</dict>
+		<key>6224AC54A5EB5DB53D9D1B2C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.objc</string>
+			<key>path</key>
+			<string>Host/GhostPushHost.m</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
 		<key>654A91872D9173148450D813</key>
 		<dict>
 			<key>children</key>
@@ -212,6 +223,17 @@
 			<key>isa</key>
 			<string>XCConfigurationList</string>
 		</dict>
+		<key>99951C97ACECE46B04AAF715</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.c.h</string>
+			<key>path</key>
+			<string>Host/GhostPushHost.h</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
 		<key>9F5E6DE3A1DD959001D195D3</key>
 		<dict>
 			<key>isa</key>
@@ -222,6 +244,13 @@
 			<string>Host/FoldGuard.swift</string>
 			<key>sourceTree</key>
 			<string>SOURCE_ROOT</string>
+		</dict>
+		<key>AA4C2A93D65FA2624CD0533A</key>
+		<dict>
+			<key>fileRef</key>
+			<string>6224AC54A5EB5DB53D9D1B2C</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>C07B8E5D953939F1B3F54A4F</key>
 		<dict>
@@ -337,6 +366,8 @@
 					<string>Foundation</string>
 					<string>-framework</string>
 					<string>CoreGraphics</string>
+					<string>-framework</string>
+					<string>UserNotifications</string>
 				</array>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.bazaarplusplus.ios</string>
@@ -363,7 +394,9 @@
 			<key>children</key>
 			<array>
 				<string>0C0EAD26D5D9FAA75B115C81</string>
+				<string>6224AC54A5EB5DB53D9D1B2C</string>
 				<string>9F5E6DE3A1DD959001D195D3</string>
+				<string>99951C97ACECE46B04AAF715</string>
 				<string>35000C08F06D638432CD23FB</string>
 				<string>D0602CEE306B286614001803</string>
 				<string>03BB1577514CC7151CA8B40D</string>
@@ -442,6 +475,7 @@
 			<key>files</key>
 			<array>
 				<string>2AE1E0BA97DD30FFFE0FE7D1</string>
+				<string>AA4C2A93D65FA2624CD0533A</string>
 				<string>09A8D2FCE7D302B499CEC227</string>
 			</array>
 			<key>isa</key>
@@ -512,6 +546,8 @@
 					<string>Foundation</string>
 					<string>-framework</string>
 					<string>CoreGraphics</string>
+					<string>-framework</string>
+					<string>UserNotifications</string>
 				</array>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.bazaarplusplus.ios</string>

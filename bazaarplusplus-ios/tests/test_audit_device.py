@@ -149,6 +149,10 @@ class AuditTests(unittest.TestCase):
             _FMOD_Studio_Create _bpp_fmod_selftest _bpp_fmod_register_resonance
             _bpp_fmod_studio_initialize _bpp_fmod_studio_release _bpp_fmod_mixer_suspend
             _bpp_fmod_mixer_resume _bpp_ios_haptic _bpp_ios_haptic_scaled _bpp_ios_haptic_prepare
+            _bpp_ios_push_is_available _bpp_ios_push_get_permission_state
+            _bpp_ios_push_request_permission _bpp_ios_push_copy_device_token
+            _bpp_ios_push_dequeue_locator _bpp_ios_push_load_credentials
+            _bpp_ios_push_save_credentials _bpp_ios_push_clear_credentials
             _FMOD_ResonanceAudioListener_GetDSPDescription _FMOD_ResonanceAudioSoundfield_GetDSPDescription
             _FMOD_ResonanceAudioSource_GetDSPDescription
         """.split())
@@ -205,7 +209,11 @@ class AuditTests(unittest.TestCase):
             (self.symbols, '_FMOD_Studio_Create', 'fmodstudio ABI'),
             (self.symbols, '_Read', 'Alembic ABI'),
         ] + [(self.symbols, name, 'Missing device entrypoints') for name in (
-            '_bpp_ios_haptic', '_bpp_ios_haptic_scaled', '_bpp_ios_haptic_prepare', '_SteamAPI_Init',
+            '_bpp_ios_haptic', '_bpp_ios_haptic_scaled', '_bpp_ios_haptic_prepare', '_bpp_ios_push_is_available',
+            '_bpp_ios_push_get_permission_state', '_bpp_ios_push_request_permission',
+            '_bpp_ios_push_copy_device_token', '_bpp_ios_push_dequeue_locator',
+            '_bpp_ios_push_load_credentials', '_bpp_ios_push_save_credentials',
+            '_bpp_ios_push_clear_credentials', '_SteamAPI_Init',
             '_FMOD_ResonanceAudioSource_GetDSPDescription', '_bpp_fmod_selftest')]:
             with self.subTest(symbol=symbol):
                 symbols.remove(symbol)

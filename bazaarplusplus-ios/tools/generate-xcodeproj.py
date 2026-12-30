@@ -36,7 +36,10 @@ def generate():
         return add('file:' + path, 'PBXFileReference', path=path,
                    lastKnownFileType=kind, sourceTree=tree)
 
-    source_files = [file('Host/main.mm', 'sourcecode.cpp.objcpp')]
+    source_files = [
+        file('Host/main.mm', 'sourcecode.cpp.objcpp'),
+        file('Host/GhostPushHost.m', 'sourcecode.c.objc'),
+    ]
     source_files += [file(p.relative_to(ROOT / 'app').as_posix(), 'sourcecode.swift') for p in sorted((ROOT / 'app').glob('*/*.swift'))]
     sources = add('sources', 'PBXSourcesBuildPhase', buildActionMask=2147483647,
                   files=[add('compile:' + f, 'PBXBuildFile', fileRef=f) for f in source_files],
@@ -81,7 +84,7 @@ def generate():
         'BPP_FRAMEWORK_PRODUCTS': '$(BPP_RUNTIME_ROOT)/derived/Build/Products/Release$(EFFECTIVE_PLATFORM_NAME)',
         'FRAMEWORK_SEARCH_PATHS': ['$(inherited)', '$(BPP_FRAMEWORK_PRODUCTS)'],
         'LD_RUNPATH_SEARCH_PATHS': ['$(inherited)', '@executable_path/Frameworks'],
-        'OTHER_LDFLAGS': ['$(inherited)', '-framework', 'UIKit', '-framework', 'Foundation', '-framework', 'CoreGraphics'],
+        'OTHER_LDFLAGS': ['$(inherited)', '-framework', 'UIKit', '-framework', 'Foundation', '-framework', 'CoreGraphics', '-framework', 'UserNotifications'],
         'DEVELOPMENT_TEAM[sdk=iphonesimulator*]': '',
         'CODE_SIGN_IDENTITY[sdk=iphonesimulator*]': '-',
         'CODE_SIGN_STYLE[sdk=iphonesimulator*]': 'Manual',
@@ -104,7 +107,7 @@ def generate():
                  buildConfigurationList=config_list, buildPhases=[sources, frameworks, resources, embed, package],
                  buildRules=[], dependencies=[])
     products = add('products', 'PBXGroup', name='Products', children=[product], sourceTree='<group>')
-    group = add('root', 'PBXGroup', children=[*source_files, file('Resources/Info.plist', 'text.plist.xml'), privacy, assets, configuration, framework, products], sourceTree='<group>')
+    group = add('root', 'PBXGroup', children=[*source_files, file('Host/GhostPushHost.h', 'sourcecode.c.h'), file('Resources/Info.plist', 'text.plist.xml'), privacy, assets, configuration, framework, products], sourceTree='<group>')
     project_configs = [add('project:' + name, 'XCBuildConfiguration', name=name, buildSettings={})
                        for name in ['Debug', 'Release']]
     project_list = add('project-configs', 'XCConfigurationList', buildConfigurations=project_configs,
