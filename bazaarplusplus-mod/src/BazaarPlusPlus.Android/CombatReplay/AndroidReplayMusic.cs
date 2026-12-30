@@ -103,39 +103,14 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
                 var track = manager.PlayingSoundTrackSO?.PVEMusicTrack;
                 if (track == null || track.EventReference.IsNull)
                     return;
-                var metadata = track.BankName;
-                var assets = track.BankAssetName;
-                AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(metadata, assets);
-                var protectedBySession = false;
-                try
-                {
-                    if (
-                        !await EnsureBankAsync(
-                            manager,
-                            FModBank.EBankType.Music,
-                            metadata,
-                            assets,
-                            releaseOnExit: true,
-                            timeout: Timeout.InfiniteTimeSpan
-                        )
+                if (
+                    !await EnsureReplayPveMusicBankAsync(
+                        manager,
+                        track.BankName,
+                        track.BankAssetName
                     )
-                        return;
-                    Session.ReleaseOnExit(() =>
-                        AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
-                            metadata,
-                            assets
-                        )
-                    );
-                    protectedBySession = true;
-                }
-                finally
-                {
-                    if (!protectedBySession)
-                        AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
-                            metadata,
-                            assets
-                        );
-                }
+                )
+                    return;
             }
             Session.BeginCombat(pvp);
         }
@@ -145,13 +120,110 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
         }
     }
 
+    private static async Task<bool> EnsureReplayPveMusicBankAsync(
+        SoundManager manager,
+        string metadata,
+        string assets
+    )
+    {
+        if (string.IsNullOrEmpty(metadata) || string.IsNullOrEmpty(assets))
+            return false;
+
+        var hadMetadata = manager.IsBankLoaded(metadata, false);
+        var hadAssets = manager.IsBankLoaded(assets, false);
+        AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(metadata, assets);
+        var leaseTransferred = false;
+        Il2CppSystem.Threading.Tasks.Task<bool>? nativeTask = null;
+        try
+        {
+            if (hadMetadata && hadAssets)
+            {
+                Session.ReleaseOnExit(() =>
+                    AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                        manager,
+                        metadata,
+                        assets,
+                        unloadIfUnused: false
+                    )
+                );
+                leaseTransferred = true;
+                return true;
+            }
+
+            nativeTask = manager.LoadBankAsync(FModBank.EBankType.Music, metadata, assets);
+            var loaded = await Il2CppTasks.AwaitAsync(nativeTask, "Replay audio bank");
+            if (!loaded)
+                return false;
+
+            var ownedByReplay = !hadMetadata && !hadAssets;
+            Session.ReleaseOnExit(() =>
+                AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                    manager,
+                    metadata,
+                    assets,
+                    unloadIfUnused: ownedByReplay
+                )
+            );
+            leaseTransferred = true;
+            return true;
+        }
+        finally
+        {
+            if (!leaseTransferred)
+            {
+                if (nativeTask != null && !nativeTask.IsCompleted)
+                    _ = DrainLateReplayPveMusicLoadAsync(
+                        manager,
+                        nativeTask,
+                        metadata,
+                        assets,
+                        unloadIfUnused: !hadMetadata && !hadAssets
+                    );
+                else
+                    AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                        manager,
+                        metadata,
+                        assets,
+                        unloadIfUnused: !hadMetadata && !hadAssets
+                    );
+            }
+        }
+    }
+
+    private static async Task DrainLateReplayPveMusicLoadAsync(
+        SoundManager manager,
+        Il2CppSystem.Threading.Tasks.Task<bool> nativeTask,
+        string metadata,
+        string assets,
+        bool unloadIfUnused
+    )
+    {
+        try
+        {
+            await Il2CppTasks.AwaitAsync(
+                nativeTask,
+                "Replay late audio bank drain",
+                timeout: Timeout.InfiniteTimeSpan
+            );
+        }
+        catch { }
+        finally
+        {
+            AndroidSoundtrackWindowController.ReleaseExternalMusicLease(
+                manager,
+                metadata,
+                assets,
+                unloadIfUnused
+            );
+        }
+    }
+
     private static async Task<bool> EnsureBankAsync(
         SoundManager manager,
         FModBank.EBankType type,
         string metadata,
         string assets,
-        bool releaseOnExit = false,
-        TimeSpan? timeout = null
+        bool releaseOnExit = false
     )
     {
         if (string.IsNullOrEmpty(metadata) || string.IsNullOrEmpty(assets))
@@ -162,23 +234,11 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             return true;
         var loaded = await Il2CppTasks.AwaitAsync(
             manager.LoadBankAsync(type, metadata, assets),
-            "Replay audio bank",
-            timeout: timeout
+            "Replay audio bank"
         );
         // Native RunInterrupted owns the player board and playlist, never a new opponent bank.
         if (loaded && releaseOnExit && !hadMetadata && !hadAssets)
-            Session.ReleaseOnExit(() =>
-            {
-                if (
-                    type != FModBank.EBankType.Music
-                    || !AndroidSoundtrackWindowController.IsBankProtectedOrActiveSoundtrack(
-                        manager,
-                        metadata,
-                        assets
-                    )
-                )
-                    manager.UnloadBank(metadata, assets);
-            });
+            Session.ReleaseOnExit(() => manager.UnloadBank(metadata, assets));
         return loaded;
     }
 

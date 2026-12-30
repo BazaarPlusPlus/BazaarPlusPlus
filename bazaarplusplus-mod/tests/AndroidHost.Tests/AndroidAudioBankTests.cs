@@ -53,16 +53,61 @@ public sealed class AndroidAudioBankTests
             AndroidSoundtrackPatchGate.Disable();
             Assert.False(AndroidSoundtrackPatchGate.IsActive);
 
-            // Queued stale unload/menu/play sequences are rejected after a newer synchronous lifecycle call.
+            // Queued stale unload/menu/play sequences are rejected after a newer synchronous lifecycle call,
+            // while two queued loads still execute in order (internal unload does not advance sequence)
+            // and unrelated stale managers cannot advance the active/deferred manager's sequence.
+            var managerA = new nint(0x1000);
+            var managerB = new nint(0x2000);
             var staleUnloadSeq = registry.NextSequence();
             var stalePlaySeq = registry.NextSequence();
-            var freshLoadSeq = registry.NextSequence();
-            Assert.True(registry.TryAdvanceLifecycleSequence(freshLoadSeq));
-            Assert.False(registry.TryAdvanceLifecycleSequence(staleUnloadSeq));
-            Assert.False(registry.TryAdvancePlaySequence(stalePlaySeq));
+            var queuedLoad1 = registry.NextSequence();
+            var queuedLoad2 = registry.NextSequence();
+            Assert.True(
+                registry.TryAdvanceLifecycleSequence(
+                    queuedLoad1,
+                    managerA,
+                    requireKnownManager: false
+                )
+            );
+            Assert.False(
+                registry.TryAdvanceLifecycleSequence(
+                    staleUnloadSeq,
+                    managerA,
+                    requireKnownManager: true
+                )
+            );
+            Assert.False(registry.TryAdvancePlaySequence(stalePlaySeq, managerA));
+            Assert.True(
+                registry.TryAdvanceLifecycleSequence(
+                    queuedLoad2,
+                    managerA,
+                    requireKnownManager: false
+                )
+            );
             var freshPlaySeq = registry.NextSequence();
-            Assert.True(registry.TryAdvancePlaySequence(freshPlaySeq));
-            Assert.False(registry.TryAdvancePlaySequence(freshLoadSeq));
+            Assert.True(registry.TryAdvancePlaySequence(freshPlaySeq, managerA));
+            Assert.False(registry.TryAdvancePlaySequence(queuedLoad2, managerA));
+
+            // Deferred combat load on managerB cannot be invalidated by a stray unload from managerA.
+            var deferredLoadSeq = registry.NextSequence();
+            Assert.True(
+                registry.TryAdvanceLifecycleSequence(
+                    deferredLoadSeq,
+                    managerB,
+                    requireKnownManager: false
+                )
+            );
+            registry.RegisterDeferredManager(managerB);
+            var strayManagerAUnloadSeq = registry.NextSequence();
+            Assert.False(
+                registry.TryAdvanceLifecycleSequence(
+                    strayManagerAUnloadSeq,
+                    managerA,
+                    requireKnownManager: true
+                )
+            );
+            Assert.True(registry.IsLifecycleSequenceCurrent(deferredLoadSeq));
+            registry.ClearDeferredManager(managerB);
 
             // M1 -> M2 -> M1: replacing M1 releases M1's old handle once, and M1's stale entry
             // can never release the re-created M1 entry's handle.
@@ -123,7 +168,7 @@ public sealed class AndroidAudioBankTests
             // Reset cancels active CTS, invalidates lifecycle sequence, and releases m1Reentered's handle once.
             registry.Reset(canReleaseHandleOnCurrentThread: true);
             Assert.True(m1Token2.IsCancellationRequested);
-            Assert.False(registry.IsLifecycleSequenceCurrent(freshLoadSeq));
+            Assert.False(registry.IsLifecycleSequenceCurrent(deferredLoadSeq));
             Assert.Equal(2, m1HandleReleases);
             Assert.Empty(registry.SnapshotPendingMusicBanks(new nint(0x1000)));
             Assert.NotNull(registry.TryGetOrAdoptState(new nint(0x3000)));
