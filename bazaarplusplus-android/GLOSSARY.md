@@ -22,10 +22,10 @@ The directory under the App's `no_backup/` that symlinks each of the game's nati
 ## Runtime and staging
 
 **Android App Runtime**:
-What the App APK carries for LemonLoader: `assets/lemon-runtime.zip` (the Loader Release's assets and the Updater as the packaged deployment), `assets/bpp-runtime.json`, and the native libraries under `jniLibs/`. Written by `release/android-app.ts stage-runtime`.
+What the App APK carries for LemonLoader: `assets/lemon-runtime.zip.xz` (one uncompressed zip of the Loader Release's assets and the Updater as the packaged deployment, compressed as a whole with xz), `assets/bpp-runtime.json`, and the native libraries under `jniLibs/`. Written by `release/android-app.ts stage-runtime`.
 
 **Carried Release**:
-The release bundled inside a release APK so it can run without a download: `assets/bpp-release/<sha256>.zip` for every Game Adaptation's Interop Package and Managed Payload, plus `assets/bpp-release/release.json` (its Platform Release Manifest without `app`, `release/CarriedRelease`). A launch reuses a bundled file when its sha256 matches and falls back to the bundled manifest when no live manifest can be read.
+The release bundled inside a release APK so it can run without a download: under `assets/bpp-release/`, `interop.zip.xz` and `managed.zip.xz` hold the files of every Game Adaptation's Interop Package and Managed Payload, `packages.json` lists each package's files by the sha256 of its zip, and `release.json` is its Platform Release Manifest without `app` (`release/CarriedRelease`). A launch unpacks a bundled package when `packages.json` lists the sha256 the manifest names and falls back to the bundled manifest when no live manifest can be read.
 
 **Loader Deployment State**:
 The `.lemonloader-*` markers and generated files under the App's `MelonLoader/` files directory. `LoaderDeployment` resets them whenever the App's `versionCode` or the Interop Package changes so LemonLoader deploys the new runtime instead of silently reusing the old one.

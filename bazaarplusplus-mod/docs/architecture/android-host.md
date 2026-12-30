@@ -268,13 +268,20 @@
   off. For priority, explicit modes or saver, hold DynamicFrameCapping
   off when the controller permits it, restoring held presets on release.
   Under Adaptive Performance only the target can be controlled.
-- OnDemandRendering keeps interval 1 during combat, pause and replay,
-  including all ReplayState recap playback. Static End-of-Run gets 20 s
+- OnDemandRendering keeps interval 1 during boot/intro (`AppState.CurrentState == null`),
+  combat, pause, active board animations (`PerformanceController.IsBoardUpdating()`,
+  polled only once idle approaches 1.5 s, backing off conservatively on transient errors),
+  and replay, including all ReplayState recap playback. Static End-of-Run gets 20 s
   at interval 1 to cover the 8 s capture reveal deadline. Otherwise idle
   starts at 2.5 s with interval 2 (3 in saver). At 20 s use 3 for targets
   up to 30 FPS or aim for 15 rendered FPS above that. An open panel stays
-  at 1 except after 5 s idle above 30 FPS, when it uses 2. Input restores
-  1 immediately. Yield permanently to a foreign interval above 1.
+  at 1 except after 5 s idle above 30 FPS, when it uses 2. Input or wake
+  restores BPP-owned intervals to their pre-takeover baseline immediately in Update;
+  idle intervals apply in LateUpdate (after `PerformanceController.Update` and after
+  re-checking live activity) using `max(foreign, desired)` so gameplay board idle
+  pacing survives native per-frame resets, steps down cleanly, and releases ownership
+  whenever an external pacer writes a different value. Log `android.power.idle_pacer_detected`
+  once when a foreign interval above 1 is observed.
 - Wake, input and playback renew the 150 s screen-awake grace (60 s in
   saver). State changes alone reset render activity. After grace allow
   system sleep unless downloading or KeepScreenAwake is enabled.
@@ -282,17 +289,24 @@
   attempts. Pending attempts stay armed, explicit flushes bypass deferral
   and active uploads continue. Continuous saver pauses automatic attempts
   until disabled, as on iOS in Low Power Mode.
+- On startup in Enabled mode, cap `Shader.maximumChunksOverride` to 2
+  (when uncapped or higher) under a guarded step to bound decompressed
+  shader chunk memory (`android.graphics.shader_chunks`).
 - The low-memory callback only signals the main thread. Release the closed
   Collection catalog on receipt and retry before a deferred unload. Suppress
   warmup until Collection opens. Coalesce requests through playback,
   End-of-Run, open panels and the 30 s cooldown. Clear the request after
   calling Resources.UnloadUnusedAssets on the first eligible frame.
-- `[Graphics] RenderScale` caps URP scale per axis (80/67/50%). The default
-  100 leaves scale native while still limiting MSAA to 2×, cascades to one,
-  shadow distance to 20 and main shadow resolution to 1024. Saver or heat
-  disables MSAA and soft shadows. Recheck each second, preserve native
-  reductions and restore owned fields on asset swap or shutdown. Screen
-  Space Overlay stays native. Inspect `android.render_scale.quality_probe`.
+- `[Graphics] RenderScale` caps URP scale per axis (80/67/50%), subject to
+  a monotonic 2.07M-pixel (1920×1080) 3D render budget cap on high-res and
+  foldable displays (floor 0.5, leaving 1080p phones at their native 0.75)
+  and `MobilePowerPolicy.ResolveRenderScale` for Battery Saver and thermal
+  tiers. Sub-native scales use `UpscalingFilterSelection.Linear`.
+  URP MSAA is capped to 1× and real-time main/additional/soft shadows are
+  disabled (`shadowDistance=0`, shadowmap 256, cascades 1). Recheck each
+  second, preserve native reductions and restore owned fields on asset swap
+  or shutdown. Screen Space Overlay stays native. Inspect
+  `android.render_scale.quality_probe`.
 - `AndroidCombatStatus` uses CombatStarted/CombatEnded and
   FinalBlowSlowDownController.Process. First frame zero, then 50 ms/frame.
   Native pause stops delivery, speed changes cadence. Touch controls pause
@@ -460,6 +474,11 @@
 - With adb reverse, loopback-only `[Dev] ReleaseManifestPort` serves root,
   `[AndroidDev] BuildCorpusPort` serves `/metrics/v6/builds/latest.json`.
   Both default off (0) and log overrides.
+- `[AndroidDev] FrameStats` (default off, read at startup) logs
+  `android.frame.stats` every 5 s in every patch mode: loop and rendered FPS,
+  p50/p95/p99/worst frame time, frames over 35 ms and hitches over 100 ms.
+  Percentiles cover player-loop frames, so idle pacing lowers `rendered_fps`
+  alone. App suspension is excluded.
 - Run `just mod::android-build` and `just mod::test-core` for both BppAndroidSource
   values (publisher, play) as in mod-android CI.
   `tests/AndroidHost.Tests` checks compiled namespaces, desktop/BepInEx

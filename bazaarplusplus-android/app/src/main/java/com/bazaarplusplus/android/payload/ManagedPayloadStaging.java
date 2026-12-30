@@ -1,6 +1,7 @@
 package com.bazaarplusplus.android.payload;
 
 import com.bazaarplusplus.android.io.AtomicFiles;
+import com.bazaarplusplus.android.release.CarriedPackage;
 import com.bazaarplusplus.android.release.SafeNames;
 
 import java.io.File;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.LongConsumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -61,7 +63,7 @@ public final class ManagedPayloadStaging {
     }
 
     public static File stage(File zip, File updates, String version) throws IOException {
-        if (!SafeNames.isFileName(version) || version.startsWith(".")) throw new IOException("Bad version " + version);
+        checkVersion(version);
         try (ZipFile file = new ZipFile(zip)) {
             List<ZipEntry> entries = new ArrayList<>();
             boolean manifest = false;
@@ -69,37 +71,75 @@ public final class ManagedPayloadStaging {
             Enumeration<? extends ZipEntry> all = file.entries();
             while (all.hasMoreElements()) {
                 ZipEntry entry = all.nextElement();
-                if (entry.isDirectory() || !allowedEntry(entry.getName())) {
-                    throw new IOException("The Managed Payload zip holds " + entry.getName());
-                }
+                checkEntry(entry.getName());
                 manifest |= entry.getName().equals(MANIFEST);
                 signature |= entry.getName().equals(SIGNATURE);
                 entries.add(entry);
             }
             if (!manifest || !signature) throw new IOException("The Managed Payload zip has no signed manifest");
-            String named = manifestVersion(read(file, file.getEntry(MANIFEST)));
-            if (!version.equals(named)) throw new IOException("The Managed Payload manifest is version " + named);
-
-            if (!updates.isDirectory() && !updates.mkdirs()) throw new IOException("Cannot create " + updates);
-            File download = new File(updates, DOWNLOAD_PREFIX + version + "-" + UUID.randomUUID().toString().replace("-", ""));
-            try {
+            checkManifestVersion(read(file, file.getEntry(MANIFEST)), version);
+            return publish(updates, version, download -> {
                 for (ZipEntry entry : entries) {
-                    File target = new File(download, entry.getName());
-                    File parent = target.getParentFile();
-                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
-                    try (InputStream in = file.getInputStream(entry); OutputStream out = new FileOutputStream(target)) {
-                        byte[] buffer = new byte[1 << 16];
-                        int read;
-                        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                    try (InputStream in = file.getInputStream(entry)) {
+                        write(in, new File(download, entry.getName()));
                     }
                 }
-                File staged = new File(updates, version);
-                if (staged.exists()) AtomicFiles.deleteTree(staged);
-                if (!download.renameTo(staged)) throw new IOException("Cannot publish " + staged);
-                return staged;
-            } finally {
-                if (download.exists()) AtomicFiles.deleteTree(download);
+            });
+        }
+    }
+
+    public static File stage(CarriedPackage carried, File updates, String version, LongConsumer read) throws IOException {
+        checkVersion(version);
+        return publish(updates, version, download -> {
+            carried.unpack((name, in) -> {
+                checkEntry(name);
+                write(in, new File(download, name));
+            }, read);
+            if (!new File(download, MANIFEST).isFile() || !new File(download, SIGNATURE).isFile()) {
+                throw new IOException("The carried Managed Payload has no signed manifest");
             }
+            checkManifestVersion(AtomicFiles.readUtf8(new File(download, MANIFEST)), version);
+        });
+    }
+
+    private interface Unpacker {
+        void unpack(File download) throws IOException;
+    }
+
+    private static File publish(File updates, String version, Unpacker unpacker) throws IOException {
+        if (!updates.isDirectory() && !updates.mkdirs()) throw new IOException("Cannot create " + updates);
+        File download = new File(updates, DOWNLOAD_PREFIX + version + "-" + UUID.randomUUID().toString().replace("-", ""));
+        try {
+            unpacker.unpack(download);
+            File staged = new File(updates, version);
+            if (staged.exists()) AtomicFiles.deleteTree(staged);
+            if (!download.renameTo(staged)) throw new IOException("Cannot publish " + staged);
+            return staged;
+        } finally {
+            if (download.exists()) AtomicFiles.deleteTree(download);
+        }
+    }
+
+    private static void checkVersion(String version) throws IOException {
+        if (!SafeNames.isFileName(version) || version.startsWith(".")) throw new IOException("Bad version " + version);
+    }
+
+    private static void checkEntry(String name) throws IOException {
+        if (!allowedEntry(name)) throw new IOException("The Managed Payload zip holds " + name);
+    }
+
+    private static void checkManifestVersion(String manifest, String version) throws IOException {
+        String named = manifestVersion(manifest);
+        if (!version.equals(named)) throw new IOException("The Managed Payload manifest is version " + named);
+    }
+
+    private static void write(InputStream in, File target) throws IOException {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
+        try (OutputStream out = new FileOutputStream(target)) {
+            byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
         }
     }
 

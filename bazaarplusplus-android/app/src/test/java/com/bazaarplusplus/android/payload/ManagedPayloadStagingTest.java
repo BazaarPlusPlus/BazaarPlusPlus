@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.bazaarplusplus.android.TestCarried;
 import com.bazaarplusplus.android.TestZips;
 
 import org.junit.Rule;
@@ -70,6 +71,39 @@ public class ManagedPayloadStagingTest {
         assertTrue(new File(staged, "manifest.txt.minisig").isFile());
         assertTrue(new File(staged, "files/MelonLoader/Mods/BazaarPlusPlus.Core.dll").isFile());
         assertTrue(new File(staged, "files/MelonLoader/UserLibs/BazaarPlusPlus.Storage.dll").isFile());
+        assertEquals("no download directory remains", 1, updates().list().length);
+    }
+
+    File stageCarried(Map<String, String> entries, String version) throws IOException {
+        byte[] zip = Files.readAllBytes(TestZips.write(tmp.newFile(), entries).toPath());
+        return ManagedPayloadStaging.stage(TestCarried.pack(zip), updates(), version, read -> {});
+    }
+
+    @Test
+    public void aCarriedPayloadFollowsTheRulesOfADownloadedOne() throws Exception {
+        for (String evil : List.of("files/MelonLoader/Mods/../../../../MelonLoader/Plugins/x.dll", "../manifest.txt",
+                "files/MelonLoader/Plugins/x.dll", "payload.json")) {
+            Map<String, String> entries = payload();
+            entries.put(evil, "evil");
+            assertThrows(evil, IOException.class, () -> stageCarried(entries, "6.1.0"));
+            assertNothingStaged();
+        }
+        for (String required : List.of("manifest.txt", "manifest.txt.minisig")) {
+            Map<String, String> entries = payload();
+            entries.remove(required);
+            assertThrows(required, IOException.class, () -> stageCarried(entries, "6.1.0"));
+            assertNothingStaged();
+        }
+        assertThrows(IOException.class, () -> stageCarried(payload(), "6.1.1"));
+        assertThrows(IOException.class, () -> stageCarried(payload(), "../6.1.0"));
+        assertNothingStaged();
+
+        File staged = stageCarried(payload(), "6.1.0");
+        assertEquals(new File(updates(), "6.1.0"), staged);
+        for (Map.Entry<String, String> file : payload().entrySet()) {
+            assertEquals(file.getValue(), new String(Files.readAllBytes(new File(staged, file.getKey()).toPath()),
+                    StandardCharsets.UTF_8));
+        }
         assertEquals("no download directory remains", 1, updates().list().length);
     }
 

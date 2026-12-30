@@ -39,6 +39,9 @@ import {
 } from './snapshot-lock.ts';
 import { sha256File } from './android-apk.ts';
 import {
+  CARRIED_INTEROP_ARCHIVE,
+  CARRIED_MANAGED_ARCHIVE,
+  CARRIED_PACKAGES_FILE,
   CARRIED_RELEASE_DIR,
   CARRIED_RELEASE_FILE,
   RUNTIME_FACTS,
@@ -69,7 +72,7 @@ import { releasePlatform } from './release-platforms.ts';
 import type { ProductVersion } from './product.ts';
 import type { ReleasePlatformKey } from './release-platforms.ts';
 import type { ObjectStore } from './r2-store.ts';
-import type { RuntimeFacts } from './android-app.ts';
+import type { CarriedPackages, RuntimeFacts } from './android-app.ts';
 import type { ReleaseKeyExporter, ReleaseKeystore } from './android-interop.ts';
 import type {
   AndroidSource,
@@ -986,9 +989,23 @@ function assertAppRuntime(
       `The Android App's ${carriedAsset}/${CARRIED_RELEASE_FILE} is not the release this build staged`
     );
   const record = carried.downloads[releasePlatform(PLATFORM).key];
-  for (const { sha256: digest } of [record.interop, record.managedPayload])
-    if (!entries.has(`${carriedAsset}/${digest}.zip`))
-      throw new Error(`The Android App lacks ${carriedAsset}/${digest}.zip`);
+  const { archives } = JSON.parse(
+    run('unzip', ['-p', apk, `${carriedAsset}/${CARRIED_PACKAGES_FILE}`], {
+      quiet: true
+    })
+  ) as CarriedPackages;
+  for (const { interop, managedPayload } of Object.values(record.adaptations))
+    for (const [archive, { sha256: digest }] of [
+      [CARRIED_INTEROP_ARCHIVE, interop],
+      [CARRIED_MANAGED_ARCHIVE, managedPayload]
+    ] as const)
+      if (
+        !entries.has(`${carriedAsset}/${archive}`) ||
+        !archives[archive]?.[digest]?.length
+      )
+        throw new Error(
+          `The Android App's ${carriedAsset}/${archive} lacks the package ${digest}`
+        );
 }
 
 // The App verifies the Interop Package with the same certificate used to sign the APK.
@@ -1208,20 +1225,17 @@ async function buildUnlocked({
     historyDatabaseUserVersion: managed.historyDatabaseUserVersion,
     nonManagedPayloadDigest
   });
-  const zips = ANDROID_SOURCES.flatMap((source) => [
-    {
-      sha256: built[source].interop.sha256,
-      file: path.join(paths.root, built[source].interop.path)
-    },
-    { sha256: built[source].managedPayload.sha256, file: built[source].zipPath }
-  ]);
   stageCarriedRelease({
     outDir: paths.runtime,
     release: carried,
-    zips: zips.filter(
-      (zip, index) =>
-        zips.findIndex(({ sha256: digest }) => digest === zip.sha256) === index
-    )
+    interop: ANDROID_SOURCES.map((source) => ({
+      sha256: built[source].interop.sha256,
+      file: path.join(paths.root, built[source].interop.path)
+    })),
+    managed: ANDROID_SOURCES.map((source) => ({
+      sha256: built[source].managedPayload.sha256,
+      file: built[source].zipPath
+    }))
   });
   const versionCode = androidAppVersionCode(version);
   log(`Building the Android App ${version} (versionCode ${versionCode})`);

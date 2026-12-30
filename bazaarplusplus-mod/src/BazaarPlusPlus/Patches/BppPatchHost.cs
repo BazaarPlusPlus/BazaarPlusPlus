@@ -33,6 +33,74 @@ internal static class BppPatchHost
     internal static void NotifyHapticQuickConfirmEnded() =>
         Game.Haptics.MobileHapticsObserver.NotifyQuickConfirmEnded();
 
+    internal static void NotifyHapticCardLanded(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    ) => Game.Haptics.MobileHapticsObserver.NotifyCardLanded(cardSize, cardTier, cardInstanceId);
+
+    internal static void NotifyHapticPortraitAppeared() =>
+        Game.Haptics.MobileHapticsObserver.NotifyPortraitAppeared();
+
+    internal static void NotifyHapticEncounterClickSlam(
+        long slamDelayMs,
+        Func<bool>? isValid = null
+    ) => Game.Haptics.MobileHapticsObserver.NotifyEncounterClickSlam(slamDelayMs, isValid);
+
+    internal static void NotifyHapticSkillPurchaseFly(
+        int skillTier,
+        Func<bool>? isValid = null,
+        bool isFusion = false,
+        string? skillTemplateId = null
+    ) =>
+        Game.Haptics.MobileHapticsObserver.NotifySkillPurchaseFly(
+            skillTier,
+            isValid,
+            isFusion,
+            skillTemplateId
+        );
+
+    internal static void NotifyHapticSkillUpgraded(
+        string? skillTemplateId = null,
+        bool suppressedByBoardAnim = false
+    ) =>
+        Game.Haptics.MobileHapticsObserver.NotifySkillUpgraded(
+            skillTemplateId,
+            suppressedByBoardAnim
+        );
+
+    internal static void NotifyHapticCardCarpetPurchaseFly(
+        int cardSize,
+        Func<bool>? isValid = null
+    ) => Game.Haptics.MobileHapticsObserver.NotifyCardCarpetPurchaseFly(cardSize, isValid);
+
+    internal static void NotifyHapticCardStashPurchaseFly(Func<bool>? isValid = null) =>
+        Game.Haptics.MobileHapticsObserver.NotifyCardStashPurchaseFly(isValid);
+
+    internal static void NotifyHapticCardStashFlash() =>
+        Game.Haptics.MobileHapticsObserver.NotifyCardStashFlash();
+
+    internal static void NotifyHapticFusionBurst() =>
+        Game.Haptics.MobileHapticsObserver.NotifyFusionBurst();
+
+    internal static void NotifyHapticHeavyBoardSlam(int cardSize) =>
+        Game.Haptics.MobileHapticsObserver.NotifyHeavyBoardSlam(cardSize);
+
+    internal static void NotifyHapticCardUpgraded() =>
+        Game.Haptics.MobileHapticsObserver.NotifyCardUpgraded();
+
+    internal static void NotifyHapticCardEnchanted() =>
+        Game.Haptics.MobileHapticsObserver.NotifyCardEnchanted();
+
+    internal static void NotifyHapticCombatHitStun(
+        float travelTimeSec,
+        float pctHpLost,
+        bool isLethal
+    ) => Game.Haptics.MobileHapticsObserver.NotifyCombatHitStun(travelTimeSec, pctHpLost, isLethal);
+
+    internal static void NotifyHapticLevelUpStarted(Func<bool>? isValid = null) =>
+        Game.Haptics.MobileHapticsObserver.NotifyLevelUpStarted(isValid);
+
     internal static EHero? ReplayPlayerHero => ReplayPlayerHeroOverride.Current;
 
     public static IBppServices Services =>

@@ -5,12 +5,14 @@ import com.bazaarplusplus.android.io.Sha256;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.function.LongConsumer;
 
 public final class Download {
     static final int TIMEOUT_MS = 15_000;
@@ -45,6 +47,27 @@ public final class Download {
                 throw new IOException("HTTP " + status + " for " + url);
             }
             return connection.getInputStream();
+        };
+    }
+
+    /** Reports the total bytes read so far after each read. */
+    public static Source counting(Source source, LongConsumer read) {
+        return () -> new FilterInputStream(source.open()) {
+            private long total;
+
+            @Override
+            public int read() throws IOException {
+                int value = in.read();
+                if (value >= 0) read.accept(++total);
+                return value;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                int count = in.read(buffer, offset, length);
+                if (count > 0) read.accept(total += count);
+                return count;
+            }
         };
     }
 

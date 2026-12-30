@@ -278,13 +278,20 @@ public class LauncherScreenTest {
     @Test
     public void busyScreensOfferNothingAndKeepTheStats() {
         LauncherScreen.Facts facts = facts(decision(installed(12825, true), LaunchGateTest.RELEASE));
-        LauncherScreen downloading = LauncherScreen.launching(facts, new LauncherScreen.Progress(false, 25, 100));
+        LauncherScreen downloading = LauncherScreen.launching(facts, new LauncherScreen.Progress(LauncherScreen.Progress.Kind.PLUGIN, 25, 100));
         assertEquals(Status.DOWNLOADING, downloading.status);
         assertTrue(downloading.busy);
         assertNull(downloading.primary);
         assertEquals("the source row stays in place", Action.OPEN_OFFICIAL, downloading.source);
         assertEquals(25, downloading.progress.percent());
         assertEquals("1.0.12825", downloading.gameVersion);
+        assertEquals(Status.DOWNLOADING, LauncherScreen.launching(facts,
+                new LauncherScreen.Progress(LauncherScreen.Progress.Kind.INTEROP, 1, 2)).status);
+        LauncherScreen unpacking = LauncherScreen.launching(facts,
+                new LauncherScreen.Progress(LauncherScreen.Progress.Kind.UNPACK, 40, 100));
+        assertEquals(Status.UNPACKING, unpacking.status);
+        assertEquals(40, unpacking.progress.percent());
+        assertTrue(unpacking.busy);
 
         assertEquals(Status.PREPARING, LauncherScreen.launching(facts, null).status);
         LauncherScreen checking = LauncherScreen.checking(facts);

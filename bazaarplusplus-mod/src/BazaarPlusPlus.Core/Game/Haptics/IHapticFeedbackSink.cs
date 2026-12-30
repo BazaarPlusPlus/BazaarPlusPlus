@@ -8,5 +8,5 @@ public interface IHapticFeedbackSink
 
     void Prepare(HapticCue cue);
 
-    void Trigger(HapticCue cue);
+    void Trigger(HapticCue cue, float intensityScale = 1f, float sharpnessBias = 0f);
 }

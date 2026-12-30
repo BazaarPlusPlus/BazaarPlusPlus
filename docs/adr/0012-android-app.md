@@ -74,12 +74,16 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ### Android App 携带的内容
 
 - 运行时：Loader Release、`libe_sqlite3.so`（锁条目的 `nativeLibs`）与 Updater（`BazaarPlusPlus.Updater.dll`，在 LemonLoader 的 `deployment/Plugins/` 下）。它们的摘要是 `nonManagedPayloadDigest`，只由 `androidNonManagedPayloadDigest` 一处算出。
-- 携带版本：构建时所有适配的 interop 包与 Managed Payload zip，以及描述它们的 `release.json`，都在 `assets/bpp-release/` 下（`CarriedRelease`）。没有它时，网络差的新用户装好 APK 后仍然进不了游戏。
+- Loader Release 与 Updater 先打成不压缩的 zip，再整体用 xz 压缩（`assets/lemon-runtime.zip.xz`）。这样 APK 比逐文件 deflate 小约 3 MB。`runtimeZipSha256` 是里面那个 zip 的摘要，不随 xz 版本变。Android 没有公开的 xz API，所以 Android App 带 `org.tukaani:xz` 解压。
+- 携带版本：构建时所有适配的 interop 包与 Managed Payload 的文件，以及描述它们的 `release.json`，都在 `assets/bpp-release/` 下（`CarriedRelease`）。没有它时，网络差的新用户装好 APK 后仍然进不了游戏。
+- 所有适配的 interop 文件合成一个 xz 归档，Managed Payload 的文件合成另一个。两个来源的同名文件相邻，内容相同的只存一份，所以两套 interop 从约 30 MB 降到约 11 MB。代价是解一个来源也要读完整个归档，首次启动更慢，启动器为此显示解压进度。
+- `packages.json` 按 zip 的 sha256 列出每个包的文件和每个文件的 sha256。APK 里没有原来的 zip，所以 Android App 不能再核对 zip 的 sha256：它照常验证 interop 声明对 zip sha256 的签名，再从索引取这个 sha256 的文件，逐个核对。从 zip sha256 到文件的对应关系由 APK 签名保证，与内置的发布证书相同。
+- 公开桶里的 interop 包与 Managed Payload 仍是普通 zip，签名和内容寻址都针对 zip 的字节。
 - interop 包与 Managed Payload 也可以单独下载。所以新版本发布后，已装的 Android App 不用重装，就能用新的适配。
 
 ### 下载与暂存
 
-- 需要 interop 包或 Managed Payload zip 时，Android App 先找携带版本里同一 sha256 的文件，没有才下载。下载先写临时文件，校验大小与 sha256 后再改名。interop 包还要验证声明。
+- 需要 interop 包或 Managed Payload zip 时，Android App 先找携带版本里同一 zip sha256 的包，没有才下载。下载先写临时文件，校验大小与 sha256 后再改名。interop 包还要验证声明。
 - Managed Payload 暂存到 Data Root 的 `Updates/<版本>/`，布局与 Core 的 `ManagedPayloadStager` 相同（`ManagedPayloadStaging`）。zip 里只能有签名的清单和 `MelonLoader/Mods/`、`MelonLoader/UserLibs/` 下的文件。有任何别的条目，就拒绝整个 zip。
 - minisign 签名只由 Updater 验证。API 29 没有 Ed25519，而 Updater 已经带着验证实现和钉住的公钥。
 - 启动前，Android App 删除 `Updates/` 下这次没有暂存的版本。这样 Updater 只会换入与这次 interop 对应的 Mods。
@@ -142,7 +146,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ## 代价
 
 - 游戏一更新，适配它的产品版本发布之前，这个来源的用户只能原版启动。一个来源的旧版本也用不了 BPP，用户要先更新游戏。
-- 每个来源每次发布都要多一次编译、一次模拟器验收、一份 interop 声明。APK 每携带一个适配约大 20 MB，首次启动还要把携带的文件复制到内部存储。
+- 每个来源每次发布都要多一次编译、一次模拟器验收、一份 interop 声明。首次启动要把携带的文件解压到内部存储。
 - master 对某个来源编译不过时，发布停止。删除一个来源要先发布新的 Android App。
 - Play 每次更新，都要有人从设备上取 APK。
 - 游戏的登录状态与下载的内容在 Android App 里另存一份。第一次用 BPP 启动要再登录一次，游戏内容也要重新下载。

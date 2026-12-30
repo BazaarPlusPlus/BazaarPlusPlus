@@ -16,6 +16,12 @@ public enum HapticCue
     CombatImpactLoss = 9,
     VictoryBanner = 10,
     DefeatBanner = 11,
+    StorageOpen = 12,
+    StorageClose = 13,
+    CardLand = 14,
+    BoardSlam = 15,
+    SkillSlam = 16,
+    CombatHeavyHit = 17,
 }
 
 public enum HapticCombatant
@@ -28,7 +34,8 @@ public readonly record struct HapticCardSlot(
     string InstanceId,
     bool IsPlayerOwned,
     int Section,
-    int LeftSocketId
+    int LeftSocketId,
+    int Size = 2
 );
 
 public readonly record struct HapticCombatResult(

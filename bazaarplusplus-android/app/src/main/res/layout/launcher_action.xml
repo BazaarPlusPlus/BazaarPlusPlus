@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The bottom of the panel: download progress, then the one primary action. -->
+<!-- The bottom of the panel: download or unpacking progress, then the one primary action. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/action"
     android:layout_width="match_parent"

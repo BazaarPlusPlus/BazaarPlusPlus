@@ -15,6 +15,7 @@
   <string name="status_checking">Checking…</string>
   <string name="status_preparing">Preparing…</string>
   <string name="status_downloading">Downloading…</string>
+  <string name="status_unpacking">Unpacking…</string>
   <string name="status_ready">Ready</string>
   <string name="status_waiting">Waiting for adaptation</string>
   <string name="status_game_update">Game update required</string>
@@ -40,6 +41,7 @@
   <string name="dev_interop">Using the Development interop.</string>
   <string name="progress_interop">Interop · %1$s / %2$s</string>
   <string name="progress_plugin">Plugin · %1$s / %2$s</string>
+  <string name="progress_unpack">Only after an install or an update</string>
   <string name="check_failed">Couldn’t check the game: %1$s</string>
   <string name="launch_failed">Couldn’t start the game: %1$s</string>
 

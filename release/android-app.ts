@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { reachableInteropAssemblies } from './pe-assembly-refs.ts';
-import { buildZipBuffer } from './payload-zip.ts';
+import { buildZipBuffer, readZipEntries } from './payload-zip.ts';
 import { interopStatement, signInteropStatement } from './android-interop.ts';
 import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
 import {
@@ -59,7 +59,14 @@ export interface CarriedZip {
 export interface StageCarriedReleaseOptions {
   outDir: string;
   release: AndroidCarriedRelease;
-  zips: CarriedZip[];
+  interop: CarriedZip[];
+  managed: CarriedZip[];
+}
+
+// Archive name to package zip digest to the archive entries of that package.
+export interface CarriedPackages {
+  schemaVersion: number;
+  archives: Record<string, Record<string, string[]>>;
 }
 
 interface BuildUpdaterOptions {
@@ -67,11 +74,15 @@ interface BuildUpdaterOptions {
   loaderPath: string;
 }
 
-export const RUNTIME_ZIP = 'lemon-runtime.zip';
+export const RUNTIME_ARCHIVE = 'lemon-runtime.zip.xz';
 export const RUNTIME_FACTS = 'bpp-runtime.json';
 export const RUNTIME_SCHEMA_VERSION = 1;
 export const CARRIED_RELEASE_DIR = 'bpp-release';
 export const CARRIED_RELEASE_FILE = 'release.json';
+export const CARRIED_PACKAGES_FILE = 'packages.json';
+export const CARRIED_PACKAGES_SCHEMA_VERSION = 1;
+export const CARRIED_INTEROP_ARCHIVE = 'interop.zip.xz';
+export const CARRIED_MANAGED_ARCHIVE = 'managed.zip.xz';
 const ASSET_ROOT = 'assets/LemonLoader';
 export const INTEROP_ASSET_ROOT = `${ASSET_ROOT}/runtime/interop`;
 export const UPDATER_ASSET = `${ASSET_ROOT}/deployment/Plugins/BazaarPlusPlus.Updater.dll`;
@@ -163,7 +174,36 @@ export function buildRuntimeZip({
     )
   );
   entries.push(zipEntry(UPDATER_ASSET, fs.readFileSync(updaterDll)));
-  return buildZipBuffer(entries);
+  // xz compresses across entries, so the entries themselves must stay uncompressed.
+  return buildZipBuffer(entries, { store: true });
+}
+
+// The App needs about as much memory as the dictionary to unpack.
+export function compressZip(
+  zip: Buffer,
+  { dictionaryMiB = 8, xz = 'xz' }: { dictionaryMiB?: number; xz?: string } = {}
+): Buffer {
+  const env = { ...process.env };
+  delete env.XZ_DEFAULTS;
+  delete env.XZ_OPT;
+  try {
+    return execFileSync(
+      xz,
+      [
+        '--compress',
+        '--stdout',
+        '--threads=1',
+        `--lzma2=preset=6,dict=${dictionaryMiB}MiB`
+      ],
+      { input: zip, env, maxBuffer: zip.length + 1024 * 1024 }
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new Error(
+      `Packing the Android App needs the xz command (macOS: brew install xz; Debian and Ubuntu: apt install xz-utils)`,
+      { cause: error }
+    );
+  }
 }
 
 // A development build has no nonManagedPayloadDigest.
@@ -181,7 +221,7 @@ export function stageAndroidAppRuntime({
   fs.mkdirSync(assets, { recursive: true });
   fs.mkdirSync(jniLibs, { recursive: true });
   const runtimeZip = buildRuntimeZip({ loaderPath, updaterDll });
-  fs.writeFileSync(path.join(assets, RUNTIME_ZIP), runtimeZip);
+  fs.writeFileSync(path.join(assets, RUNTIME_ARCHIVE), compressZip(runtimeZip));
   fs.copyFileSync(
     path.join(loaderPath, LOADER_BOOTSTRAP),
     path.join(jniLibs, 'libmain.so')
@@ -192,6 +232,7 @@ export function stageAndroidAppRuntime({
     schemaVersion: RUNTIME_SCHEMA_VERSION,
     loader: { tag: loader.tag, sha256: loader.sha256 },
     updaterSha256: sha256(fs.readFileSync(updaterDll)),
+    // The digest of the zip itself, so another xz version keeps the App's unpacked tree.
     runtimeZipSha256: sha256(runtimeZip),
     nonManagedPayloadDigest
   };
@@ -202,15 +243,53 @@ export function stageAndroidAppRuntime({
   return facts;
 }
 
+// Every package's files in one archive. Naming an entry <path>/<sha256> stores a file the packages
+// share once and puts the versions of a file next to each other, where xz can match them.
+function packCarriedArchive(zips: readonly CarriedZip[]) {
+  const files = new Map<string, Buffer>();
+  const packages: Record<string, string[]> = {};
+  for (const zip of zips) {
+    const bytes = fs.readFileSync(zip.file);
+    if (sha256(bytes) !== zip.sha256)
+      throw new Error(`${zip.file} is not the package ${zip.sha256}`);
+    packages[zip.sha256] = readZipEntries(bytes).map(({ name, data }) => {
+      const entry = `${name}/${sha256(data)}`;
+      files.set(entry, data);
+      return entry;
+    });
+  }
+  const zip = buildZipBuffer(
+    [...files].map(([name, data]) => zipEntry(name, data)),
+    { store: true }
+  );
+  // 16 MiB reaches across the largest interop assembly (about 10 MB) to its other version.
+  return { packages, archive: compressZip(zip, { dictionaryMiB: 16 }) };
+}
+
 export function stageCarriedRelease({
   outDir,
   release,
-  zips
+  interop,
+  managed
 }: StageCarriedReleaseOptions): void {
   const dir = path.join(outDir, 'assets', CARRIED_RELEASE_DIR);
   fs.mkdirSync(dir, { recursive: true });
-  for (const { sha256: digest, file } of zips)
-    fs.copyFileSync(file, path.join(dir, `${digest}.zip`));
+  const index: CarriedPackages = {
+    schemaVersion: CARRIED_PACKAGES_SCHEMA_VERSION,
+    archives: {}
+  };
+  for (const [name, zips] of [
+    [CARRIED_INTEROP_ARCHIVE, interop],
+    [CARRIED_MANAGED_ARCHIVE, managed]
+  ] as const) {
+    const { packages, archive } = packCarriedArchive(zips);
+    fs.writeFileSync(path.join(dir, name), archive);
+    index.archives[name] = packages;
+  }
+  fs.writeFileSync(
+    path.join(dir, CARRIED_PACKAGES_FILE),
+    `${JSON.stringify(index, null, 2)}\n`
+  );
   fs.writeFileSync(
     path.join(dir, CARRIED_RELEASE_FILE),
     `${JSON.stringify(release, null, 2)}\n`
