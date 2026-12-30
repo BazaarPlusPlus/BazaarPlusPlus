@@ -299,7 +299,7 @@ public sealed class TenWinBuildCorpus
     }
 
     private static string CanonicalizeHeroId(string heroId) =>
-        TheDragonsHeroId.IsAlias(heroId) ? TheDragonsHeroId.CanonicalId : heroId;
+        TheDragonsHeroId.IsAlias(heroId) ? TheDragonsHeroId.CanonicalId : heroId.Trim();
 
     private static HashSet<int> IntersectAll(IReadOnlyList<IReadOnlyList<int>> sets)
     {
