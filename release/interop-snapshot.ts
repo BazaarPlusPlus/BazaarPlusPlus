@@ -56,10 +56,13 @@ export interface InteropSnapshotManifest extends InteropLockEntry {
   channel: AndroidSource;
 }
 
-// Where the Loader Release keeps the managed assemblies a host compiles
-// against; build/InteropPath.props names the same directory.
+// Where the Loader Release keeps the managed assemblies the App installs. They
+// are precompiled for ARM64, so x64 and macOS hosts cannot load them.
 export const LOADER_MANAGED_DIRECTORY =
   'assets/LemonLoader/runtime/loader/net6';
+// The IL copies a host compiles against and host tests load;
+// build/InteropPath.props names the same directory.
+export const LOADER_REFERENCE_DIRECTORY = 'reference/net6';
 export const LOADER_MARKER = '.bpp-loader-sha256';
 // Local paths of the inputs a capture read, so publish can upload them without
 // copying a multi-gigabyte APK under game-libs/. Never uploaded.
@@ -337,14 +340,14 @@ export function unpackLoader(
   loader: LoaderPin
 ): void {
   unzipInto(archive, staging);
-  if (
-    !fs.existsSync(
-      path.join(staging, LOADER_MANAGED_DIRECTORY, 'MelonLoader.dll')
-    )
-  )
-    throw new Error(
-      `Loader Release ${loader.tag} has no ${LOADER_MANAGED_DIRECTORY}/MelonLoader.dll`
-    );
+  for (const directory of [
+    LOADER_MANAGED_DIRECTORY,
+    LOADER_REFERENCE_DIRECTORY
+  ])
+    if (!fs.existsSync(path.join(staging, directory, 'MelonLoader.dll')))
+      throw new Error(
+        `Loader Release ${loader.tag} has no ${directory}/MelonLoader.dll`
+      );
   fs.writeFileSync(path.join(staging, LOADER_MARKER), `${loader.sha256}\n`);
 }
 

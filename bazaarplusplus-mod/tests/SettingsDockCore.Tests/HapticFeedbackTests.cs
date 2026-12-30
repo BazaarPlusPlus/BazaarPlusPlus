@@ -923,24 +923,48 @@ public sealed class HapticFeedbackTests
         controller.OnHeavyBoardSlam(cardSize: 3, liveNonCombatAllowed: true);
         Assert.Equal(new[] { HapticCue.UpgradeSpark, HapticCue.BoardSlam }, sink.Triggered);
 
-        // 3 encounter portraits arriving one-by-one emit 3 fading CardLand taps, capped at 3 per wave.
+        // 3 encounter portraits arriving at real 133ms game stagger emit all 3 fading CardLand taps, capped at 3 per wave.
         clock.Advance(1600);
+        var beforePortraits = sink.Triggered.Count;
         for (var i = 0; i < 4; i++)
         {
             controller.OnPortraitAppeared(liveNonCombatAllowed: true);
-            clock.Advance(200);
+            clock.Advance(133);
         }
-        Assert.Equal(5, sink.Triggered.Count);
+        Assert.Equal(beforePortraits + 3, sink.Triggered.Count);
         Assert.Equal(HapticCue.CardLand, sink.Triggered[^1]);
+
+        // Exact portrait cooldown boundary: 99ms suppressed, 100ms allowed.
+        clock.Advance(1600);
+        var beforePortraitBoundary = sink.Triggered.Count;
+        controller.OnPortraitAppeared(liveNonCombatAllowed: true);
+        clock.Advance(99);
+        controller.OnPortraitAppeared(liveNonCombatAllowed: true);
+        Assert.Equal(beforePortraitBoundary + 1, sink.Triggered.Count);
+        clock.Advance(1);
+        controller.OnPortraitAppeared(liveNonCombatAllowed: true);
+        Assert.Equal(beforePortraitBoundary + 2, sink.Triggered.Count);
+
+        // Exact card-land cooldown boundary stays 150ms: 149ms suppressed, 150ms allowed (10-card shop wave).
+        clock.Advance(1600);
+        var beforeCardBoundary = sink.Triggered.Count;
+        controller.OnCardLanded(liveNonCombatAllowed: true);
+        clock.Advance(149);
+        controller.OnCardLanded(liveNonCombatAllowed: true);
+        Assert.Equal(beforeCardBoundary + 1, sink.Triggered.Count);
+        clock.Advance(1);
+        controller.OnCardLanded(liveNonCombatAllowed: true);
+        Assert.Equal(beforeCardBoundary + 2, sink.Triggered.Count);
 
         // LevelUp schedules one UpgradeSpark at 1417ms even if StartLevelUp fires twice back-to-back.
         clock.Advance(500);
+        var beforeLevelUp = sink.Triggered.Count;
         controller.OnLevelUpStarted(liveNonCombatAllowed: true);
         clock.Advance(50);
         controller.OnLevelUpStarted(liveNonCombatAllowed: true);
         clock.Advance(1417);
         controller.FlushFrame(canEmit: true, deltaGameMs: 1417, isCombatActive: false);
-        Assert.Equal(6, sink.Triggered.Count);
+        Assert.Equal(beforeLevelUp + 1, sink.Triggered.Count);
         Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
     }
 

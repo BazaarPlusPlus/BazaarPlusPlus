@@ -52,6 +52,7 @@ function workspace() {
   };
 }
 const dll = 'assets/LemonLoader/runtime/loader/net6/MelonLoader.dll';
+const reference = 'reference/net6/MelonLoader.dll';
 const cli = 'LemonLoader.Patcher.CLI';
 const interop = 'Tools/Il2CppInterop/Il2CppInterop.CLI.dll';
 const tag = 'v4.3.2-test';
@@ -60,6 +61,7 @@ function fixture(omit = '') {
   const loader = buildZipBuffer(
     [
       { name: dll, mode: 0o644, data: Buffer.from('assembly') },
+      { name: reference, mode: 0o644, data: Buffer.from('IL assembly') },
       {
         name: 'lemonloader-release.json',
         mode: 0o644,
@@ -176,7 +178,8 @@ test.each([
   ['hash', /sha256 mismatch/],
   ['size', /size mismatch/],
   ['version', /managedRuntimeVersion mismatch/],
-  [dll, /MelonLoader.dll/],
+  [dll, /has no assets\/LemonLoader\/.*MelonLoader.dll/],
+  [reference, /has no reference\/net6\/MelonLoader.dll/],
   ['lemonloader-release.json', /lemonloader-release.json/],
   [cli, /missing LemonLoader/],
   [interop, /missing Tools/],
