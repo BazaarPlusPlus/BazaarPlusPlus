@@ -45,6 +45,8 @@ internal sealed class TouchHistoryEntry : IDisposable
 
     public bool IsVisible => _handle.IsVisible;
 
+    public void TrackImportedGhostBattle(string id) => _panel.TrackImportedGhostBattle(id);
+
     public BppLogField[] Summary() => _panel.Summary();
 
     public void Open(string source) =>

@@ -19,13 +19,32 @@ internal sealed class BundleUploadClient
         _routes = routes ?? throw new ArgumentNullException(nameof(routes));
     }
 
-    public async Task<BundleUploadResponse> UploadAsync(
+    public Task<BundleUploadResponse> UploadAsync(
         Stream sealedFile,
         long contentLength,
         string contentDigest,
         string expectedBundleId,
         string expectedRunId,
         CancellationToken cancellationToken
+    ) =>
+        UploadAsync(
+            sealedFile,
+            contentLength,
+            contentDigest,
+            expectedBundleId,
+            expectedRunId,
+            cancellationToken,
+            null
+        );
+
+    public async Task<BundleUploadResponse> UploadAsync(
+        Stream sealedFile,
+        long contentLength,
+        string contentDigest,
+        string expectedBundleId,
+        string expectedRunId,
+        CancellationToken cancellationToken,
+        string? authorizationBearer = null
     )
     {
         if (sealedFile == null)
@@ -35,6 +54,11 @@ internal sealed class BundleUploadClient
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, _routes.UploadBundle);
+            if (!string.IsNullOrWhiteSpace(authorizationBearer))
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    "Bearer",
+                    authorizationBearer.Trim()
+                );
             request.Content = new StreamContent(sealedFile);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(
                 Bundle.BundleLimitsV6.BundleContentType

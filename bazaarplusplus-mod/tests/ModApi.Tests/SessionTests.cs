@@ -5,6 +5,36 @@ using Xunit;
 
 public sealed class SessionTests
 {
+    [Theory]
+    [InlineData("  bppg1.example-42  ", "Bearer bppg1.example-42")]
+    [InlineData(null, null)]
+    [InlineData("  ", null)]
+    public async Task UploadBearerIsScopedToTheRequest(string? token, string? expected)
+    {
+        var handler = new TrackingHandler();
+        using var session = Create(handler, "BundleUpload");
+        await session.UploadBundleAsync(
+            new MemoryStream([17]),
+            1,
+            "digest",
+            "b7",
+            "r9",
+            CancellationToken.None,
+            token
+        );
+        Xunit.Assert.Equal("/bundles", handler.RequestUri?.AbsolutePath);
+        Xunit.Assert.Equal(expected, handler.Authorization);
+        await session.UploadBundleAsync(
+            new MemoryStream([23]),
+            1,
+            "digest",
+            "b8",
+            "r2",
+            CancellationToken.None
+        );
+        Xunit.Assert.Null(handler.Authorization);
+    }
+
     [Fact]
     public async Task SessionOwnsAndDisposesItsClients()
     {
@@ -87,6 +117,7 @@ public sealed class SessionTests
 
     private sealed class TrackingHandler : HttpMessageHandler
     {
+        public string? Authorization { get; private set; }
         public Uri? RequestUri { get; private set; }
         public string? UserAgent { get; private set; }
         public bool Disposed { get; private set; }
@@ -97,6 +128,7 @@ public sealed class SessionTests
         )
         {
             RequestUri = request.RequestUri;
+            Authorization = request.Headers.Authorization?.ToString();
             UserAgent = request.Headers.UserAgent.ToString();
             return Task.FromResult(
                 new HttpResponseMessage(HttpStatusCode.OK)

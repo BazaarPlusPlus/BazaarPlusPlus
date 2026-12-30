@@ -43,6 +43,7 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         Func<bool> lobbyActive,
         string replayDirectoryPath,
         Action closeOpenPanel,
+        Action<string> onBattleImported,
         Func<BppGameAuthSnapshot?>? gameAuthReader = null
     )
     {
@@ -64,15 +65,16 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
             savedReplays,
             replayDirectoryPath,
             ReadReadiness,
+            onBattleImported: onBattleImported,
             beforeReplay: closeOpenPanel
         );
         _nextPollAt = 0f;
     }
 
-    public bool RequestEnable(bool replaceExisting = false) =>
-        _scheduler?.RequestEnable(replaceExisting) == true;
+    public GhostPushUiState ReadUiState() =>
+        _scheduler?.ReadUiState(_lastConfirmedAccount) ?? GhostPushUiState.Unavailable;
 
-    public bool RequestDisable() => _scheduler?.RequestDisable() == true;
+    public bool Toggle(bool enable) => _scheduler?.Toggle(enable, _lastConfirmedAccount) == true;
 
     private void Update()
     {

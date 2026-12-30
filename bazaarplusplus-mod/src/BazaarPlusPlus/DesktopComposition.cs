@@ -16,6 +16,7 @@ using BazaarPlusPlus.Game.GraphicsUpscaling;
 using BazaarPlusPlus.Game.Haptics;
 using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Input;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.LegendaryPosition;
@@ -296,6 +297,12 @@ internal sealed class DesktopComposition : IDisposable
             _patchFeatures.BeginTouchUpgradeTooltip = TouchUpgradePreview.BeginTooltip;
             _settingsDockRegistry.Register(
                 HistoryPanelHotkeyDockEntry.Create(resolveHotkeyDisplay: null)
+            );
+            _settingsDockRegistry.Register(
+                new GhostPushSettingsDockEntry(
+                    HistoryPanelMount.GetGhostPushUiState,
+                    enabled => HistoryPanelMount.TryToggleGhostPush(enabled)
+                )
             );
             _settingsDockRegistry.Register(TouchUpgradePreviewSetting.DockEntry(upgradePreview));
             _settingsDockRegistry.Register(

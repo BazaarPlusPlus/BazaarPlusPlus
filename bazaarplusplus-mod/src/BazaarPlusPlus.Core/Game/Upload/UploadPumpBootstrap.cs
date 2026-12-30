@@ -15,7 +15,8 @@ public static class UploadPumpBootstrap
         IBppServices services,
         UploadPumpCadence cadence,
         string? platformKey,
-        SqliteOpenOptions databaseOptions
+        SqliteOpenOptions databaseOptions,
+        Func<UploadAuthSnapshot?>? readUploadAuth = null
     )
     {
         if (services == null)
@@ -32,6 +33,12 @@ public static class UploadPumpBootstrap
             return null;
         }
 
-        return BundleUploadFeed.Activate(services, cadence, platformKey, databaseOptions);
+        return BundleUploadFeed.Activate(
+            services,
+            cadence,
+            platformKey,
+            databaseOptions,
+            readUploadAuth
+        );
     }
 }

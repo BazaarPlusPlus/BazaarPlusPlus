@@ -44,4 +44,5 @@ public static class BppSettingsDockOrder
     public const int NetworkLatency = 33;
     public const int AnimatedSkills = 34;
     public const int HapticFeedback = 35;
+    public const int GhostPushNotifications = 36;
 }

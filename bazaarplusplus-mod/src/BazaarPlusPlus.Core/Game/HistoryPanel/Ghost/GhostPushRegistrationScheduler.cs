@@ -3,6 +3,18 @@ using BazaarPlusPlus.Core.GameAuth;
 
 namespace BazaarPlusPlus.Game.HistoryPanel.Ghost;
 
+public enum GhostPushUiState
+{
+    Unavailable,
+    SignInRequired,
+    Enabling,
+    Disabling,
+    ConflictOtherDevice,
+    PermissionDenied,
+    Enabled,
+    Disabled,
+}
+
 public sealed class GhostPushRegistrationScheduler(
     GhostPushRegistrationController controller,
     IGhostPushPlatformBridge bridge,
@@ -19,6 +31,35 @@ public sealed class GhostPushRegistrationScheduler(
     private int _failures;
     private float _nextAttempt;
     private float _waitUntil;
+
+    private bool _disabling;
+
+    public GhostPushUiState ReadUiState(string? currentAccount)
+    {
+        if (!bridge.IsAvailable)
+            return GhostPushUiState.Unavailable;
+        if (_pendingEnable)
+            return GhostPushUiState.Enabling;
+        if (_pendingDisable || (_busy && _disabling))
+            return GhostPushUiState.Disabling;
+        if (string.IsNullOrWhiteSpace(currentAccount))
+            return GhostPushUiState.SignInRequired;
+        var account = currentAccount.Trim();
+        if (controller.HasConflict(account))
+            return GhostPushUiState.ConflictOtherDevice;
+        if (controller.HasActiveGrant(account))
+            return GhostPushUiState.Enabled;
+        return bridge.GetPermissionState() == GhostPushPermissionState.Denied
+            ? GhostPushUiState.PermissionDenied
+            : GhostPushUiState.Disabled;
+    }
+
+    public bool Toggle(bool enable, string? currentAccount) =>
+        enable
+            ? RequestEnable(
+                replaceExisting: ReadUiState(currentAccount) == GhostPushUiState.ConflictOtherDevice
+            )
+            : RequestDisable();
 
     public bool PendingDisable => _pendingDisable;
 
@@ -70,6 +111,7 @@ public sealed class GhostPushRegistrationScheduler(
 
         var generation = _enableRequestGeneration;
         _busy = true;
+        _disabling = _pendingDisable;
         try
         {
             var auth = readAuth();

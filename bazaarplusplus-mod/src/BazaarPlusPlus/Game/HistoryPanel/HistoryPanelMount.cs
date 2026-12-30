@@ -2,6 +2,7 @@
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.GameInterop.Touch;
@@ -51,11 +52,11 @@ internal sealed class HistoryPanelMount : IBppMountable
 
     internal static void RefreshTouchLocalization() => _touch?.RefreshLocalization();
 
-    internal static bool TryRequestEnableGhostPush(bool replaceExisting = false) =>
-        _pushObserver != null && _pushObserver.RequestEnable(replaceExisting);
+    internal static GhostPushUiState GetGhostPushUiState() =>
+        _pushObserver != null ? _pushObserver.ReadUiState() : GhostPushUiState.Unavailable;
 
-    internal static bool TryDisableGhostPush() =>
-        _pushObserver != null && _pushObserver.RequestDisable();
+    internal static bool TryToggleGhostPush(bool enable) =>
+        _pushObserver != null && _pushObserver.Toggle(enable);
 
     public void Mount(GameObject host, IBppServices services)
     {
@@ -106,7 +107,8 @@ internal sealed class HistoryPanelMount : IBppMountable
                     () => CombatReplayRuntime.Instance?.SavedReplays,
                     LobbyActive,
                     PathConstants.CombatReplays(dataRoot),
-                    () => _overlayHost()?.CloseOpenPanel()
+                    () => _overlayHost()?.CloseOpenPanel(),
+                    onBattleImported: id => _touch?.TrackImportedGhostBattle(id)
                 );
                 _pushObserver = pushObserver;
             }

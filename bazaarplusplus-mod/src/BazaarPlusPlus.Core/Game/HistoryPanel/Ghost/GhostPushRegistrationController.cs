@@ -75,6 +75,14 @@ public sealed class GhostPushRegistrationController
         return _lastHash!;
     }
 
+    internal bool HasConflict(string account) => _conflict?.Account == account;
+
+    internal bool HasActiveGrant(string account) =>
+        !_pendingCredentialClear
+        && _bridge.LoadStoredCredentials() is { } stored
+        && stored.AccountId == account
+        && stored.ExpiresAtMs > _utcNow().ToUnixTimeMilliseconds();
+
     public void ObserveAccount(string? account)
     {
         if (_conflict?.Account != account)

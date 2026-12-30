@@ -26,8 +26,9 @@ public static class BundleUploadFeed
         IBppServices services,
         UploadPumpCadence cadence,
         string? platformKey,
-        SqliteOpenOptions databaseOptions
-    ) => new(services, cadence, platformKey, databaseOptions);
+        SqliteOpenOptions databaseOptions,
+        Func<UploadAuthSnapshot?>? readUploadAuth = null
+    ) => new(services, cadence, platformKey, databaseOptions, readUploadAuth);
 
     /// <summary>jitterSample is a uniform sample in [0, 1).</summary>
     public static TimeSpan RetryDelay(
@@ -58,6 +59,10 @@ public static class BundleUploadFeed
         private readonly Func<DateTimeOffset> _utcNow;
         private readonly Func<double> _jitterSample;
 
+        private readonly Func<UploadAuthSnapshot?>? _readUploadAuth;
+        private readonly UploadGhostSessionCache _cache = new();
+        private UploadAuthSnapshot? _snapshot;
+
         // Only the active attempt owns the backoff state. Other threads set _backoffClearRequested.
         private int _consecutiveEndpointFailures;
         private DateTimeOffset? _queueBackoffUntil;
@@ -67,9 +72,11 @@ public static class BundleUploadFeed
             IBppServices services,
             UploadPumpCadence cadence,
             string? platformKey,
-            SqliteOpenOptions databaseOptions
+            SqliteOpenOptions databaseOptions,
+            Func<UploadAuthSnapshot?>? readUploadAuth = null
         )
         {
+            _readUploadAuth = readUploadAuth;
             _services = services;
             var root = services.Paths.RequireDataRoot();
             _queueStore = new BundleQueueStore(PathConstants.RunLogDatabase(root), databaseOptions);
@@ -94,9 +101,11 @@ public static class BundleUploadFeed
             BundleQueueStore queueStore,
             IBundleOutboxFiles files,
             Func<DateTimeOffset>? utcNow = null,
-            Func<double>? jitterSample = null
+            Func<double>? jitterSample = null,
+            Func<UploadAuthSnapshot?>? readUploadAuth = null
         )
         {
+            _readUploadAuth = readUploadAuth;
             _services = services ?? throw new ArgumentNullException(nameof(services));
             _retryIntervalSeconds = retryIntervalSeconds;
             _modApiSession =
@@ -107,8 +116,67 @@ public static class BundleUploadFeed
             _jitterSample = jitterSample ?? new Random().NextDouble;
         }
 
+        // The runner serializes attempts. Hand off only managed values to the worker.
+        public void CaptureUploadAuth()
+        {
+            try
+            {
+                _snapshot = _readUploadAuth?.Invoke();
+            }
+            catch
+            {
+                _snapshot = null;
+            }
+        }
+
+        private async Task<string?> BearerAsync(UploadAuthSnapshot? snapshot, CancellationToken ct)
+        {
+            var account = snapshot?.AccountId?.Trim();
+            var auth = snapshot?.Auth;
+            if (
+                string.IsNullOrWhiteSpace(account)
+                || (Guid.TryParse(account, out var id) && id == Guid.Empty)
+                || auth == null
+                || string.IsNullOrWhiteSpace(auth.AccessToken)
+            )
+                return null;
+            if (!_cache.ShouldExchange(account, _utcNow().ToUnixTimeMilliseconds(), out var token))
+                return token;
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                var result = await _modApiSession
+                    .CreateGhostSessionAsync(
+                        auth.AccessToken,
+                        account,
+                        auth.Platform,
+                        auth.Flavor,
+                        timeout.Token,
+                        auth.IsSdk ? "sdk" : null
+                    )
+                    .ConfigureAwait(false);
+                if (
+                    result.Succeeded
+                    && result.AccountId == account
+                    && result.SessionToken is { } bearer
+                    && bearer.StartsWith("bppg1.", StringComparison.Ordinal)
+                    && result.ExpiresAtUtc > _utcNow()
+                )
+                {
+                    _cache.Store(account, bearer, result.ExpiresAtUtc.ToUnixTimeMilliseconds());
+                    return bearer;
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+            _cache.Fail(account, _utcNow().ToUnixTimeMilliseconds());
+            return null;
+        }
+
         public async Task<UploadAttemptResult> RunAttemptAsync(CancellationToken cancellationToken)
         {
+            var snapshot = Interlocked.Exchange(ref _snapshot, null);
+            _cache.ObserveAccount(snapshot?.AccountId?.Trim());
             var startedAt = _utcNow();
             if (Interlocked.Exchange(ref _backoffClearRequested, 0) == 1)
                 EndQueueBackoff();
@@ -145,7 +213,9 @@ public static class BundleUploadFeed
                             row.ContentDigest,
                             row.BundleId,
                             row.RunId,
-                            cancellationToken
+                            cancellationToken,
+                            authorizationBearer: await BearerAsync(snapshot, cancellationToken)
+                                .ConfigureAwait(false)
                         )
                         .ConfigureAwait(false);
                     ApplyResponse(row, response);

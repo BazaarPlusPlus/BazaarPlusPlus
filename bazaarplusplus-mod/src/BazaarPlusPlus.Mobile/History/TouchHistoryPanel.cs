@@ -201,6 +201,8 @@ internal sealed class TouchHistoryPanel : IDisposable
 
     private HistoryBoardFacts OpponentStatus => _shownBoth ? _upper.Facts() : default;
 
+    public void TrackImportedGhostBattle(string id) => _coordinator.TrackImportedGhostBattle(id);
+
     public bool Open(string reason)
     {
         if (_disposed)

@@ -10,8 +10,11 @@ public sealed class StartupUploadAttemptRunner
     private Task<UploadAttemptResult>? _task;
     private bool _waitingForRunExitLogged;
 
-    public StartupUploadAttemptRunner(UploadFeedLogState logState)
+    private readonly Action? _prepareAttempt;
+
+    public StartupUploadAttemptRunner(UploadFeedLogState logState, Action? prepareAttempt = null)
     {
+        _prepareAttempt = prepareAttempt;
         _logState = logState ?? throw new ArgumentNullException(nameof(logState));
     }
 
@@ -115,6 +118,8 @@ public sealed class StartupUploadAttemptRunner
         );
         try
         {
+            // Snapshot host state only after the gate opens, still on the main thread.
+            _prepareAttempt?.Invoke();
             // The attempt scans the outbox and starts hashing before its first await. Run that work off Unity's main thread.
             _task = Task.Run(
                 () =>
