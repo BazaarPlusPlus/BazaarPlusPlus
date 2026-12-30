@@ -38,7 +38,12 @@ dirs = "7"
 keyvalues-parser = "0.2"
 zip = { workspace = true, features = ["deflate"] }
 anyhow.workspace = true
-axum = "0.8"
+axum = { version = "0.8", default-features = false, features = [
+  "http1",
+  "json",
+  "query",
+  "tokio"
+] }
 tower-http = { version = "0.7", features = ["cors"] }
 tokio = { version = "1.53.1", features = [
   "rt-multi-thread",
@@ -47,7 +52,10 @@ tokio = { version = "1.53.1", features = [
   "net"
 ] }
 rusqlite = { workspace = true, features = ["bundled", "backup"] }
-chrono = { version = "0.4", features = ["clock", "serde"] }
+chrono = { version = "0.4", default-features = false, features = [
+  "clock",
+  "std"
+] }
 image = { version = "0.25", default-features = false, features = [
   "jpeg",
   "png",
@@ -121,6 +129,7 @@ allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
 [dev-dependencies]
+tokio = { version = "1.53.1", features = ["time"] }
 tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(unix)'.dependencies]

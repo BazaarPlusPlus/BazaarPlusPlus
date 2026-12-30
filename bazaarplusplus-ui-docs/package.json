@@ -32,7 +32,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
-    "wrangler": "^4.176.0",
+    "wrangler": "^4.177.0",
     "vite-plus": "1.12.0"
   }
 }

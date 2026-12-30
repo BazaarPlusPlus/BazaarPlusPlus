@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-libwebp-sys = "0.14.4"
+libwebp-sys = "=0.14.5"
 md-5 = "0.11"
 rusqlite = { workspace = true, features = ["bundled"] }
 serde = { workspace = true, features = ["derive"] }
@@ -16,7 +16,12 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 tempfile.workspace = true
 texture2ddecoder = "0.1.2"
-lz4_flex = "0.14"
+lz4_flex = { version = "0.14", default-features = false, features = [
+  "std",
+  "safe-decode",
+  "safe-encode",
+  "checked-decode"
+] }
 zip = { workspace = true, features = ["deflate"] }
 
 [lints]
