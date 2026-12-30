@@ -66,22 +66,30 @@ public sealed class AndroidHistoryBadgeArtworkTests
         string method
     )
     {
-        var instructions = Host
-            .Value.Types.Single(candidate => candidate.FullName == type)
-            .Methods.Single(candidate =>
-                candidate.Name == method && candidate.DeclaringType == type
-            )
-            .Instructions.ToList();
-
-        var lastSprite = instructions.FindLastIndex(op =>
-            op.Targets("UnityEngine.Sprite", "Create")
+        using var module = Mono.Cecil.ModuleDefinition.ReadModule(HostPath);
+        var body = module.GetType(type).Methods.Single(m => m.Name == method).Body.Instructions;
+        var lastSprite = body.Last(op =>
+            op.Operand
+                is Mono.Cecil.MethodReference
+                {
+                    Name: "Create",
+                    DeclaringType.FullName: "UnityEngine.Sprite"
+                }
         );
-        var apply = instructions.FindLastIndex(op => op.Targets("UnityEngine.Texture2D", "Apply"));
-
-        Assert.True(lastSprite >= 0, $"{type}.{method} cuts no sprite");
-        Assert.True(
-            apply > lastSprite,
-            $"{type}.{method} must apply its texture after its last sprite is cut"
+        var apply = body.Last(op =>
+            op.Operand
+                is Mono.Cecil.MethodReference
+                {
+                    Name: "Apply",
+                    DeclaringType.FullName: "UnityEngine.Texture2D"
+                }
         );
+        var target = (Mono.Cecil.MethodReference)apply.Operand;
+        Assert.Equal(
+            new[] { "System.Boolean", "System.Boolean" },
+            target.Parameters.Select(p => p.ParameterType.FullName)
+        );
+        Assert.True(apply.Offset > lastSprite.Offset);
+        Assert.Equal(Mono.Cecil.Cil.Code.Ldc_I4_1, apply.Previous.OpCode.Code);
     }
 }

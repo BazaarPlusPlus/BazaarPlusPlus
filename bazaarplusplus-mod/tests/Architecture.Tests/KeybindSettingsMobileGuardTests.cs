@@ -11,6 +11,19 @@ public sealed class KeybindSettingsMobileGuardTests
     private const string HostPlatformKey = "BazaarPlusPlus.Host.HostPlatformKey";
     private const string IosDirectLoginConfig = "BazaarPlusPlus.Patches.Ios.IosDirectLoginConfig";
 
+    private static bool MatchesGuard(CompiledMethod method, bool ios)
+    {
+        var body = method.Instructions;
+        return method.Name == "Prepare"
+            && body.Count > 0
+            && body[0]
+                .Targets(ios ? HostPlatformKey : TouchPlatform, ios ? "get_IsIos" : "get_IsMobile")
+            && body.Select(i => i.OpCode)
+                .SequenceEqual(
+                    ios ? new[] { "call", "ret" } : new[] { "call", "ldc.i4.0", "ceq", "ret" }
+                );
+    }
+
     // A mobile platform adds no key rows. Every patch that starts the key-row refresh must skip
     // itself there through Prepare, or that one patch adds the rows.
     [Fact]
@@ -33,14 +46,7 @@ public sealed class KeybindSettingsMobileGuardTests
                     $"{build.Configuration}: found {patches.Length} key-row patches, expected at least 3."
                 );
                 return patches
-                    .Where(type =>
-                        !type.Methods.Any(method =>
-                            method.Name == "Prepare"
-                            && method.Instructions.Any(op =>
-                                op.Targets(TouchPlatform, "get_IsMobile")
-                            )
-                        )
-                    )
+                    .Where(type => !type.Methods.Any(method => MatchesGuard(method, false)))
                     .Select(type => $"{type.FullName} has no mobile Prepare guard");
             }
         );
@@ -57,10 +63,7 @@ public sealed class KeybindSettingsMobileGuardTests
             {
                 var type = build.Type("BazaarPlusPlus.Patches." + patch);
                 var prepare = Assert.Single(type.Methods, method => method.Name == "Prepare");
-                Assert.Contains(
-                    prepare.Instructions,
-                    op => op.Targets(TouchPlatform, "get_IsMobile")
-                );
+                Assert.True(MatchesGuard(prepare, false));
                 return [];
             }
         );
@@ -86,14 +89,7 @@ public sealed class KeybindSettingsMobileGuardTests
                     $"{build.Configuration}: found {patches.Length} iOS patch classes, expected at least 10."
                 );
                 return patches
-                    .Where(type =>
-                        !type.Methods.Any(method =>
-                            method.Name == "Prepare"
-                            && method.Instructions.Any(op =>
-                                op.Targets(HostPlatformKey, "get_IsIos")
-                            )
-                        )
-                    )
+                    .Where(type => !type.Methods.Any(method => MatchesGuard(method, true)))
                     .Select(type => $"{type.FullName} has no iOS Prepare guard");
             }
         );
