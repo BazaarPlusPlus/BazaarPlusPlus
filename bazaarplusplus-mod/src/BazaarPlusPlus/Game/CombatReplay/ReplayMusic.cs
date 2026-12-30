@@ -54,12 +54,19 @@ internal sealed class ReplayMusic : IReplayMusicPlayer
             manager.UnpauseSoundtrackMusic();
     }
 
-    public void StartCombat(bool pvp)
+    public void StartCombat(bool pvp) =>
+        StartIfReady(
+            pvp,
+            pvp && Data.SimPvpOpponent?.PlayerLoadout != null,
+            static mode => Manager?.StartCombatMusic(mode)
+        );
+
+    internal static void StartIfReady(bool pvp, bool hasLoadout, Action<bool> start)
     {
         // The opponent can be gone by the time bank loading or a replay restart finishes.
-        if (pvp && Data.SimPvpOpponent?.PlayerLoadout == null)
+        if (pvp && !hasLoadout)
             return;
-        Manager?.StartCombatMusic(pvp);
+        start(pvp);
     }
 
     public void Stop() => Manager?.MusicPlayer?.Stop(true);

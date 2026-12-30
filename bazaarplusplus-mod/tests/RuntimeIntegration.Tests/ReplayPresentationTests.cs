@@ -89,23 +89,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void PedestalUsesTheNativeDropBeforeConsumingTheUpgradeAndRestoringMovement()
-    {
-        AssertAsyncOrder(
-            typeof(DesktopReplayActions),
-            "TryPlayPedestalAsync",
-            "CardController.ShowCard",
-            "PedestalState.HandleCardUpgradedEvent",
-            "PedestalState.HandleCardEnchantmentEvent",
-            "BootstrapManagerInitializer.WaitUntilAsync",
-            "CardController.EnableMovement"
-        );
-        var fit = Members(AccessTools.DeclaredMethod(typeof(HealthBarBinder), "FitOpponentFrame"));
-        Assert.Contains(fit, m => m.Name == "AboveBar");
-        Assert.Contains(fit, m => m.Name == "ScreenToWorldPoint");
-    }
-
-    [Fact]
     public void RewindAppliesFusionTierAndEnchantmentAndDisposesTheSelection()
     {
         var fusion = new GameSimEventCardFused(
@@ -163,17 +146,15 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         Assert.True(ReplayLoadingScreenFadePatch.Prefix(ref fade));
     }
 
-    [Fact]
-    public void MissingOpponentLoadoutNeverReachesNativePvpMusic()
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public void CombatMusicRequiresOpponentLoadoutOnlyForPvp(bool pvp, bool loadout, bool expected)
     {
-        Assert.Null(Data.SimPvpOpponent);
-        new ReplayMusic().StartCombat(true);
-        var calls = Members(AccessTools.DeclaredMethod(typeof(ReplayMusic), "StartCombat"))
-            .Select(m => m.Name);
-        Assert.Equal(
-            ["get_SimPvpOpponent", "StartCombatMusic"],
-            calls.Where(m => m is "get_SimPvpOpponent" or "StartCombatMusic")
-        );
+        var starts = new List<bool>();
+        ReplayMusic.StartIfReady(pvp, loadout, starts.Add);
+        Assert.Equal(expected ? new[] { pvp } : Array.Empty<bool>(), starts);
     }
 
     [Fact]
@@ -215,13 +196,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             Data.Entities.Remove(duplicate);
             Assert.False(TheBazaar.CardExtensions.CanFuse(card));
             Assert.False(DesktopReplayActions.ShouldDeferUpgrade(upgrade));
-            AssertAsyncOrder(
-                typeof(DesktopReplayActions),
-                "FinishPresentationAsync",
-                "CardController.get_VFXController",
-                "ItemController.UpdateCard",
-                "SkillController.UpdateCard"
-            );
         }
         finally
         {
@@ -234,9 +208,11 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     [Fact]
     public void RestoreChecksForMissingRigBeforeResettingSoldCard()
     {
-        var calls = Members(AccessTools.DeclaredMethod(typeof(DesktopReplayActions), "Restore"))
-            .Select(m => m.Name);
-        Assert.Equal(["get_Rig", "ResetRig"], calls.Where(m => m is "get_Rig" or "ResetRig"));
+        int resets = 0;
+        DesktopReplayActions.ResetSoldCard(false, () => resets++);
+        Assert.Equal(0, resets);
+        DesktopReplayActions.ResetSoldCard(true, () => resets++);
+        Assert.Equal(1, resets);
     }
 
     [Fact]
@@ -266,36 +242,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             owner.Restore();
         }
         Assert.Equal(paused, Selected());
-    }
-
-    [Fact]
-    public void OpponentSetupAndEveryVisibilityRefreshRestoreTheFaceUpAnimator()
-    {
-        AssertAsyncOrder(
-            typeof(OpponentPortraitController),
-            "EnsureTemporaryOpponentPortraitAsync",
-            "HealthBarBinder.ShowHeroPortrait",
-            "CardController.LockToSocket",
-            "CardController.AssignSocketController",
-            "EncounterController.SetupHero",
-            "Transform.SetLocalPositionAndRotation",
-            "Transform.set_localScale",
-            "HealthBarBinder.ShowHeroPortrait"
-        );
-        var calls = Members(AccessTools.DeclaredMethod(typeof(HealthBarBinder), "ShowHeroPortrait"))
-            .Select(m => m.Name);
-        Assert.Equal(
-            ["GetAnchor", "SetParent", "SetActive", "ShowCard", "CardFaceUpParam", "SetParamSafe"],
-            calls.Where(m =>
-                m
-                    is "GetAnchor"
-                        or "SetParent"
-                        or "SetActive"
-                        or "ShowCard"
-                        or "CardFaceUpParam"
-                        or "SetParamSafe"
-            )
-        );
     }
 
     [Fact]

@@ -267,8 +267,14 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
             Events.CardUpgradedSimEvent.RemoveListener(_upgradeListener);
         if (_purchase != null)
             _purchase.IsPurchasedFromClick = _clicked;
-        if (_sale != null && _sale.Rig != null)
-            _sale.ResetRig();
+        if (_sale != null)
+            ResetSoldCard(_sale.Rig != null, _sale.ResetRig);
+    }
+
+    internal static void ResetSoldCard(bool hasRig, Action reset)
+    {
+        if (hasRig)
+            reset();
     }
 
     private static async Task AnimateAsync(ItemController item, bool selling)

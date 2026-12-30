@@ -572,10 +572,11 @@ internal sealed class AndroidRankDisplay : IDisposable
 
     private static RankDisplayData? ReadEndOfRunRankData()
     {
-        var hero =
-            Data.Run?.Player is { Hero: var runHero } && runHero != EHero.Common
-                ? runHero
-                : Data.SelectedHero;
+        var hero = RankDisplayFormatter.ResolveHero(
+            Data.Run?.Player?.Hero,
+            EHero.Common,
+            static () => Data.SelectedHero
+        );
         var heroId = hero == EHero.Common ? null : AndroidGameIds.Hero(hero);
         return AndroidClientCache.TryGetRankDisplayData(heroId, isRandomHero: false, out var data)
             ? data
@@ -585,12 +586,11 @@ internal sealed class AndroidRankDisplay : IDisposable
     private static EHero ResolveMainMenuHero(out bool isRandom)
     {
         isRandom = !Data.HasActiveRun && PlayerPreferences.Data?.RandomHeroEnabled == true;
-        return
-            Data.Run?.Player is { Hero: var runHero }
-            && runHero != EHero.Common
-            && Data.HasActiveRun
-            ? runHero
-            : Data.SelectedHero;
+        return RankDisplayFormatter.ResolveHero(
+            Data.HasActiveRun ? Data.Run?.Player?.Hero : null,
+            EHero.Common,
+            static () => Data.SelectedHero
+        );
     }
 
     private static void SetLabel(EndOfRunRankController.RankDisplay? display, string text)

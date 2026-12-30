@@ -136,7 +136,7 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
             var owned = HeroManager.OwnsHero(tile.Hero);
             hasOwnedHero |= owned;
             tile.Icon.canvasRenderer.SetAlpha(
-                (random ? owned : HasUnlockedHero(tile.Hero)) ? 1f : .8f
+                TileAlpha(random, owned, !random && HasUnlockedHero(tile.Hero))
             );
             var highlighted = random
                 ? owned && NativeLobbyHeroSelection.IsHeroInRandomPool(tile.Hero)
@@ -436,8 +436,18 @@ internal sealed class ClassicHeroSelectionController : MonoBehaviour
         }
     }
 
+    internal static float TileAlpha(bool random, bool owned, bool unlocked) =>
+        (random ? owned : unlocked) ? 1f : .8f;
+
+    internal static bool RandomCandidate(bool owned, EHero hero, Func<EHero, bool> included) =>
+        owned && included(hero);
+
     private static bool IsRandomCandidate(HeroTile tile) =>
-        HeroManager.OwnsHero(tile.Hero) && NativeLobbyHeroSelection.IsHeroInRandomPool(tile.Hero);
+        RandomCandidate(
+            HeroManager.OwnsHero(tile.Hero),
+            tile.Hero,
+            NativeLobbyHeroSelection.IsHeroInRandomPool
+        );
 
     private void RemovePanel()
     {

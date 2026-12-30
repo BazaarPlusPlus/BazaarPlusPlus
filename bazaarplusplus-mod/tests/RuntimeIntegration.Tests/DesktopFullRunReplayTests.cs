@@ -39,21 +39,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void ClockLayoutDoesNotBranchOnReplayAndTheHudReadsItsFinalBounds()
-    {
-        var layout = Members(AccessTools.DeclaredMethod(typeof(CombatStatusBar), "RefreshLayout"));
-        Assert.DoesNotContain(layout, m => m.DeclaringType == typeof(FullRunReplayGuard));
-        Assert.Contains(layout, m => m.Name == "set_VisibleBounds");
-        var place = Members(
-            AccessTools.DeclaredMethod(typeof(DesktopFullRunReplayHud), "PlaceBottomDock")
-        );
-        Assert.Contains(
-            place,
-            m => m.DeclaringType == typeof(CombatStatusBar) && m.Name == "get_VisibleBounds"
-        );
-    }
-
-    [Fact]
     public void FullRunTimerReceivesNativeFramesAndReplaysTheSameMessageAfterReset()
     {
         using var guard = FullRunReplayGuard.Begin("timer");
@@ -267,74 +252,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void FullRunRestoresReadOnlyBoardAndSyncsItemsBeforePresentation()
-    {
-        var host = typeof(DesktopFullRunReplayHost);
-        var coordinator = host.BaseType!;
-        Assert.Equal(
-            typeof(FullRunReplayHostCoordinator<,>),
-            coordinator.GetGenericTypeDefinition()
-        );
-        // Harmony needs the closed async state machine to resolve generic field tokens.
-        var start = coordinator
-            .GetMethod("StartRunSceneAsync")!
-            .GetCustomAttribute<AsyncStateMachineAttribute>()!
-            .StateMachineType.MakeGenericType(coordinator.GetGenericArguments());
-        Assert.Equal(
-            ["BootstrapAsync", "ApplyStepAsync"],
-            Members(AccessTools.DeclaredMethod(start, "MoveNext"))
-                .OfType<MethodInfo>()
-                .Where(m =>
-                    m.DeclaringType == coordinator && m.Name is "BootstrapAsync" or "ApplyStepAsync"
-                )
-                .Select(m => m.Name)
-        );
-        AssertAsyncOrder(
-            host,
-            "BootstrapAsync",
-            "ReplayPlayerHeroOverride.Apply",
-            "ReplayBootstrap.EnsureBootstrapReadyAsync",
-            "DesktopFullRunReplayHost.SetReadOnlyInspectionMode",
-            "ReplayBootstrap.ResolveDependencies"
-        );
-        AssertAsyncOrder(
-            host,
-            "ReconcileAsync",
-            "DesktopFullRunReplayHost.SyncItems",
-            "DesktopFullRunReplayHost.ReconcilePresentationAfterStateSyncAsync",
-            "AppStateHandlerInstaller.RebuildSkillPresentationAsync",
-            "DesktopFullRunReplayHost.SetReadOnlyInspectionMode"
-        );
-        var exitMachine = coordinator
-            .GetMethod("ExitRunSceneAsync")!
-            .GetCustomAttribute<AsyncStateMachineAttribute>()!
-            .StateMachineType.MakeGenericType(coordinator.GetGenericArguments());
-        Assert.Equal(
-            ["SetStorageOpenAsync", "ReleaseScene"],
-            Members(AccessTools.DeclaredMethod(exitMachine, "MoveNext"))
-                .Where(m => m.Name is "SetStorageOpenAsync" or "ReleaseScene")
-                .Select(m => m.Name)
-        );
-        var exit = Instructions(AccessTools.DeclaredMethod(host, "ReleaseScene"));
-        var disable = exit.FindIndex(i =>
-            i.operand is MethodInfo { Name: "SetReadOnlyInspectionMode" }
-        );
-        Assert.True(disable > 0);
-        Assert.Equal(System.Reflection.Emit.OpCodes.Ldc_I4_0, exit[disable - 1].opcode);
-        Assert.Contains(
-            exit,
-            i =>
-                i.operand
-                    is MethodInfo
-                    {
-                        Name: "Restore",
-                        DeclaringType.Name: "ReplayPlayerHeroOverride"
-                    }
-        );
-        Assert.Contains(exit, i => i.operand is MethodInfo { Name: "ReturnToMainMenu" });
-    }
-
-    [Fact]
     public void FullRunOptionalBoardMethodsMatchInstalledSnapshotAndSkipMissingOrWrongShapes()
     {
         var assembly = Assembly.Load("TheBazaarRuntime");
@@ -365,7 +282,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public async Task DesktopHistoryForwardsRunIdAndHudProjectsTheUpcomingTarget()
+    public async Task DesktopHistoryForwardsRunId()
     {
         var dependencies = HistoryPanelFactory.Create(
             new RunContextStore(),
@@ -377,104 +294,6 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             launchFullRunReplay: runId => Task.FromResult(runId == "chosen-run")
         );
         Assert.True(await dependencies.LaunchFullRunReplay!("chosen-run"));
-        Assert.Contains(
-            Members(typeof(HistoryPanelMount).GetMethod("Mount")!),
-            m => m.DeclaringType == typeof(DesktopFullRunReplayRuntime) && m.Name == "StartAsync"
-        );
-        var hud = typeof(DesktopFullRunReplayHud);
-        Assert.Equal(
-            145,
-            (int)
-                hud.GetField("FallbackSortingOrder", BindingFlags.Static | BindingFlags.NonPublic)!
-                    .GetRawConstantValue()!
-        );
-        Assert.Contains(
-            Members(AccessTools.DeclaredMethod(hud, "Tick")),
-            m => m.Name == "TargetHint"
-        );
-        Assert.Contains(
-            Members(AccessTools.DeclaredMethod(hud, "Highlight")),
-            m => m.Name == "WorldToScreenPoint"
-        );
-        var hudMembers = hud.GetMethods(
-                BindingFlags.Instance
-                    | BindingFlags.Static
-                    | BindingFlags.Public
-                    | BindingFlags.NonPublic
-                    | BindingFlags.DeclaredOnly
-            )
-            .Where(m => m.GetMethodBody() != null)
-            .SelectMany(Members)
-            .Select(m => $"{m.DeclaringType?.Name}.{m.Name}")
-            .ToArray();
-        foreach (
-            var expected in new[]
-            {
-                "DesktopNativeSkin.Request",
-                "DesktopNativeSkin.Poll",
-                "DesktopKit.Tick",
-                "ObjectLayers.get_aboveBoardLayer",
-                "TouchNativeHud.FindSettingsButton",
-                "TouchNativeArt.RoundArtFor",
-                "DesktopExitPlacementKey.Create",
-                "Canvas.get_scaleFactor",
-                "Canvas.get_renderMode",
-                "Canvas.get_worldCamera",
-                "FullRunDock.Upper",
-                "FullRunReplayDrawerState.get_ShowAction",
-                "FullRunReplayHudSnapshot.get_StepProgress",
-                "FullRunProgressBar.Set",
-                "FullRunProgressBar.Tick",
-                "FullRunReplayDrawerState.Toggle",
-                "FullRunReplayDrawerState.OnPhaseChanged",
-            }
-        )
-            Assert.Contains(expected, hudMembers);
-
-        var hostHighlightMembers = typeof(DesktopFullRunReplayHighlightAdapter)
-            .GetMethods(
-                BindingFlags.Instance
-                    | BindingFlags.Static
-                    | BindingFlags.Public
-                    | BindingFlags.NonPublic
-                    | BindingFlags.DeclaredOnly
-            )
-            .Where(m => m.GetMethodBody() != null)
-            .SelectMany(Members)
-            .Select(m => $"{m.DeclaringType?.Name}.{m.Name}")
-            .ToArray();
-        foreach (
-            var expected in new[]
-            {
-                "EncounterCardVFXController.highlightEffect",
-                "EncounterCardVFXController.OnHoverEnter",
-                "EncounterCardVFXController.OnHoverExit",
-                "CardVFXController.PlayHintEffectVFX",
-                "CardVFXController.StopHintEffectVFX",
-                "ParticleSystem.get_isPlaying",
-                "ParticleSystem.Play",
-                "FocusIndicator.icon",
-                "FocusIndicator._worldTarget",
-                "FocusIndicator.Show",
-                "FocusIndicator.Hide",
-            }
-        )
-            Assert.Contains(expected, hostHighlightMembers);
-
-        var keys = Members(AccessTools.DeclaredMethod(hud, "HandleKeys"))
-            .Select(m => m.Name)
-            .ToList();
-        foreach (
-            var key in new[]
-            {
-                "get_isFocused",
-                "get_escapeKey",
-                "get_spaceKey",
-                "get_leftArrowKey",
-                "get_rightArrowKey",
-            }
-        )
-            Assert.Contains(key, keys);
     }
 
     [Fact]

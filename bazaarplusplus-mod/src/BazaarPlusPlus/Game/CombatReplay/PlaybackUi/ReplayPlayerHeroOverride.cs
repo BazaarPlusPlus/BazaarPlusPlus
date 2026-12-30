@@ -157,7 +157,7 @@ internal sealed class ReplayPlayerHeroOverride
         {
             if (
                 target.GetType().GetProperty("Hero")?.GetValue(target) is EHero current
-                && current == replayHero
+                && ReplayIdentity.ShouldRestoreMenu<EHero>(current, replayHero)
             )
                 Set(original);
         };
