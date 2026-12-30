@@ -24,7 +24,22 @@ Each group gets the same messages, in this order: notes, Win, Mac, Android. `her
 
 1. **Versions.** Run the dry run (step 3) without `--notes` first: it prints each platform's published version. Desktop and Android can differ; Android may also lag behind. Ask the user which platforms this announcement covers, and leave the others out with `--platforms` (`win`, `mac`, `android`), so the groups do not get an installer they already have.
 
-2. **Notes.** The user writes the release notes. Put their items into `assets/notes-template.md`: fill `{version}` with the desktop version, followed by `（安卓 <v>）` when Android's differs, and today's `{date}` (YYYY-MM-DD), sort each item under 新增, 修复 or 改进, and drop a heading that has no items. `{highlight}` is one line the user gives as the release's headline; without one, drop the quote line rather than write one. Keep the user's wording; do not add, merge or rephrase items. Ask where an item belongs if it is not clear. Write the result to the scratchpad as `notes-<version>.md`.
+2. **Notes.** Use `assets/notes-template.md` for both paths. Fill `{version}` with the desktop version, append `（安卓 <v>）` if Android differs, and use today's date (YYYY-MM-DD). Group changes under 新增, 修复 and 改进. Drop empty headings.
+
+   - **User-written bullets.** Preserve the wording. Only place and sort the items. Ask if a category is unclear. Do not add, merge or rewrite anything. Use the supplied headline or remove the quote line.
+   - **Agent-drafted notes from commits, PRs or changes.** Write concise Chinese about what players can see, use or feel. Omit dependency bumps, refactors, tests, CI, loader versions and architecture jargon. Only claim outcomes supported by the changes.
+     - Limit the entire announcement to 350 characters excluding URLs. Write 3–7 change bullets, each one sentence of at most 30 characters including its prefix. Keep `{highlight}` to one sentence of at most 35 characters or drop the quote line.
+     - Leave cross-platform items unprefixed. For a single platform use only `桌面：`, `安卓：` or `iOS：`.
+
+     工程描述 → 玩家公告
+
+     - 升级加载器并裁剪冗余 interop，包体由 66 MB 降至 51 MB → 安卓：安装包减小 15 MB
+     - 采用 ASTC 分级、图集去重、关闭移动端 SSAO 并扩充核心 AOT → iOS：高天数战斗减少闪退与掉帧
+     - 增量复用本地卡图与附魔缓存，热更无需重解包全部 Unity 资源 → 游戏小更新后，安装器生成卡图更快
+
+   Keep download links from the template. Open the public TestFlight link in Safari. Its slug `3bpgrYy6` is part of the URL, never an 邀请码 or 兑换码. When iOS ships, show its version at most once by changing only the download label to e.g. `iOS TestFlight（6.8.0 · 13639.60902）：`. Never put it in change bullets.
+
+   Done when the Markdown is saved to the scratchpad as `notes-<version>.md` and, for agent drafts, all 3–7 change bullets describe player-visible outcomes in ≤30 characters each and the total is ≤350 characters excluding URLs.
 
 3. **Dry run.** Run without `--send` and show the user the notes and the printed plan:
 
@@ -34,7 +49,7 @@ Each group gets the same messages, in this order: notes, Win, Mac, Android. `her
 
    Check that each file's version matches the title of the notes.
 
-4. **Preview in the test group.** After the user's yes, prefix `bun scripts/workspace.ts run qqbot --` and add `--send`. Ask the user to check the test group: the notes render as Markdown and the file names are right.
+4. **Preview in the test group.** After the user's yes, prefix `bun scripts/workspace.ts run qqbot --` and add `--send`. Ask the user to check the test group: the notes render as Markdown and the file names are right. Verify that QQ Bot accepted all Markdown links, including the TestFlight URL.
 
 5. **Release.** After the user says the preview is good, run the dry run with `--target release`, show the plan, and on their yes run it again through `bun scripts/workspace.ts run qqbot --` with `--send`. The script sends to the release groups one after another.
 

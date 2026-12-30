@@ -37,6 +37,7 @@ Prefer `.github/workflows/release.yml` over local builds (dispatch flags, tag tr
 
 - **Desktop:** push tag `v<VERSION>` or run `gh workflow run release.yml --ref master -f version=<VERSION> -f platform=<both|macos|windows>`.
 - **Android:** dispatch explicitly with `-f platform=android` (tag push builds desktop only).
+- For iOS uploads and versioning, follow [侧载与 TestFlight](../../../bazaarplusplus-ios/README.md#侧载与-testflight).
 - Wait for the platform build job(s) and `mainland-mirror` to finish green.
 
 Done when every target platform has an uploaded Candidate Build and a recorded Mainland Mirror for the target `VERSION`.

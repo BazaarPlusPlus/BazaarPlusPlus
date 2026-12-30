@@ -4,6 +4,8 @@ import plistlib
 import re
 import stat
 
+TESTFLIGHT_SHORT_VERSION = '6.8.0'  # Stay on the approved version to avoid a new External Beta review.
+MAX_BUNDLE_VERSION_LENGTH = 18  # App Store Connect CFBundleVersion limit
 MAX_DEVICE_APP_BUNDLE_BYTES = 3_850_000_000  # 3.85 GB decimal (150 MB margin below App Store Connect 4.0 GB cap)
 REQUIRED_PRIVACY_API_REASONS = {
     'NSPrivacyAccessedAPICategoryFileTimestamp': 'C617.1',
@@ -37,6 +39,49 @@ def resolve_build_number(game_version, override=None):
     if override is None:
         override = os.getenv('BPP_IOS_BUILD_NUMBER') or game_version.split('-')[0].split('.')[-1]
     return validate_build_number(override)
+
+
+def encode_mod_version(mod_version: str) -> str:
+    if not re.fullmatch(r'[1-9][0-9]*\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)', mod_version):
+        raise ValueError(f'Invalid mod version {mod_version!r}: expected major.minor.patch with major >= 1, '
+                         'minor and patch 0-99 and no leading zeros')
+    major, minor, patch = map(int, mod_version.split('.'))
+    return str(major * 10000 + minor * 100 + patch)
+
+
+def validate_testflight_build_number(value: str) -> str:
+    validate_build_number(value)
+    if len(value) > MAX_BUNDLE_VERSION_LENGTH:
+        raise ValueError(f'CFBundleVersion must be at most {MAX_BUNDLE_VERSION_LENGTH} characters')
+    if any(len(part) > 1 and part.startswith('0') for part in value.split('.')):
+        raise ValueError('CFBundleVersion segments must not have leading zeros')
+    return value
+
+
+def resolve_testflight_short_version(override=None, *, allow_change=False) -> str:
+    if override is None:
+        override = os.getenv('BPP_IOS_SHORT_VERSION') or TESTFLIGHT_SHORT_VERSION
+    value = validate_short_version(override)
+    if value != TESTFLIGHT_SHORT_VERSION and not allow_change:
+        raise ValueError(f'Changing TestFlight CFBundleShortVersionString from {TESTFLIGHT_SHORT_VERSION} '
+                         f'to {value} triggers Apple External Beta re-review. Pass --allow-short-version-change.')
+    return value
+
+
+def resolve_testflight_build_number(game_version, root_version_path, override=None, revision=None) -> str:
+    if revision is not None and (type(revision) is not int or revision < 1):
+        raise ValueError('--revision must be an integer >= 1')
+    explicit = override if override is not None else (os.getenv('BPP_IOS_BUILD_NUMBER') or None)
+    if explicit is not None:
+        if revision is not None:
+            raise ValueError('--revision cannot be combined with --build-number or BPP_IOS_BUILD_NUMBER')
+        return validate_testflight_build_number(explicit)
+    game_build = game_version.split('-')[0].split('.')[-1]
+    mod_code = encode_mod_version(root_version_path.read_text().strip())
+    result = f'{game_build}.{mod_code}'
+    if revision is not None:
+        result += f'.{revision}'
+    return validate_testflight_build_number(result)
 
 
 def add_version_arguments(parser):

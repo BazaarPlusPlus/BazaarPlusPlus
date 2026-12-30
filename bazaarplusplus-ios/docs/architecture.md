@@ -10,7 +10,7 @@
 
 ## 版本与分发
 
-`tools/app_metadata.py` 统一解析 `--short-version` 和 `--build-number`，命令行优先于 `BPP_IOS_SHORT_VERSION` 和 `BPP_IOS_BUILD_NUMBER`，缺省分别用根目录的 `VERSION` 和暂存游戏的构建号。构建和归档把这两个值同时传给 Xcode 的 `MARKETING_VERSION`、`CURRENT_PROJECT_VERSION` 和打包脚本。应用另存完整版本号 `BPPGameVersion` 供引擎读取。
+`tools/app_metadata.py` 统一解析 `--short-version` 和 `--build-number`，命令行优先于 `BPP_IOS_SHORT_VERSION` 和 `BPP_IOS_BUILD_NUMBER`，普通构建默认用根目录的 `VERSION` 和暂存游戏的构建号。`tools/testflight.py` 默认固定短版本为 `6.8.0`，根据暂存游戏和根目录的模组版本生成 `<gameBuild>.<modCode>[.<revision>]`。构建和归档把这两个值同时传给 Xcode 的 `MARKETING_VERSION`、`CURRENT_PROJECT_VERSION` 和打包脚本。应用另存完整版本号 `BPPGameVersion` 供引擎读取。
 
 `just ios::ipa` 只压缩已签名的真机应用供侧载。`just ios::testflight` 默认加 `--aot-mod` 编译模组和 helper，再由 Xcode 自动签名并归档 Release arm64 真机应用。`--skip-build` 直接复用上次的真机资源和框架。
 

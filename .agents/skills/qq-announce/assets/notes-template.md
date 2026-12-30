@@ -13,4 +13,5 @@
 - {item}
 
 ## 📥 下载
-- 官网：[bazaarplusplus.com/download](https://bazaarplusplus.com/download)
+- 官网（Win / Mac / 安卓）：[bazaarplusplus.com/download](https://bazaarplusplus.com/download)
+- iOS TestFlight：[加入内测](https://testflight.apple.com/join/3bpgrYy6)（请用 Safari 打开）

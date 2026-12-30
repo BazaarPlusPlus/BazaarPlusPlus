@@ -298,17 +298,82 @@ class AppMetadataTests(unittest.TestCase):
                     self.assertIn(setting, xcode)
 
 
+class TestFlightVersionTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {'BPP_IOS_SHORT_VERSION': '', 'BPP_IOS_BUILD_NUMBER': ''}))
+        self.version = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'VERSION'
+        self.version.write_text('6.9.2\n')
+
+    def test_mod_codes_and_rollovers(self):
+        for version, code in [('6.9.1', '60901'), ('6.9.2', '60902'), ('6.10.0', '61000'),
+                              ('7.0.0', '70000'), ('12.34.56', '123456'), ('1.99.99', '19999')]:
+            with self.subTest(version=version):
+                self.assertEqual(app_metadata.encode_mod_version(version), code)
+        codes = [int(app_metadata.encode_mod_version(v)) for v in ('6.9.9', '6.10.0', '7.0.0')]
+        self.assertLess(codes[0], codes[1])
+        self.assertLess(codes[1], codes[2])
+
+    def test_reject_invalid_mod_versions(self):
+        for value in ['0.1.0', '6.100.0', '6.9.100', '6.9', '6.9.1.2', '6.9.1-beta', '06.9.1',
+                      '6.09.1', '6.9.01', '6.-1.0', '6.9.１']:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'mod version'):
+                app_metadata.encode_mod_version(value)
+
+    def test_short_version_pin_and_precedence(self):
+        resolve = app_metadata.resolve_testflight_short_version
+        self.assertEqual(resolve(), '6.8.0')
+        os.environ['BPP_IOS_SHORT_VERSION'] = '7.4.3'
+        for override in [None, '6.9.1']:
+            with self.subTest(override=override), self.assertRaisesRegex(
+                    ValueError, '6.8.0.*External Beta.*--allow-short-version-change'):
+                resolve(override)
+        self.assertEqual(resolve('6.8.0'), '6.8.0')
+        self.assertEqual(resolve(allow_change=True), '7.4.3')
+        self.assertEqual(resolve('10.0.0', allow_change=True), '10.0.0')
+        with self.assertRaises(ValueError):
+            resolve('v2', allow_change=True)
+
+    def test_build_number_order_and_revision(self):
+        resolve = app_metadata.resolve_testflight_build_number
+        number = resolve('1.0.13639-prod', self.version)
+        self.assertEqual(number, '13639.60902')
+        self.assertGreater(tuple(map(int, number.split('.'))), (13639, 5))
+        self.assertEqual(resolve('1.0.13639-prod', self.version, revision=1), '13639.60902.1')
+        for revision in [0, -1, True, 2.5, '3']:
+            with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, '--revision'):
+                resolve('1.0.13639-prod', self.version, revision=revision)
+        for game in ['1.0.013639-prod', '1.0.1234567890123-prod']:
+            with self.subTest(game=game), self.assertRaisesRegex(ValueError, 'CFBundleVersion'):
+                resolve(game, self.version)
+
+    def test_build_number_overrides(self):
+        resolve = app_metadata.resolve_testflight_build_number
+        self.version.unlink()
+        with self.assertRaisesRegex(ValueError, '--revision'):
+            resolve('1.0.13639', self.version, '42', revision=1)
+        os.environ['BPP_IOS_BUILD_NUMBER'] = '89.3'
+        self.assertEqual(resolve('1.0.13639', self.version), '89.3')
+        with self.assertRaisesRegex(ValueError, '--revision'):
+            resolve('1.0.13639', self.version, revision=2)
+        for value in ['0', '8.0.3', '123456789.12345678']:
+            self.assertEqual(resolve('1.0.13639', self.version, value), value)
+        for value in ['', '06', '13639.060902', '1.2.03', '123456789.123456789', '1.2.3.4', '-3', '1..2']:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'CFBundleVersion'):
+                resolve('1.0.13639', self.version, value)
+
+
 class TestFlightTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'ios'
+        (self.root.parent / 'VERSION').write_text('6.9.1')
         self.enterContext(patch.object(testflight, 'ROOT', self.root))
-        self.enterContext(patch.dict(os.environ, {'BPP_IOS_SHORT_VERSION': '7.2', 'BPP_IOS_BUILD_NUMBER': ''}))
+        self.enterContext(patch.dict(os.environ, {'BPP_IOS_SHORT_VERSION': '', 'BPP_IOS_BUILD_NUMBER': ''}))
         self.run_command = self.enterContext(patch.object(testflight.subprocess, 'run'))
         self.output = self.enterContext(patch.object(testflight.subprocess, 'check_output'))
         self.archive = self.root / 'build/testflight/BazaarPlusPlus.xcarchive'
         self.app = self.archive / 'Products/Applications/BazaarPlusPlus.app'
         self.app.mkdir(parents=True)
-        self.info = {'CFBundleShortVersionString': '7.2', 'CFBundleVersion': '13639'}
+        self.info = {'CFBundleShortVersionString': '6.8.0', 'CFBundleVersion': '13639.60901'}
         (self.app / 'Info.plist').write_bytes(plistlib.dumps(self.info))
         (self.archive / 'Info.plist').write_bytes(plistlib.dumps({'ApplicationProperties': self.info}))
         resources = self.root / 'app/Resources'
@@ -339,7 +404,8 @@ class TestFlightTests(unittest.TestCase):
         self.config.unlink()
         with self.assertRaisesRegex(ValueError, '--team-id'):
             testflight.signing_team(self.config)
-        for args in [['--short-version', 'v1'], ['--build-number', '1..2'], ['--skip-build', '--mod-dir', 'new']]:
+        for args in [['--short-version', 'v1'], ['--build-number', '1..2'], ['--skip-build', '--mod-dir', 'new'],
+                     ['--revision', '0'], ['--revision', '-2'], ['--revision', '2', '--build-number', '42']]:
             with self.subTest(args=args), patch('sys.stderr', new_callable=io.StringIO), self.assertRaises(SystemExit):
                 testflight.parse_args(args)
 
@@ -348,25 +414,42 @@ class TestFlightTests(unittest.TestCase):
         archive, verify = [call.args[0] for call in self.run_command.call_args_list]
         self.assertEqual(archive[:2], ['xcodebuild', 'archive'])
         for setting in ['ARCHS=arm64', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=TEAM123',
-                        '-allowProvisioningUpdates', 'BPP_IOS_SHORT_VERSION=7.2', 'MARKETING_VERSION=7.2',
-                        'BPP_IOS_BUILD_NUMBER=13639', 'CURRENT_PROJECT_VERSION=13639']:
+                        '-allowProvisioningUpdates', 'BPP_IOS_SHORT_VERSION=6.8.0', 'MARKETING_VERSION=6.8.0',
+                        'BPP_IOS_BUILD_NUMBER=13639.60901', 'CURRENT_PROJECT_VERSION=13639.60901']:
             self.assertIn(setting, archive)
         self.assertEqual(verify, ['codesign', '--verify', '--deep', '--strict', str(self.app)])
         self.assertTrue((self.archive / 'dSYMs/UnityFramework.framework.dSYM/symbols').is_file())
         self.assertFalse((self.archive.parent / 'ExportOptions.plist').exists())
 
+    def test_revision_applies_to_archive_after_build(self):
+        with patch.object(testflight, 'verify_archive') as verify:
+            testflight.main(['--archive-only', '--revision', '2'])
+        build, archive = [call.args[0] for call in self.run_command.call_args_list]
+        self.assertEqual(build[build.index('--short-version') + 1], '6.8.0')
+        self.assertNotIn('--build-number', build)
+        self.assertIn('CURRENT_PROJECT_VERSION=13639.60901.2', archive)
+        self.assertIn('BPP_IOS_BUILD_NUMBER=13639.60901.2', archive)
+        verify.assert_called_once_with(self.archive, '6.8.0', '13639.60901.2')
+
+    def test_short_version_change_stops_before_build(self):
+        with self.assertRaisesRegex(ValueError, '--allow-short-version-change'):
+            testflight.main(['--short-version', '6.9.1'])
+        self.run_command.assert_not_called()
+
     def test_build_and_upload_with_explicit_versions(self):
         with patch.object(testflight, 'verify_archive') as verify:
-            testflight.main(['--team-id', 'OTHER', '--short-version', '8.1', '--build-number', '42',
+            testflight.main(['--team-id', 'OTHER', '--allow-short-version-change',
+                             '--short-version', '10.0.0', '--build-number', '42',
                              '--mod-dir', 'mod', '--game-app', 'Game.app'])
         build, archive, export = [call.args[0] for call in self.run_command.call_args_list]
         self.assertIn('--aot-mod', build)
         for flag, value in [('--mod-dir', 'mod'), ('--game-app', 'Game.app'),
-                            ('--short-version', '8.1'), ('--build-number', '42')]:
+                            ('--short-version', '10.0.0'), ('--build-number', '42')]:
             self.assertEqual(build[build.index(flag) + 1], value)
         self.assertIn('DEVELOPMENT_TEAM=OTHER', archive)
+        self.assertIn('MARKETING_VERSION=10.0.0', archive)
         self.assertIn('CURRENT_PROJECT_VERSION=42', archive)
-        verify.assert_called_once_with(self.archive, '8.1', '42')
+        verify.assert_called_once_with(self.archive, '10.0.0', '42')
         self.assertEqual(export[:2], ['xcodebuild', '-exportArchive'])
         self.assertIn('-allowProvisioningUpdates', export)
         options = Path(export[export.index('-exportOptionsPlist') + 1])
@@ -399,7 +482,7 @@ class TestFlightTests(unittest.TestCase):
                 original = plist.read_bytes()
                 plist.write_bytes(plistlib.dumps({'ApplicationProperties': info} if path == self.archive else info))
                 with self.subTest(path=path, key=key), self.assertRaisesRegex(ValueError, key):
-                    testflight.verify_versions(self.archive, self.app, '7.2', '13639')
+                    testflight.verify_versions(self.archive, self.app, '6.8.0', '13639.60901')
                 plist.write_bytes(original)
 
     def test_archive_checks_size_and_privacy_before_export(self):
