@@ -12,6 +12,7 @@ import {
   type VerifyGameAccountInput,
   verifyOfficialGameAccount
 } from './game-account-verifier';
+import { generateGrantGeneration } from './push-crypto';
 
 const SAFE_HEADER_TOKEN = /^[^\r\n\t]{1,64}$/;
 const MAX_JSON_BODY_BYTES = 16 * 1024;
@@ -300,6 +301,7 @@ export async function bindGameAccount(
 
   const statements: D1PreparedStatement[] = [updateAccount];
   if (isLegacyUpgrade) {
+    const nextGeneration = generateGrantGeneration();
     statements.push(
       env.DB.prepare(
         `INSERT INTO bpp_account_game_identities (
@@ -318,7 +320,47 @@ export async function bindGameAccount(
            SELECT 1 FROM bpp_account_game_identities
            WHERE game_account_id = ?5 AND account_id = ?1
          )`
-      ).bind(code.account_id, codeHash, now, official.id, code.game_account_id)
+      ).bind(code.account_id, codeHash, now, official.id, code.game_account_id),
+      env.DB.prepare(
+        `UPDATE ghost_inbox
+         SET delivery_state = 'skipped', due_at_ms = NULL
+         WHERE receiver_account_id = ?5
+           AND delivery_state = 'pending'
+           AND EXISTS (
+             SELECT 1 FROM bpp_accounts
+             WHERE account_id = ?1 AND game_account_id = ?4 AND updated_at_ms = ?3
+           )
+           AND EXISTS (
+             SELECT 1 FROM bpp_bind_codes
+             WHERE code_hash = ?2 AND account_id = ?1 AND expires_at_ms >= ?3
+           )`
+      ).bind(code.account_id, codeHash, now, official.id, code.game_account_id),
+      env.DB.prepare(
+        `UPDATE push_grants
+         SET installation_id = NULL,
+             token_hmac = NULL,
+             token_cipher = NULL,
+             revoke_hash = NULL,
+             generation = ?6,
+             registration_version = registration_version + 1,
+             expires_at_ms = ?3
+         WHERE account_id = ?5
+           AND EXISTS (
+             SELECT 1 FROM bpp_accounts
+             WHERE account_id = ?1 AND game_account_id = ?4 AND updated_at_ms = ?3
+           )
+           AND EXISTS (
+             SELECT 1 FROM bpp_bind_codes
+             WHERE code_hash = ?2 AND account_id = ?1 AND expires_at_ms >= ?3
+           )`
+      ).bind(
+        code.account_id,
+        codeHash,
+        now,
+        official.id,
+        code.game_account_id,
+        nextGeneration
+      )
     );
   }
   statements.push(deleteBindCode);

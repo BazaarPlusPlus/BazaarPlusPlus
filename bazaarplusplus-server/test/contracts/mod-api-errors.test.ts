@@ -320,6 +320,33 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
 
     fetchSpy.mockResolvedValueOnce(official('acct-other'));
     await record(jsonPost('/account/bind', bind), accountEnv);
+
+    const pushEnv: Env = {
+      ...accountEnv,
+      PUSH_RATE_LIMITER: { limit: async () => ({ success: true }) }
+    };
+    fetchSpy.mockResolvedValueOnce(official('acct-push-conflict'));
+    const firstPush = await worker.fetch(
+      jsonPost('/push/register', {
+        ...claim('acct-push-conflict'),
+        installation_id: 'install-conflict-first',
+        apns_token: 'a'.repeat(64),
+        revoke_hash: 'b'.repeat(64)
+      }),
+      pushEnv
+    );
+    expect(firstPush.status).toBe(200);
+
+    fetchSpy.mockResolvedValueOnce(official('acct-push-conflict'));
+    await record(
+      jsonPost('/push/register', {
+        ...claim('acct-push-conflict'),
+        installation_id: 'install-conflict-second',
+        apns_token: 'c'.repeat(64),
+        revoke_hash: 'd'.repeat(64)
+      }),
+      pushEnv
+    );
   } finally {
     fetchSpy.mockRestore();
   }

@@ -253,3 +253,9 @@ requires recovery from an available D1 backup rather than a Worker rollback.
 4. Deploy this Worker, then run the site workflow for preview and production.
 
 Failure modes: without the secret the three routes return `500 internal_error` (logged as `web_api.http_error`); a site built with Cloudflare's test site key against the real secret gets `403 captcha_failed` for every visitor. Classified 4xx responses are not logged, so after the deploy sign in once on each host to confirm.
+
+## 9. Ghost Push rollout
+
+1. Before deploying the Worker, apply `0011_ghost_inbox_and_push_grants.sql` with `bunx wrangler d1 migrations apply DB --remote`. Keep push disabled during deployment.
+2. Configure `PUSH_TOKEN_SECRET`, `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY_P8` with `bunx wrangler secret put <name>`.
+3. Only when Line B and the UI are ready, set `APNS_PUSH_ENABLED = "true"` in `wrangler.toml`, add `"* * * * *"` to the cron schedules in both `wrangler.toml` and `governance/ops.json`, and redeploy.

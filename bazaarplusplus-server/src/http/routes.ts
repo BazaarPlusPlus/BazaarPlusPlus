@@ -9,6 +9,12 @@ import {
 import { collectBotBundles, findBotPlayers } from '../modules/bot-queries';
 import { ingestBundle } from '../modules/bundle-ingest';
 import { discoverGhostBattles } from '../modules/ghost-battle-discovery';
+import {
+  listGhostInbox,
+  registerPushGrant,
+  resolveGhostBattle,
+  revokePushGrant
+} from '../modules/ghost-push';
 import { createGhostSession } from '../modules/ghost-session';
 import {
   ingestRunReviews,
@@ -29,11 +35,19 @@ import {
   CollectionQuery,
   GhostAuthHeaders,
   GhostDiscoveryResponse,
+  GhostInboxQuery,
+  GhostInboxResponse,
   GhostQuery,
+  GhostResolveRequest,
+  GhostResolveResponse,
   GhostSessionRequest,
   GhostSessionResponse,
   HealthResponse,
   IngestHeaders,
+  PushRegisterRequest,
+  PushRegisterResponse,
+  PushRevokeRequest,
+  RequiredGhostAuthHeaders,
   RunReviewBatchRequest,
   RunReviewBatchResponse,
   RunReviewPendingQuery,
@@ -293,6 +307,163 @@ export const ROUTES = [
         'unauthorized',
         'account_mismatch',
         'rate_limited',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/ghost-battles/inbox',
+    method: 'GET',
+    handler: async (context) => ({
+      status: 200,
+      body: await listGhostInbox(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Discovery'],
+      summary: 'Read incremental Ghost Battle inbox cursors',
+      description:
+        'Per-client rate limited before authentication or D1 access. Always requires a verified ' +
+        '`Bearer bppg1.…` Ghost session token regardless of `GHOST_AUTH_MODE`. Returns unexpired ' +
+        'opaque locators ordered oldest-first without signing any R2 download URLs.',
+      requestParams: {
+        query: GhostInboxQuery,
+        header: RequiredGhostAuthHeaders
+      },
+      responses: {
+        '200': {
+          description: 'Incremental inbox page',
+          content: { 'application/json': { schema: GhostInboxResponse } }
+        }
+      },
+      errors: [
+        'invalid_query',
+        'unauthorized',
+        'account_mismatch',
+        'rate_limited',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/ghost-battles/resolve',
+    method: 'POST',
+    handler: async (context) => ({
+      status: 200,
+      body: await resolveGhostBattle(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Discovery'],
+      summary: 'Resolve one Ghost Battle and sign its download URL',
+      description:
+        'Per-client rate limited before authentication or D1 access. Always requires a verified ' +
+        '`Bearer bppg1.…` Ghost session token. Resolves either an opaque inbox locator (`id`) or ' +
+        'an explicit `(uploader_account_id, battle_id, bundle_id)` tuple owned by the authenticated ' +
+        'account and signs a single short-lived R2 GET URL.',
+      requestParams: { header: RequiredGhostAuthHeaders },
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: GhostResolveRequest }
+        }
+      },
+      responses: {
+        '200': {
+          description:
+            'Resolved Ghost Battle summary with a single presigned URL',
+          content: { 'application/json': { schema: GhostResolveResponse } }
+        }
+      },
+      errors: [
+        'invalid_body',
+        'unauthorized',
+        'not_found',
+        'rate_limited',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/push/register',
+    method: 'POST',
+    handler: async (context) => ({
+      status: 200,
+      body: await registerPushGrant(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Push'],
+      summary:
+        'Register or renew the active iOS APNs push grant for a game account',
+      description:
+        'Per-client rate limited before parsing. Verifies the official game token and binds at ' +
+        'most one active installation per game account for 30 days. Renewing the same installation ' +
+        'preserves `generation` and daily quota; switching installations requires `replace: true`.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: PushRegisterRequest }
+        }
+      },
+      responses: {
+        '200': {
+          description: 'Push grant registered or renewed',
+          content: { 'application/json': { schema: PushRegisterResponse } }
+        }
+      },
+      errors: [
+        'invalid_body',
+        'game_token_rejected',
+        'account_mismatch',
+        'push_device_conflict',
+        'rate_limited',
+        'game_api_unavailable',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/push/register',
+    method: 'DELETE',
+    handler: async (context) => {
+      await revokePushGrant(context.request, context.env, context.requestId);
+      return { status: 204 };
+    },
+    docs: {
+      tags: ['Push'],
+      summary: 'Revoke an iOS APNs push grant',
+      description:
+        'Per-client rate limited before parsing. Accepts either device revoke credentials ' +
+        '(`installation_id`, `generation`, `revoke_secret`) or an official game account claim. ' +
+        'Clears the stored push token, rotates `generation`, skips pending APNs deliveries, and ' +
+        'returns `204` idempotently.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: PushRevokeRequest }
+        }
+      },
+      responses: {
+        '204': {
+          description: 'Push grant revoked or already absent'
+        }
+      },
+      errors: [
+        'invalid_body',
+        'game_token_rejected',
+        'account_mismatch',
+        'rate_limited',
+        'game_api_unavailable',
         'storage_unavailable'
       ]
     }

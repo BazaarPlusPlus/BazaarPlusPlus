@@ -35,6 +35,7 @@ import {
 import { renderVerificationEmail, sendAccountEmail } from './account-email';
 import { readJsonObject, requireCodeSecret } from './account-service';
 import { isLegacyUuid } from './game-account-verifier';
+import { buildRevokePushStatementsForWebAccount } from './ghost-push';
 import {
   loadRunReview,
   loadSharedReview,
@@ -1085,10 +1086,20 @@ async function handleUnlink(
   const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
   assertExpectedSession(session, guard);
   let results: D1Result[];
+  const now = Date.now();
   try {
     results =
       guard.expectedLinkedAtMs !== undefined
         ? await env.DB.batch([
+            ...buildRevokePushStatementsForWebAccount(
+              env.DB,
+              session.accountId,
+              now,
+              {
+                expectedLinkedAtMs: guard.expectedLinkedAtMs,
+                expectedGameAccountId: session.gameAccountId
+              }
+            ),
             env.DB.prepare(
               `DELETE FROM bpp_bind_codes
                WHERE account_id = ?1
@@ -1125,12 +1136,17 @@ async function handleUnlink(
                  AND game_account_id IS ?4`
             ).bind(
               session.accountId,
-              Date.now(),
+              now,
               guard.expectedLinkedAtMs,
               session.gameAccountId
             )
           ])
         : await env.DB.batch([
+            ...buildRevokePushStatementsForWebAccount(
+              env.DB,
+              session.accountId,
+              now
+            ),
             env.DB.prepare(
               `DELETE FROM bpp_bind_codes WHERE account_id = ?1`
             ).bind(session.accountId),
@@ -1141,14 +1157,14 @@ async function handleUnlink(
               `UPDATE bpp_accounts
                SET game_account_id = NULL, game_user_name = NULL, linked_at_ms = NULL, updated_at_ms = ?2
                WHERE account_id = ?1`
-            ).bind(session.accountId, Date.now())
+            ).bind(session.accountId, now)
           ]);
   } catch {
     throw apiError('storage_unavailable', 'Failed to unlink game account');
   }
   if (
     guard.expectedLinkedAtMs !== undefined &&
-    (results[2]?.meta?.changes ?? 0) < 1
+    (results.at(-1)?.meta?.changes ?? 0) < 1
   ) {
     throw apiError('account_mismatch', 'Account link state has changed');
   }
@@ -1163,7 +1179,8 @@ async function handleDeleteAccount(
   await enforceAccountRateLimit(request, env);
   const session = await authenticateWebSession(request, env.DB);
   const body = await readJsonObject(request);
-  assertExpectedSession(session, readExpectedSessionGuard(body));
+  const guard = readExpectedSessionGuard(body);
+  assertExpectedSession(session, guard);
   const password = readPassword(body);
   const account = await findAccountByEmail(env.DB, session.email);
   if (
@@ -1172,17 +1189,68 @@ async function handleDeleteAccount(
   ) {
     throw apiError('invalid_credentials', 'Email or password is wrong');
   }
+  const now = Date.now();
+  let results: D1Result[];
   try {
-    await env.DB.batch([
-      env.DB.prepare(`DELETE FROM bpp_email_challenges WHERE email = ?1`).bind(
-        session.email
-      ),
-      env.DB.prepare(`DELETE FROM bpp_accounts WHERE account_id = ?1`).bind(
-        session.accountId
-      )
-    ]);
+    results =
+      guard.expectedLinkedAtMs !== undefined
+        ? await env.DB.batch([
+            ...buildRevokePushStatementsForWebAccount(
+              env.DB,
+              session.accountId,
+              now,
+              {
+                expectedLinkedAtMs: guard.expectedLinkedAtMs,
+                expectedGameAccountId: session.gameAccountId
+              }
+            ),
+            env.DB.prepare(
+              `DELETE FROM bpp_email_challenges
+               WHERE email = ?1
+                 AND EXISTS (
+                   SELECT 1 FROM bpp_accounts
+                   WHERE account_id = ?2
+                     AND linked_at_ms IS ?3
+                     AND game_account_id IS ?4
+                 )`
+            ).bind(
+              session.email,
+              session.accountId,
+              guard.expectedLinkedAtMs,
+              session.gameAccountId
+            ),
+            env.DB.prepare(
+              `DELETE FROM bpp_accounts
+               WHERE account_id = ?1
+                 AND linked_at_ms IS ?2
+                 AND game_account_id IS ?3`
+            ).bind(
+              session.accountId,
+              guard.expectedLinkedAtMs,
+              session.gameAccountId
+            )
+          ])
+        : await env.DB.batch([
+            ...buildRevokePushStatementsForWebAccount(
+              env.DB,
+              session.accountId,
+              now
+            ),
+            env.DB.prepare(
+              `DELETE FROM bpp_email_challenges WHERE email = ?1`
+            ).bind(session.email),
+            env.DB.prepare(
+              `DELETE FROM bpp_accounts WHERE account_id = ?1`
+            ).bind(session.accountId)
+          ]);
   } catch {
     throw apiError('storage_unavailable', 'Failed to delete account');
+  }
+  if (
+    guard.expectedLinkedAtMs !== undefined &&
+    (results.at(-1)?.meta?.changes ?? 0) < 1
+  ) {
+    throw apiError('account_mismatch', 'Account link state has changed');
   }
   return ok(requestId, { 'Set-Cookie': buildSessionCookie(null) });
 }

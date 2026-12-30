@@ -187,7 +187,9 @@ describe('server architecture contracts', () => {
       ),
       GHOST_BATTLE_RATE_LIMITER: { limit: async () => ({ success: false }) },
       BUNDLE_UPLOAD_RATE_LIMITER: { limit: async () => ({ success: false }) },
-      ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: false }) }
+      ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: false }) },
+      PUSH_RATE_LIMITER: { limit: async () => ({ success: false }) },
+      GHOST_INBOX_RATE_LIMITER: { limit: async () => ({ success: false }) }
     } as unknown as Cloudflare.Env;
 
     const ghostRes = await worker.fetch(
@@ -220,6 +222,47 @@ describe('server architecture contracts', () => {
       poisonedEnv
     );
     expect(uploadRes.status).toBe(429);
+
+    const inboxRes = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles/inbox?bad=1'
+      ),
+      poisonedEnv
+    );
+    expect(inboxRes.status).toBe(429);
+
+    const resolveRes = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles/resolve',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: 'invalid'
+        }
+      ),
+      poisonedEnv
+    );
+    expect(resolveRes.status).toBe(429);
+
+    const pushPostRes = await worker.fetch(
+      new Request('https://mod-api-v6.bazaarplusplus.com/push/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'invalid'
+      }),
+      poisonedEnv
+    );
+    expect(pushPostRes.status).toBe(429);
+
+    const pushDeleteRes = await worker.fetch(
+      new Request('https://mod-api-v6.bazaarplusplus.com/push/register', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'invalid'
+      }),
+      poisonedEnv
+    );
+    expect(pushDeleteRes.status).toBe(429);
   });
 
   test('query-plans.test.ts inspects recorded D1 queries from live handlers for SELECT plans, never hardcoded SQL literals', () => {

@@ -6,7 +6,10 @@ export interface RecordedD1Query {
   result: D1Result;
 }
 
-export function recordD1(db: D1Database): RecordedD1Query[] {
+export function recordD1(
+  db: D1Database,
+  options: { readonly includeFirst?: boolean } = {}
+): RecordedD1Query[] {
   const queries: RecordedD1Query[] = [];
   const prepared = new WeakMap<
     D1PreparedStatement,
@@ -24,6 +27,7 @@ export function recordD1(db: D1Database): RecordedD1Query[] {
     prepared.set(statement, query);
     const bind = statement.bind.bind(statement);
     const all = statement.all.bind(statement);
+    const first = statement.first.bind(statement);
     vi.spyOn(statement, 'bind').mockImplementation((...values) =>
       observe(bind(...values), sql, values)
     );
@@ -32,6 +36,20 @@ export function recordD1(db: D1Database): RecordedD1Query[] {
       queries.push({ ...query, result });
       return result;
     });
+    if (options.includeFirst) {
+      vi.spyOn(statement, 'first').mockImplementation(async (col?: string) => {
+        const value = col === undefined ? await first() : await first(col);
+        queries.push({
+          ...query,
+          result: {
+            results: value === null ? [] : [value],
+            success: true,
+            meta: {} as D1Result['meta']
+          }
+        });
+        return value;
+      });
+    }
     return statement;
   }
 

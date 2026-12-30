@@ -15,6 +15,10 @@ The Worker exposes exactly these routes:
 | `GET` | `/bundles` | `BUNDLE_SYNC_TOKEN` |
 | `POST` | `/ghost-battles/session` | Official game access token in JSON body; per-client rate limited |
 | `GET` | `/ghost-battles` | Ghost session Bearer token; per-client rate limited |
+| `GET` | `/ghost-battles/inbox` | Ghost session Bearer token; per-client rate limited |
+| `POST` | `/ghost-battles/resolve` | Ghost session Bearer token; per-client rate limited |
+| `POST` | `/push/register` | Official game access token in JSON body; per-client rate limited |
+| `DELETE` | `/push/register` | Device revoke credentials or official game access token; per-client rate limited |
 | `GET` | `/bazaardb/bundles` | `BAZAARDB_DELIVERY_TOKEN` |
 | `GET` | `/bot/players` | `BOT_STATS_TOKEN` |
 | `GET` | `/bot/bundles` | `BOT_STATS_TOKEN` |
@@ -85,6 +89,7 @@ The machine-readable owner is [`contracts/mod-api-errors.json`](../contracts/mod
 | 409 | `account_mismatch` | `false` | Claimed account differs from the verified one, or the signed-in account or its link changed |
 | 409 | `game_account_already_bound` | `false` | Game account is linked to another BPP Account, or this BPP Account is already linked |
 | 409 | `email_already_registered` | `false` | A BPP Account already uses this email |
+| 409 | `push_device_conflict` | `false` | Another active installation or push token is already registered |
 | 410 | `window_expired` | `false` | Bundle window is outside R2 retention |
 | 411 | `content_length_required` | `false` | Content-Length header missing |
 | 413 | `bundle_too_large` | `false` | Declared or actual size reaches 8 MiB |
@@ -312,6 +317,46 @@ At ingest, a projection is inserted only when its opponent is the uploader or th
 Route errors: `400 invalid_query`, `401 unauthorized`, `409 account_mismatch`, `429 rate_limited`, `500 internal_error`, and `503 storage_unavailable`. An unknown account returns `200 {"battles":[]}`.
 
 The discovery summary omits both sides’ `hero_id`; `player.level`, `player.prestige`, and `player.victories`; `opponent.display_name`, `opponent.rank`, and `opponent.rating`; and `encounter_id`, `combat_kind`, and `loser_combatant_id`. The upload manifest contract and complete R2 Bundle/Run remain unchanged. Download capabilities are signed at query time using the parent Bundle object key.
+
+## `GET /ghost-battles/inbox`
+
+Incremental cross-platform Ghost Battle inbox cursor read:
+
+```http
+GET /ghost-battles/inbox?after=<cursor>&limit=50
+Authorization: Bearer bppg1.<payload>.<signature>
+```
+
+Rate limited per client via `GHOST_INBOX_RATE_LIMITER` before authentication or D1 access. Always requires a valid, unexpired `bppg1.` Ghost session Bearer token regardless of `GHOST_AUTH_MODE`. `limit` defaults to 50 and accepts 1–100. `after` is the account-bound opaque cursor from the prior page; passing a cursor issued for another account returns `409 account_mismatch`.
+
+Response `200` lists unexpired opaque inbox locators (`id`, `created_at_ms`, `expires_at_ms`) ordered oldest-first by sequence, plus `next_cursor` and `has_more`. This route never signs R2 download URLs.
+
+Route errors: `400 invalid_query`, `401 unauthorized`, `409 account_mismatch`, `429 rate_limited`, `500 internal_error`, and `503 storage_unavailable`.
+
+## `POST /ghost-battles/resolve`
+
+Resolves one Ghost Battle owned by the authenticated player and signs a single short-lived R2 download URL:
+
+```http
+POST /ghost-battles/resolve
+Authorization: Bearer bppg1.<payload>.<signature>
+Content-Type: application/json
+```
+
+Rate limited per client via `GHOST_INBOX_RATE_LIMITER` before authentication or D1 access. Always requires a valid `bppg1.` Ghost session Bearer token. Body accepts either `{ "id": "<22-char locator>" }` (from an APNs notification or `GET /ghost-battles/inbox`) or `{ "uploader_account_id", "battle_id", "bundle_id" }` for refreshing an expired download URL on a known battle.
+
+Response `200` returns `{ "battle": GhostBattleSummary }` with one presigned R2 GET URL whose lifetime is capped at 15 minutes (`900` seconds) and the battle's remaining retention window. Unknown, expired, mismatched, or non-owned battles all return `404 not_found`.
+
+Route errors: `400 invalid_body`, `401 unauthorized`, `404 not_found`, `429 rate_limited`, `500 internal_error`, and `503 storage_unavailable`.
+
+## `POST /push/register` and `DELETE /push/register`
+
+Manages the single active iOS APNs push delivery grant per game account. Both routes are rate limited per client via `PUSH_RATE_LIMITER` before parsing or storage access.
+
+- `POST /push/register`: verifies an official game account claim (`{ game_token, game_account_id, auth_provider?, platform?, flavor? }`; default `auth_provider: "legacy"` requires `platform` and `flavor`) together with `{ installation_id, apns_token, revoke_hash, replace? }`. Stores the APNs device token encrypted with AES-256-GCM bound to `(account_id, environment, topic)` and indexed by HMAC-SHA256 for 30 days. Renewing the same `installation_id` preserves `generation` and daily quota. Registering a different active installation for the same account requires `replace: true`, which rotates `generation` and skips pending APNs deliveries queued under the old generation; otherwise returns `409 push_device_conflict`. An active collision on `installation_id` or `apns_token` owned by another account also returns `409 push_device_conflict`. Response `200` returns `{ generation, expires_at_ms, registration_version }`.
+- `DELETE /push/register`: accepts either device revoke credentials (`{ installation_id, generation, revoke_secret }`) or an official game account claim. Clears the encrypted APNs token and installation binding, rotates `generation`, skips pending APNs deliveries, preserves same-day quota accounting, and returns `204` with `Cache-Control: no-store` idempotently.
+
+Web account unlink (`POST /api/unlink`), account deletion (`POST /api/account/delete`), and legacy UUID to Bazaar.Sdk `int64` upgrades (`POST /account/bind`) automatically revoke associated push grants in the same D1 batch. APNs delivery remains disabled unless `APNS_PUSH_ENABLED=true` and APNs signing credentials are configured.
 
 ## `GET /bazaardb/bundles`
 

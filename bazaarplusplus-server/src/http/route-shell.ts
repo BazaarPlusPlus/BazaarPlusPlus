@@ -2,7 +2,12 @@ import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
 import { contractVersion, logError } from '../observability';
 import { authenticateServiceToken, type ServiceScope } from './auth';
-import { htmlResponse, jsonError, jsonResponse } from './json';
+import {
+  htmlResponse,
+  jsonError,
+  jsonResponse,
+  noContentResponse
+} from './json';
 import type { RouteDocs } from './openapi';
 import { ROUTES } from './routes';
 
@@ -14,13 +19,14 @@ export interface HandlerContext {
 
 export type HandlerResult =
   | { readonly status: number; readonly body: unknown }
-  | { readonly status: number; readonly html: string };
+  | { readonly status: number; readonly html: string }
+  | { readonly status: 204 };
 
 export type RouteHandler = (context: HandlerContext) => Promise<HandlerResult>;
 
 export interface RouteDefinition {
   readonly path: string;
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'DELETE';
   readonly auth?: ServiceScope;
   readonly handler: RouteHandler;
   readonly docs: RouteDocs;
@@ -128,6 +134,9 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
     const result = await route.handler({ request, env, requestId });
     if ('html' in result) {
       return htmlResponse(result.html, { status: result.status, requestId });
+    }
+    if (!('body' in result)) {
+      return noContentResponse({ requestId });
     }
     return jsonResponse(result.body, {
       status: result.status,

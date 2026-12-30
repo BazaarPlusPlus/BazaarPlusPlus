@@ -7,7 +7,11 @@ import {
   D1_RETENTION_MAX_BATCHES,
   D1_RETENTION_MS
 } from '../../src/limits';
-import { pruneExpiredBundles } from '../../src/modules/d1-retention';
+import {
+  pruneExpiredBundles,
+  pruneExpiredPushState
+} from '../../src/modules/d1-retention';
+import { PUSH_DISPATCH_CRON } from '../../src/scheduled';
 import { seedBundleBacklog } from '../fixtures/backlog';
 import { recordD1 } from '../fixtures/d1';
 
@@ -175,4 +179,69 @@ test('scheduled retention prunes expired sessions and Bind Codes and day-old ema
   expect(
     await keys('SELECT account_id AS key FROM bpp_accounts ORDER BY account_id')
   ).toEqual(['acct-a', 'acct-b']);
+});
+
+test('push retention deletes expired inbox rows and only past-day expired push grants in bounded batches', async () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const today = new Date(NOW).toISOString().slice(0, 10);
+  const yesterday = new Date(NOW - DAY_MS).toISOString().slice(0, 10);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       ) VALUES
+         ('loc_expired_0000000001', 'acct-1', NULL, 'up-1', 'b-1', '01J00000000000000000000001', 'test', 'ev-1', 1, ?1, 'none', NULL),
+         ('loc_active_00000000002', 'acct-1', NULL, 'up-1', 'b-2', '01J00000000000000000000002', 'test', 'ev-2', 1, ?2, 'none', NULL)`
+    ).bind(NOW, NOW + 1),
+    env.DB.prepare(
+      `INSERT INTO push_grants (
+         account_id, installation_id, token_hmac, token_cipher,
+         registration_version, registered_at_ms, generation, expires_at_ms,
+         revoke_hash, quota_day, quota_used, last_sent_at_ms
+       ) VALUES
+         ('grant-old-day', NULL, NULL, NULL, 1, 1, 'gen_old_00000000000001', ?1, NULL, ?3, 3, 10),
+         ('grant-same-day', NULL, NULL, NULL, 1, 1, 'gen_same_0000000000002', ?1, NULL, ?4, 3, 10),
+         ('grant-active', 'inst-active-000001', 'h1', 'c1', 1, 1, 'gen_act_00000000000003', ?2, NULL, ?3, 1, 10)`
+    ).bind(NOW, NOW + 1, yesterday, today)
+  ]);
+
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const result = await pruneExpiredPushState(env.DB, NOW);
+  expect(result).toEqual({ deletedInbox: 1, deletedGrants: 1 });
+
+  const remainingInbox = await env.DB.prepare(
+    `SELECT locator FROM ghost_inbox ORDER BY seq`
+  ).all<{ locator: string }>();
+  expect(remainingInbox.results).toEqual([
+    { locator: 'loc_active_00000000002' }
+  ]);
+
+  const remainingGrants = await env.DB.prepare(
+    `SELECT account_id FROM push_grants ORDER BY account_id`
+  ).all<{ account_id: string }>();
+  expect(remainingGrants.results).toEqual([
+    { account_id: 'grant-active' },
+    { account_id: 'grant-same-day' }
+  ]);
+});
+
+test('the minute push cron never runs D1 retention', async () => {
+  await seedBundleBacklog(env.DB, 1, CUTOFF - 1);
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  await worker.scheduled(
+    createScheduledController({ cron: PUSH_DISPATCH_CRON, scheduledTime: NOW }),
+    {
+      DB: env.DB,
+      REVIEWS_DB: env.REVIEWS_DB,
+      APNS_PUSH_ENABLED: 'false'
+    } as Cloudflare.Env
+  );
+  const count = await env.DB.prepare(
+    `SELECT COUNT(*) AS count FROM bundles`
+  ).first<{ count: number }>();
+  expect(count?.count).toBe(1);
 });

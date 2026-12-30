@@ -145,6 +145,7 @@ export function buildOpenApiDocument(
       { name: 'Account', description: 'BPP Account binding' },
       { name: 'Ingest', description: 'Public Bundle upload' },
       { name: 'Discovery', description: 'Bundle and Ghost Battle discovery' },
+      { name: 'Push', description: 'APNs push notification grant management' },
       {
         name: 'Documentation',
         description: 'This document and its reference page'

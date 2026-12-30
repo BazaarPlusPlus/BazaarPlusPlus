@@ -37,6 +37,7 @@ export const API_ERROR_CODES = [
   'account_mismatch',
   'game_account_already_bound',
   'email_already_registered',
+  'push_device_conflict',
   'window_expired',
   'content_length_required',
   'bundle_too_large',

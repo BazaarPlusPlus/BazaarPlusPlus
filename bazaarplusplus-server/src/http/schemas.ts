@@ -4,6 +4,8 @@ import { BUNDLE_CONTENT_TYPE } from '../bundle/prefix';
 import { API_ERROR_CODES } from '../errors';
 import {
   GHOST_DEFAULT_LIMIT,
+  GHOST_INBOX_DEFAULT_LIMIT,
+  GHOST_INBOX_MAX_LIMIT,
   GHOST_MAX_LIMIT,
   MAX_BUNDLE_BYTES,
   REVIEW_BATCH_MAX_ITEMS,
@@ -218,6 +220,13 @@ export const GhostAuthHeaders = z.object({
   })
 });
 
+export const RequiredGhostAuthHeaders = z.object({
+  Authorization: z.string().meta({
+    description:
+      'Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`'
+  })
+});
+
 export const IngestHeaders = z.object({
   'Content-Length': z.int().min(1).max(MAX_BUNDLE_BYTES).meta({
     description: 'Exact Bundle byte length'
@@ -375,13 +384,156 @@ export const GhostSessionResponse = z
   .strictObject({
     session_token: z.string().meta({
       description:
-        'Stateless HMAC-signed Bearer token (`bppg1.…`) scoped to `account_id` for `GET /ghost-battles`'
+        'Stateless HMAC-signed Bearer token (`bppg1.…`) scoped to `account_id` for `GET /ghost-battles`, `GET /ghost-battles/inbox`, and `POST /ghost-battles/resolve`'
     }),
     account_id: identifier,
     expires_at_ms: unixMs
   })
   .meta({ id: 'GhostSessionResponse' });
 export type GhostSessionResponse = z.infer<typeof GhostSessionResponse>;
+
+const installationId = z
+  .string()
+  .min(16)
+  .max(64)
+  .regex(IDENTIFIER)
+  .meta({ description: 'Per-installation opaque device identifier' });
+const apnsTokenHex = z
+  .string()
+  .regex(/^(?:[0-9a-fA-F]{2}){32,128}$/)
+  .meta({
+    description: 'Even-length hex-encoded APNs device token (32–128 bytes)'
+  });
+const opaqueLocator = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{22}$/)
+  .meta({ description: '128-bit unpadded base64url opaque identifier' });
+
+const pushRegistrationFields = {
+  installation_id: installationId,
+  apns_token: apnsTokenHex,
+  revoke_hash: sha256Hex.meta({
+    description:
+      'Lowercase hex SHA-256 of the device-held revoke secret used with `DELETE /push/register`'
+  }),
+  replace: z.boolean().optional().meta({
+    description:
+      'When true, replaces another active installation bound to this account and rotates `generation`'
+  })
+};
+
+const LegacyPushRegisterRequest = z
+  .strictObject({
+    ...LegacyGhostSessionRequest.shape,
+    ...pushRegistrationFields
+  })
+  .meta({ id: 'LegacyPushRegisterRequest' });
+
+const SdkPushRegisterRequest = z
+  .strictObject({
+    ...SdkGhostSessionRequest.shape,
+    ...pushRegistrationFields
+  })
+  .meta({ id: 'SdkPushRegisterRequest' });
+
+export const PushRegisterRequest = z
+  .xor([LegacyPushRegisterRequest, SdkPushRegisterRequest])
+  .meta({ id: 'PushRegisterRequest' });
+
+export const PushRegisterResponse = z
+  .strictObject({
+    generation: opaqueLocator.meta({
+      description: 'Active push grant generation bound to this installation'
+    }),
+    expires_at_ms: unixMs,
+    registration_version: z.int().min(1)
+  })
+  .meta({ id: 'PushRegisterResponse' });
+export type PushRegisterResponse = z.infer<typeof PushRegisterResponse>;
+
+const DevicePushRevokeRequest = z
+  .strictObject({
+    installation_id: installationId,
+    generation: opaqueLocator,
+    revoke_secret: z.string().min(32).max(128).meta({
+      description: 'Plaintext secret whose SHA-256 matches `revoke_hash`'
+    })
+  })
+  .meta({ id: 'DevicePushRevokeRequest' });
+
+export const PushRevokeRequest = z
+  .xor([
+    DevicePushRevokeRequest,
+    LegacyGhostSessionRequest,
+    SdkGhostSessionRequest
+  ])
+  .meta({ id: 'PushRevokeRequest' });
+
+export const GhostInboxQuery = z.strictObject({
+  after: z.string().min(1).max(128).optional().meta({
+    description:
+      'Account-bound opaque cursor returned by the previous `GET /ghost-battles/inbox` page'
+  }),
+  limit: z
+    .int()
+    .min(1)
+    .max(GHOST_INBOX_MAX_LIMIT)
+    .optional()
+    .meta({ default: GHOST_INBOX_DEFAULT_LIMIT })
+});
+
+export const GhostInboxItem = z
+  .strictObject({
+    id: opaqueLocator.meta({
+      description:
+        'Opaque inbox locator passed to `POST /ghost-battles/resolve`'
+    }),
+    created_at_ms: unixMs,
+    expires_at_ms: unixMs
+  })
+  .meta({ id: 'GhostInboxItem' });
+
+export const GhostInboxResponse = z
+  .strictObject({
+    items: z.array(GhostInboxItem).meta({
+      description: 'Unexpired inbox items ordered oldest-first by sequence'
+    }),
+    next_cursor: z.string().nullable().meta({
+      description:
+        'Account-bound cursor to pass as `after` on the next poll, or `null` when no cursor exists yet'
+    }),
+    has_more: z.boolean()
+  })
+  .meta({ id: 'GhostInboxResponse' });
+export type GhostInboxResponse = z.infer<typeof GhostInboxResponse>;
+
+const GhostResolveByLocatorRequest = z
+  .strictObject({
+    id: opaqueLocator.meta({
+      description:
+        'Opaque locator from an APNs alert or `GET /ghost-battles/inbox`'
+    })
+  })
+  .meta({ id: 'GhostResolveByLocatorRequest' });
+
+const GhostResolveByCompositeRequest = z
+  .strictObject({
+    uploader_account_id: identifier,
+    battle_id: identifier,
+    bundle_id: bundleId
+  })
+  .meta({ id: 'GhostResolveByCompositeRequest' });
+
+export const GhostResolveRequest = z
+  .xor([GhostResolveByLocatorRequest, GhostResolveByCompositeRequest])
+  .meta({ id: 'GhostResolveRequest' });
+
+export const GhostResolveResponse = z
+  .strictObject({
+    battle: GhostBattleSummary
+  })
+  .meta({ id: 'GhostResolveResponse' });
+export type GhostResolveResponse = z.infer<typeof GhostResolveResponse>;
 
 export const reviewRev = z.string().min(1).max(128);
 
