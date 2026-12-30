@@ -31,8 +31,6 @@ Release / TestFlight 构建可给 `tools/build.py` 加 `--aot-mod` 或设置 `BP
 - CoreModule 的 `UnsafeUtility.EnumEquals<T>`（`06000464`）触发 `mono_local_cprop` 崩溃；三种 OutArray 的 `BindingsMarshaller.ConvertToUnmanaged` 在生成托管包装器时触发 `create_custom_attr` 崩溃。
 - `encode_method_ref` 无法编码间接原生调用包装器，涉及 CoreModule 的三个 `CreateAndCallbackPinned`、AudioModule 的 `ProcessorHeader.InvokeProcessor`、Unity.Collections 的六个 BurstDirectCall 入口、`Unity.2D.Animation.Runtime` 的七个 BurstDirectCall 入口，以及 MonoMod.Utils 的 `PlatformDetection.GetMachineNamePosix`。
 
-`SixLabors.ImageSharp` 在输出汇编后于 `acfg_free → mono_destroy_compile` 释放无效指针，无法定位到单个方法，整库保留解释执行。
-
 ## Unity 外壳
 
 `tools/build.py` 基于同版本 Unity 导出创建派生工程。当前关闭链接器代码合并，Simulator 还关闭代码裁剪；普通裁剪/合并配置下观察到初始化失败。设备版需要裁剪 `libiPhone-lib.a` 中未使用的代码，否则会引入玩家包未提供的 Enlighten 路径和 ASTC 编码器符号。脚本从 shim、Mono 和 AOT 归档提取已定义的公共 C 入口（排除编译器 block 描述符等内部符号），通过链接器 `-u` 显式保留，防止仅经动态查找访问的运行时入口被裁掉。此配置偏重保留入口，尚未优化体积。

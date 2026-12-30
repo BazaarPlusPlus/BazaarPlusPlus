@@ -20,7 +20,7 @@ class SelectiveAotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             managed = Path(tmp)
             for name in ['mscorlib', 'BazaarPlusPlus.Core',
-                         'BazaarPlusPlus.Ios.Helper', '0Harmony', 'MonoMod.RuntimeDetour', 'SixLabors.ImageSharp']:
+                         'BazaarPlusPlus.Ios.Helper', '0Harmony', 'MonoMod.RuntimeDetour']:
                 (managed / (name + '.dll')).touch()
             data = bytearray(referencing('mscorlib'))
             root = 592
@@ -88,7 +88,7 @@ class SelectiveAotTests(unittest.TestCase):
                      'Mono.Cecil', 'MonoMod.Utils'}
         with tempfile.TemporaryDirectory() as tmp:
             managed = Path(tmp)
-            for name in additions | {'mscorlib', 'SixLabors.ImageSharp', '0Harmony'}:
+            for name in additions | {'mscorlib', '0Harmony'}:
                 (managed / (name + '.dll')).touch()
             self.assertEqual(set(aot.selected(managed)), additions | {'mscorlib'})
 

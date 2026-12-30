@@ -40,7 +40,6 @@ MOD_MODULES = ('BazaarPlusPlus', 'BazaarPlusPlus.Ios.Helper')
 MOD_ONLY = {'BazaarPlusPlus.Core', 'BazaarPlusPlus.ModApi', 'BazaarPlusPlus.Storage',
             'Microsoft.Data.Sqlite', 'SQLitePCLRaw.core', 'SQLitePCLRaw.batteries_v2',
             'SQLitePCLRaw.provider.e_sqlite3', 'Mono.Cecil', 'MonoMod.Utils'}
-INTERPRETED = {'SixLabors.ImageSharp'}
 INFRA = ('0Harmony', 'Harmony', 'MonoMod', 'Mono.Cecil', 'BepInEx')
 AOT_INFRA = {'Mono.Cecil', 'MonoMod.Utils'}
 # MethodDef tokens for Unity 6000.3.27f2 and the staged game/mod dependencies.
@@ -110,7 +109,7 @@ def module_inputs(managed, aot_mod=False):
 
     return {name: fingerprint(name) for name in [*HOT, *MOD_MODULES]
             if (aot_mod or name not in MOD_MODULES)
-            and name not in INTERPRETED and (name in AOT_INFRA or not name.startswith(INFRA))
+            and (name in AOT_INFRA or not name.startswith(INFRA))
             and name in files}
 
 
