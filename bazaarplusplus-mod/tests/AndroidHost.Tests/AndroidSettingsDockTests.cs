@@ -483,7 +483,7 @@ public sealed class AndroidSettingsDockTests
         );
         mode.SelectStandardChoice!(2);
         Assert.Equal("Auto", dock.Android.FrameRateMode.Value);
-        Assert.False(dock.Android.FrameRatePriority.Value);
+        Assert.True(dock.Android.FrameRatePriority.Value);
         var awake = dock.Row("KeepScreenAwake");
         Assert.False(awake.ReadToggle!());
         awake.WriteToggle!(true);
@@ -491,18 +491,18 @@ public sealed class AndroidSettingsDockTests
     }
 
     [Fact]
-    public void Frame_rate_priority_starts_off_and_writes_the_android_setting()
+    public void Frame_rate_priority_starts_on_and_writes_the_android_setting()
     {
         var dock = new Dock();
         var row = dock.Row("FrameRatePriority");
         Assert.Equal("Frame rate priority", row.ResolveLabel("en"));
         Assert.Equal("帧率优先", row.ResolveLabel("zh-Hans"));
-        Assert.False(row.ReadToggle!());
+        Assert.True(row.ReadToggle!());
 
-        row.WriteToggle!(true);
-        Assert.True(dock.Android.FrameRatePriority.Value);
-        row.WriteToggle(false);
+        row.WriteToggle!(false);
         Assert.False(dock.Android.FrameRatePriority.Value);
+        row.WriteToggle(true);
+        Assert.True(dock.Android.FrameRatePriority.Value);
         Assert.Empty(dock.Calls);
     }
 

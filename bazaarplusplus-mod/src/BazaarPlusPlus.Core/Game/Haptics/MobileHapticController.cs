@@ -9,6 +9,7 @@ public sealed class MobileHapticController
     public const long DefaultBannerWindowMs = 6000;
     public const long DefaultPrewarmCooldownMs = 350;
     public const long DefaultCardLandCooldownMs = 150;
+    public const long DefaultPortraitAppearCooldownMs = 100;
     public const long DefaultCardLandWaveWindowMs = 1500;
     public const int DefaultCardLandMaxPerWave = 3;
     public const long DefaultManualDropLandSuppressMs = 650;
@@ -897,10 +898,8 @@ public sealed class MobileHapticController
         bool isPortrait
     )
     {
-        if (
-            _lastCardLandAtMs != long.MinValue
-            && now - _lastCardLandAtMs < DefaultCardLandCooldownMs
-        )
+        var cooldownMs = isPortrait ? DefaultPortraitAppearCooldownMs : DefaultCardLandCooldownMs;
+        if (_lastCardLandAtMs != long.MinValue && now - _lastCardLandAtMs < cooldownMs)
             return;
 
         if (

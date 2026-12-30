@@ -712,7 +712,9 @@ public final class HapticsBridge {
 
     static int toWaveformAmplitude(float intensity) {
         float clamped = clampUnit(intensity, 0.05f);
-        int amp = roundHalfAwayFromZero(50.0f + 205.0f * (float) Math.pow(clamped, 1.2));
+        // Linear curve over [75, 255] keeps crisp ticks audible near native LRA tap strength
+        // while preserving headroom for heavy drops and combat impacts up to 255.
+        int amp = roundHalfAwayFromZero(75.0f + 180.0f * clamped);
         if (amp < 1) return 1;
         if (amp > 255) return 255;
         return amp;

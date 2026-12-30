@@ -218,6 +218,8 @@ internal static class AndroidFramePolicy
             _ => 0,
         };
 
+    public static bool PreservesSmoothness(string mode) => mode is not ("30" or "Auto");
+
     public static int Target(int preferred, int thermal, bool saver) =>
         MobilePowerPolicy.ResolveTargetFrameRate(preferred, thermal, saver);
 }
