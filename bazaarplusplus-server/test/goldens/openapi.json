@@ -607,8 +607,17 @@
           "Ingest"
         ],
         "summary": "Upload one sealed Bundle",
-        "description": "Public and unauthenticated: `run.player_account_id` is a caller assertion. Per-client rate limited before any header or body is read. The body is the Bundle V6 binary (prefix, manifest, Run, optional Screenshot), streamed into R2 while length and digests are validated. Stable `invalid_bundle.details.reason` values are listed in `docs/api-reference.md`.",
+        "description": "Public upload. Only a valid Ghost session matching `run.player_account_id` permits notifications. Missing or invalid credentials never block storage. Per-client rate limited before any header or body is read. The body is the Bundle V6 binary (prefix, manifest, Run, optional Screenshot), streamed into R2 while length and digests are validated. Stable `invalid_bundle.details.reason` values are listed in `docs/api-reference.md`.",
         "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "Bearer bppg1 session matching the uploader for Ghost notifications",
+              "type": "string"
+            },
+            "description": "Bearer bppg1 session matching the uploader for Ghost notifications"
+          },
           {
             "in": "header",
             "name": "Content-Length",

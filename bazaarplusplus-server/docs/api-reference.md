@@ -11,7 +11,7 @@ The Worker exposes exactly these routes:
 | Method | Path | Authentication |
 |---|---|---|
 | `GET` | `/health` | None |
-| `POST` | `/bundles` | None; per-client rate limited |
+| `POST` | `/bundles` | Optional Ghost session for notifications, per-client rate limited |
 | `GET` | `/bundles` | `BUNDLE_SYNC_TOKEN` |
 | `POST` | `/ghost-battles/session` | Official game access token in JSON body; per-client rate limited |
 | `GET` | `/ghost-battles` | Ghost session Bearer token; per-client rate limited |
@@ -147,7 +147,11 @@ Response `200`:
 
 ## `POST /bundles`
 
-Public ingest for one sealed Bundle. `run.player_account_id` is a caller assertion and is never authenticated. The D1 Bundle row keeps the terminal `run.projection.run` facts and the Run segment's absolute byte range, so a linked BPP Account's records read straight from it ([ADR 0008](adr/0008-records-from-bundles.md)). The upload is [rate limited per client](#common-http-behavior) before any header or body is read; the mod treats `429` as a temporary outage, keeps the Bundle queued, and retries after `Retry-After`.
+Optional `Authorization: Bearer bppg1.…` enables Ghost notifications only when the session matches the uploader. Missing, expired, invalid or mismatched credentials leave storage and retry responses unchanged. Notification failures do not roll back storage.
+
+Only newly inserted summaries qualify. Exclude self, zero UUID, battles at least five days old and timestamps more than five minutes ahead. Keep the highest day, hour, recording time and battle ID per opponent, then take the newest 15 by recording time and descending battle ID. Skip uploader–receiver pairs with an inbox entry in the preceding six hours. Without an active push grant, the entry appears only in the inbox.
+
+Public ingest for one sealed Bundle. `run.player_account_id` is a caller assertion for storage. The D1 Bundle row keeps the terminal `run.projection.run` facts and the Run segment's absolute byte range, so a linked BPP Account's records read straight from it ([ADR 0008](adr/0008-records-from-bundles.md)). The upload is [rate limited per client](#common-http-behavior) before any header or body is read; the mod treats `429` as a temporary outage, keeps the Bundle queued, and retries after `Retry-After`.
 
 Required headers:
 
@@ -356,7 +360,7 @@ Manages the single active iOS APNs push delivery grant per game account. Both ro
 - `POST /push/register`: verifies an official game account claim (`{ game_token, game_account_id, auth_provider?, platform?, flavor? }`; default `auth_provider: "legacy"` requires `platform` and `flavor`) together with `{ installation_id, apns_token, revoke_hash, replace? }`. Stores the APNs device token encrypted with AES-256-GCM bound to `(account_id, environment, topic)` and indexed by HMAC-SHA256 for 30 days. Renewing the same `installation_id` preserves `generation` and daily quota. Registering a different active installation for the same account requires `replace: true`, which rotates `generation` and skips pending APNs deliveries queued under the old generation; otherwise returns `409 push_device_conflict`. An active collision on `installation_id` or `apns_token` owned by another account also returns `409 push_device_conflict`. Response `200` returns `{ generation, expires_at_ms, registration_version }`.
 - `DELETE /push/register`: accepts either device revoke credentials (`{ installation_id, generation, revoke_secret }`) or an official game account claim. Clears the encrypted APNs token and installation binding, rotates `generation`, skips pending APNs deliveries, preserves same-day quota accounting, and returns `204` with `Cache-Control: no-store` idempotently.
 
-Web account unlink (`POST /api/unlink`), account deletion (`POST /api/account/delete`), and legacy UUID to Bazaar.Sdk `int64` upgrades (`POST /account/bind`) automatically revoke associated push grants in the same D1 batch. APNs delivery remains disabled unless `APNS_PUSH_ENABLED=true` and APNs signing credentials are configured.
+Web account unlink (`POST /api/unlink`), account deletion (`POST /api/account/delete`), and legacy UUID to Bazaar.Sdk `int64` upgrades (`POST /account/bind`) automatically revoke associated push grants in the same D1 batch. Production checks pending APNs deliveries every minute.
 
 ## `GET /bazaardb/bundles`
 

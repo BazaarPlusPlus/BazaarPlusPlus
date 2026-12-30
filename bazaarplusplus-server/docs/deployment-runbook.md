@@ -256,6 +256,7 @@ Failure modes: without the secret the three routes return `500 internal_error` (
 
 ## 9. Ghost Push rollout
 
-1. Before deploying the Worker, apply `0011_ghost_inbox_and_push_grants.sql` with `bunx wrangler d1 migrations apply DB --remote`. Keep push disabled during deployment.
-2. Configure `PUSH_TOKEN_SECRET`, `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY_P8` with `bunx wrangler secret put <name>`.
-3. Only when Line B and the UI are ready, set `APNS_PUSH_ENABLED = "true"` in `wrangler.toml`, add `"* * * * *"` to the cron schedules in both `wrangler.toml` and `governance/ops.json`, and redeploy.
+1. Production already has migration `0011_ghost_inbox_and_push_grants.sql` and secrets `PUSH_TOKEN_SECRET`, `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY_P8`. Verify these prerequisites and `ACCOUNT_CODE_SECRET` before enabling delivery in another environment.
+2. Deploy with `APNS_PUSH_ENABLED = "true"` and the minute schedule `* * * * *` in both Wrangler and the governance registry. Confirm the production topic and APNs environment.
+3. Upload a fresh eligible battle with a matching Ghost session. Check `ghost.push.gate` counts and confirm a registered receiver can resolve the notification after dispatch. Without a grant, expect inbox delivery only. Investigate `ghost.push.enqueue_failed` separately from successful uploads.
+4. To pause delivery, set `APNS_PUSH_ENABLED = "false"` and redeploy. Inbox creation continues.

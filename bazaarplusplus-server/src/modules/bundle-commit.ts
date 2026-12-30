@@ -9,7 +9,12 @@ import type { BundleReceipt } from '../http/schemas';
 import { logEvent } from '../observability';
 
 export type CommitOutcome =
-  | { kind: 'stored' | 'duplicate'; receipt: BundleReceipt }
+  | {
+      kind: 'stored';
+      insertedBattleIds: readonly string[];
+      receipt: BundleReceipt;
+    }
+  | { kind: 'duplicate'; receipt: BundleReceipt }
   | { kind: 'conflict'; reason: ConflictReason };
 
 type ConflictReason = 'bundle_id_conflict' | 'run_already_bundled';
@@ -273,9 +278,9 @@ function readProjection(
   statements: readonly NamedStatement[],
   results: readonly D1Result[],
   eligibility: EligibilityPlan
-): { eligible: number; inserted: number } {
+): { eligible: number; insertedBattleIds: string[] } {
   let eligible = eligibility.selfEligibleCount;
-  let inserted = 0;
+  const insertedBattleIds: string[] = [];
   for (const [index, definition] of statements.entries()) {
     const result = results[index];
     if (definition.read === 'eligible_uploaders') {
@@ -288,10 +293,11 @@ function readProjection(
         }
       }
     } else if (definition.read === 'inserted') {
-      inserted = result?.results.length ?? 0;
+      for (const row of result.results as { battle_id: string }[])
+        insertedBattleIds.push(row.battle_id);
     }
   }
-  return { eligible, inserted };
+  return { eligible, insertedBattleIds };
 }
 
 export async function commitBundle(
@@ -322,14 +328,15 @@ export async function commitBundle(
   }
 
   const projection = readProjection(statements, results, eligibility);
-  if (projection.inserted < projection.eligible) {
+  if (projection.insertedBattleIds.length < projection.eligible) {
     logEvent('bundle.projection.duplicate', {
       bundle_id: descriptor.bundleId,
-      dropped: projection.eligible - projection.inserted
+      dropped: projection.eligible - projection.insertedBattleIds.length
     });
   }
   return {
     kind: 'stored',
+    insertedBattleIds: projection.insertedBattleIds,
     receipt: receipt('stored', descriptor.bundleId, descriptor.runId)
   };
 }

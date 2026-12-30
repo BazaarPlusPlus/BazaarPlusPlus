@@ -8,7 +8,7 @@ workers_dev = false
 # WORKFLOW_DISPATCHES in src/modules/workflow-dispatch.ts: the analyzer at
 # 01:00 and 12:00 UTC, and the QQ daily report at 01:50 UTC so it reaches the
 # groups near 10:00 Beijing time (docs/adr/0005-workflow-dispatch.md).
-crons = ["*/15 * * * *", "0 1 * * *", "50 1 * * *", "0 12 * * *"]
+crons = ["* * * * *", "*/15 * * * *", "0 1 * * *", "50 1 * * *", "0 12 * * *"]
 
 [placement]
 region = "aws:ap-east-1"
@@ -29,8 +29,7 @@ R2_ACCOUNT_ID = "ea3913fc761734a6851a53732cbe7701"
 #   unauthenticated Mod clients under GHOST_UNAUTH_RATE_LIMITER.
 # - "required": rejects unauthenticated GET /ghost-battles with 401.
 GHOST_AUTH_MODE = "required"
-# Keeps APNs delivery off until APNs secrets and the minute cron are configured.
-APNS_PUSH_ENABLED = "false"
+APNS_PUSH_ENABLED = "true"
 APNS_TOPIC = "com.bazaarplusplus.ios"
 APNS_ENVIRONMENT = "production"
 
