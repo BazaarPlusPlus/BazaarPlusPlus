@@ -46,12 +46,12 @@ internal static class AndroidCardRental
     public static int ReleaseIdlePool(string reason)
     {
         var destroyed = Core.ReleaseIdlePool();
-        if (Core.ActiveLeases == 0)
+        if (!Core.HasLiveLeases)
             Backend.ClearTemplates();
         if (destroyed > 0)
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Android, "android.card_rental.pool_trimmed"),
-                [("reason", reason), ("destroyed_now", destroyed), .. Summary()]
+                [("reason", reason), ("destroy_requests", destroyed), .. Summary()]
             );
         return destroyed;
     }

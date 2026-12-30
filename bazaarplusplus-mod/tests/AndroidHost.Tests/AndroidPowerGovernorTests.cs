@@ -446,4 +446,98 @@ public sealed class AndroidPowerGovernorTests
         Assert.Equal(0.50f, foldable50.Scale);
         Assert.True(foldable100.LinearUpscaling);
     }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Low_memory_releases_catalog_immediately_but_waits_for_safe_window_to_trim_pool_and_compact(
+        bool playback,
+        bool end,
+        bool panel
+    )
+    {
+        var policy = new AndroidPowerPolicy();
+        var catalogReleases = 0;
+        var poolTrims = 0;
+        var unloads = 0;
+        var compacts = 0;
+
+        void Step(float now, bool signal, bool p, bool e, bool pan)
+        {
+            if (policy.PrepareUnload(now, signal, p, e, pan, () => catalogReleases++))
+            {
+                using var _ = policy.BeginUnload(now);
+                AndroidPowerGovernor.TryLowMemoryStep("release_idle_cards", () => poolTrims++);
+                AndroidPowerGovernor.TryLowMemoryStep("unload_unused_assets", () => unloads++);
+                AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
+            }
+        }
+
+        // Unsafe frame (combat/replay, end-of-run, or panel open): catalog releases immediately, pool & GC wait.
+        Step(10f, signal: true, playback, end, panel);
+        Assert.Equal(1, catalogReleases);
+        Assert.Equal(0, poolTrims);
+        Assert.Equal(0, unloads);
+        Assert.Equal(0, compacts);
+
+        // Still unsafe on later frame: still no pool trim or GC.
+        Step(20f, signal: false, playback, end, panel);
+        Assert.Equal(1, catalogReleases);
+        Assert.Equal(0, poolTrims);
+
+        // First safe frame: runs catalog re-check, pool trim, unload, and GC once.
+        Step(25f, signal: false, false, false, false);
+        Assert.Equal(2, catalogReleases);
+        Assert.Equal(1, poolTrims);
+        Assert.Equal(1, unloads);
+        Assert.Equal(1, compacts);
+
+        // Repeated signal inside 30s cooldown: catalog releases immediately, but pool trim & GC wait out cooldown.
+        Step(35f, signal: true, false, false, false);
+        Assert.Equal(3, catalogReleases);
+        Assert.Equal(1, poolTrims);
+        Assert.Equal(1, unloads);
+        Assert.Equal(1, compacts);
+
+        // After 30s cooldown expires: runs once more.
+        Step(55f, signal: false, false, false, false);
+        Assert.Equal(4, catalogReleases);
+        Assert.Equal(2, poolTrims);
+        Assert.Equal(2, unloads);
+        Assert.Equal(2, compacts);
+    }
+
+    [Fact]
+    public void Safe_low_memory_unload_advances_cooldown_even_when_a_step_throws()
+    {
+        var policy = new AndroidPowerPolicy();
+        var unloads = 0;
+        var compacts = 0;
+
+        Assert.True(policy.PrepareUnload(10f, true, false, false, false, () => { }));
+        using (policy.BeginUnload(10f))
+        {
+            AndroidPowerGovernor.TryLowMemoryStep(
+                "release_idle_cards",
+                () => throw new InvalidOperationException("pool boom")
+            );
+            AndroidPowerGovernor.TryLowMemoryStep(
+                "unload_unused_assets",
+                () =>
+                {
+                    unloads++;
+                    throw new InvalidOperationException("unload boom");
+                }
+            );
+            AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
+        }
+
+        Assert.Equal(1, unloads);
+        Assert.Equal(1, compacts);
+        // Cooldown advanced and pending flag cleared despite step exceptions.
+        Assert.False(policy.PrepareUnload(11f, false, false, false, false, () => { }));
+        Assert.False(policy.PrepareUnload(39f, true, false, false, false, () => { }));
+        Assert.True(policy.PrepareUnload(40f, false, false, false, false, () => { }));
+    }
 }

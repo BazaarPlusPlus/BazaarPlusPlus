@@ -438,7 +438,8 @@ internal sealed class AndroidHostRuntime
                 var power = new Game.AndroidPowerGovernor(
                     () => android.KeepScreenAwake.Value,
                     () => _touchUi?.LowMemory(),
-                    () => android.FrameRateMode.Value
+                    () => android.FrameRateMode.Value,
+                    () => AndroidCardRental.ReleaseIdlePool("low_memory")
                 );
                 _power = power;
                 Guarded("power_start", power.Start);

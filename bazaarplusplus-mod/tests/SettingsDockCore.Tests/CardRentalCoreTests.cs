@@ -355,14 +355,87 @@ public sealed class CardRentalCoreTests
         var backend = new FakeBackend();
         var rental = new CardRentalCore<FakeCard, string>(backend);
 
-        var lease = RentReady(rental, backend, new(Small, CardTier.Bronze));
-        rental.Return(lease);
-        backend.KillAll();
+        var alive = RentReady(rental, backend, new(Small, CardTier.Bronze));
+        var dead = RentReady(rental, backend, new(Medium, CardTier.Silver));
+        rental.Return(alive);
+        rental.Return(dead);
+        backend.KillKind("medium");
 
-        Assert.Equal(0, rental.ReleaseIdlePool());
+        Assert.Equal(1, rental.ReleaseIdlePool());
         Assert.Equal(0, rental.Pooled);
         Assert.Equal(1, rental.Lost);
-        Assert.Equal(0, rental.Destroyed);
+        Assert.Equal(1, rental.Destroyed);
+        Assert.Equal(0, backend.Alive);
+        Assert.True(rental.IsBalanced);
+    }
+
+    [Fact]
+    public void ReleaseIdlePool_destroys_in_flight_released_instantiate_and_setup_leases_on_arrival()
+    {
+        var backend = new FakeBackend();
+        var rental = new CardRentalCore<FakeCard, string>(backend);
+
+        // 1. Live lease stays untouched.
+        var live = RentReady(rental, backend, new(Small, CardTier.Bronze));
+        // 2. Released while Instantiate is still in flight.
+        var inInstantiate = rental.Rent(new(Medium, CardTier.Silver), "grid");
+        rental.Return(inInstantiate);
+        // 3. Released while SetUp is still in flight.
+        var inSetUp = rental.Rent(new(Small, CardTier.Gold), "grid");
+        backend.CompleteAll();
+        rental.Tick();
+        Assert.Equal(CardRentalLeaseState.Pending, inSetUp.State);
+        rental.Return(inSetUp);
+
+        Assert.True(rental.HasLiveLeases);
+        rental.ReleaseIdlePool();
+
+        // Settle both in-flight operations: neither should park back into _pool.
+        backend.CompleteAll();
+        rental.Tick();
+        backend.CompleteAll();
+        rental.Tick();
+
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(1, rental.ActiveLeases);
+        Assert.True(rental.HasLiveLeases);
+        Assert.Equal(CardRentalLeaseState.Ready, live.State);
+        Assert.True(live.Card!.Alive);
+        Assert.Equal(2, rental.Destroyed);
+        Assert.True(rental.IsBalanced);
+
+        // Once live lease is returned and pool trimmed, HasLiveLeases becomes false.
+        rental.Return(live);
+        Assert.False(rental.HasLiveLeases);
+        Assert.Equal(1, rental.ReleaseIdlePool());
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(0, backend.Alive);
+        Assert.True(rental.IsBalanced);
+    }
+
+    [Fact]
+    public void ReleaseIdlePool_handles_backend_destroy_throw_and_reentrant_return()
+    {
+        var backend = new FakeBackend();
+        var rental = new CardRentalCore<FakeCard, string>(backend);
+
+        var pooled = RentReady(rental, backend, new(Small, CardTier.Bronze));
+        var active = RentReady(rental, backend, new(Medium, CardTier.Silver));
+        rental.Return(pooled);
+
+        backend.ThrowOnDestroy = true;
+        backend.OnDestroy = _ =>
+        {
+            if (active.State == CardRentalLeaseState.Ready)
+                rental.Return(active);
+        };
+
+        var destroyed = rental.ReleaseIdlePool();
+
+        Assert.Equal(1, destroyed);
+        // Reentrantly returned card entered the fresh pool rather than being dropped by Clear().
+        Assert.Equal(1, rental.Pooled);
+        Assert.Equal(0, rental.ActiveLeases);
         Assert.True(rental.IsBalanced);
     }
 
@@ -404,6 +477,8 @@ public sealed class CardRentalCoreTests
 
         public bool FailSetUps { get; set; }
         public bool ThrowOnInstantiate { get; set; }
+        public bool ThrowOnDestroy { get; set; }
+        public Action<FakeCard>? OnDestroy { get; set; }
         public int Alive => _cards.Count(card => card.Alive);
 
         public void CompleteAll()
@@ -416,6 +491,13 @@ public sealed class CardRentalCoreTests
         {
             foreach (var card in _cards)
                 card.Alive = false;
+        }
+
+        public void KillKind(string kind)
+        {
+            foreach (var card in _cards)
+                if (card.Kind == kind)
+                    card.Alive = false;
         }
 
         public string? ResolveKind(CardRentalSubject subject, out string? failureReason)
@@ -495,7 +577,13 @@ public sealed class CardRentalCoreTests
         public FakeCard? CardUnder(string parent) =>
             _cards.FirstOrDefault(card => card.Parent == parent);
 
-        public void Destroy(FakeCard card) => card.Alive = false;
+        public void Destroy(FakeCard card)
+        {
+            OnDestroy?.Invoke(card);
+            if (ThrowOnDestroy)
+                throw new InvalidOperationException("destroy failed");
+            card.Alive = false;
+        }
 
         public bool IsAlive(FakeCard card) => card.Alive;
     }

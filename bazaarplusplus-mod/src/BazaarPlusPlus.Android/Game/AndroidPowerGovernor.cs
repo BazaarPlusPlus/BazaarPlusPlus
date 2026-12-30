@@ -188,12 +188,20 @@ internal sealed class AndroidPowerPolicy
         _pendingUnload = false;
         _nextUnload = now + 30;
     }
+
+    public UnloadScope BeginUnload(float now) => new(this, now);
+
+    internal readonly struct UnloadScope(AndroidPowerPolicy policy, float now) : IDisposable
+    {
+        public void Dispose() => policy.Unloaded(now);
+    }
 }
 
 internal sealed class AndroidPowerGovernor(
     Func<bool> keepAwake,
     Action releaseCatalog,
-    Func<string>? frameRateMode = null
+    Func<string>? frameRateMode = null,
+    Action? releaseIdleCards = null
 ) : IDisposable
 {
     private const float BoardUpdatingRetryDelaySeconds = 2f;
@@ -233,43 +241,48 @@ internal sealed class AndroidPowerGovernor(
         Application.lowMemory += _callback;
     }
 
-    private static void CompactManagedHeap(string reason)
+    internal static void TryLowMemoryStep(string step, Action? action)
     {
+        if (action == null)
+            return;
         try
         {
-            var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var beforeKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
-            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System
-                .Runtime
-                .GCLargeObjectHeapCompactionMode
-                .CompactOnce;
-            GC.Collect(
-                GC.MaxGeneration,
-                GCCollectionMode.Aggressive,
-                blocking: true,
-                compacting: true
-            );
-            var afterKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
-            var elapsedMs = Math.Round(
-                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                1
-            );
-            BppLog.InfoEvent(
-                new BppLogEvent(BppLogFeatureScope.Android, "android.memory.gc_compacted"),
-                ("reason", reason),
-                ("before_kb", beforeKb),
-                ("after_kb", afterKb),
-                ("elapsed_ms", elapsedMs)
-            );
+            action();
         }
         catch (Exception exception)
         {
-            BppLog.WarnEvent(
-                new BppLogEvent(BppLogFeatureScope.Android, "android.memory.gc_compact_failed"),
-                ("reason", reason),
-                ("error", exception.GetType().Name)
-            );
+            LogLowMemoryStepFailure(step, exception);
         }
+    }
+
+    private static void LogLowMemoryStepFailure(string step, Exception exception) =>
+        BppLog.WarnEvent(
+            new BppLogEvent(BppLogFeatureScope.Android, "android.memory.low_memory_step_failed"),
+            ("step", step),
+            ("error", exception.GetType().Name)
+        );
+
+    private static void CompactManagedHeap(string reason)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var beforeKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System
+            .Runtime
+            .GCLargeObjectHeapCompactionMode
+            .CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        var afterKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
+        var elapsedMs = Math.Round(
+            System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            1
+        );
+        BppLog.InfoEvent(
+            new BppLogEvent(BppLogFeatureScope.Android, "android.memory.gc_compacted"),
+            ("reason", reason),
+            ("before_kb", beforeKb),
+            ("after_kb", afterKb),
+            ("elapsed_ms", elapsedMs)
+        );
     }
 
     private static void OnLowMemory() => Interlocked.Exchange(ref _lowMemory, 1);
@@ -402,9 +415,17 @@ internal sealed class AndroidPowerGovernor(
             )
         )
         {
-            Resources.UnloadUnusedAssets();
-            CompactManagedHeap("low_memory");
-            _policy.Unloaded(now);
+            using var _ = _policy.BeginUnload(now);
+            TryLowMemoryStep("release_idle_cards", releaseIdleCards);
+            try
+            {
+                Resources.UnloadUnusedAssets();
+            }
+            catch (Exception exception)
+            {
+                LogLowMemoryStepFailure("unload_unused_assets", exception);
+            }
+            TryLowMemoryStep("compact_managed_heap", static () => CompactManagedHeap("low_memory"));
         }
 
         var awake = _policy.StayAwake(now, BatterySaver, playback, Downloading, keepAwake());
