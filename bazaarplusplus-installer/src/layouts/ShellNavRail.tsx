@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import type { ReactNode, RefObject } from 'react';
 import { Download, History, Info, Languages, MonitorPlay } from 'lucide-react';
-import clsx from 'clsx';
 import type { AppBootstrapController } from '../features/about/useAppBootstrap';
 import { useI18n } from '../i18n/LocaleProvider';
 import { ShellSupportMenu } from './ShellSupportMenu';
@@ -69,7 +68,7 @@ function RailItem({
       to={to}
       end={end}
       className={({ isActive }) =>
-        clsx('bpp-rail-item', isActive && 'is-active')
+        isActive ? 'bpp-rail-item is-active' : 'bpp-rail-item'
       }
     >
       <span className="flex" aria-hidden="true">

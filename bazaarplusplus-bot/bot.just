@@ -19,7 +19,7 @@ dev:
 
 # Render the report images from one player's real Bundles; never sends a QQ message.
 preview *args:
-    bun run preview "$@"
+    bun test/preview.ts "$@" | bun ../scripts/qqbot/render-preview.ts
 
 # List QQ groups recorded by the Bot in remote D1 and compare with scripts/qqbot/groups.json.
 groups:

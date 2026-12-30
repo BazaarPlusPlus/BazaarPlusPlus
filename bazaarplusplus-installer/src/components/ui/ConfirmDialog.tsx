@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import { DownloadCloud } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -154,7 +153,7 @@ export function ConfirmNote({
   children: ReactNode;
 }) {
   return (
-    <div className={clsx('bpp-confirm-note', `is-${tone}`)}>
+    <div className={`bpp-confirm-note is-${tone}`}>
       <span className="bpp-confirm-note-icon" aria-hidden="true">
         {icon}
       </span>

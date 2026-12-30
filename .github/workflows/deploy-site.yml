@@ -56,6 +56,8 @@ jobs:
         with:
           tool: just@1.58.0
       - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: bazaarplusplus-server
       - name: Require Cloudflare credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -89,10 +91,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ "$TARGET" = production ]; then
-            bun run wrangler deploy
+            ../bazaarplusplus-server/node_modules/.bin/wrangler deploy
             echo 'url=https://bazaarplusplus.com' >> "$GITHUB_OUTPUT"
           else
-            bun run wrangler deploy --env preview | tee "$RUNNER_TEMP/deploy.log"
+            ../bazaarplusplus-server/node_modules/.bin/wrangler deploy --env preview | tee "$RUNNER_TEMP/deploy.log"
             url="$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n 1 || true)"
             echo "url=$url" >> "$GITHUB_OUTPUT"
           fi

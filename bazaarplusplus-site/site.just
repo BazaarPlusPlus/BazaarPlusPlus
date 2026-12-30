@@ -1,6 +1,9 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
 
+server_dir := "../bazaarplusplus-server"
+wrangler := server_dir / "node_modules/.bin/wrangler"
+
 # Check types, lint, formatting, and the production build.
 check:
     bun run typecheck
@@ -14,8 +17,9 @@ test:
 
 # Build once and reuse the checked output for deploy validation and browser tests.
 ci: check test
-    bun run wrangler deploy --dry-run
-    bun run wrangler deploy --env preview --dry-run
+    test -x {{ wrangler }} || { echo 'Wrangler missing. Run just setup or bun --cwd {{ server_dir }} install --frozen-lockfile.' >&2; exit 1; }
+    {{ wrangler }} deploy --dry-run
+    {{ wrangler }} deploy --env preview --dry-run
     BPP_SITE_PREBUILT=1 bun run e2e --project=golden
 
 # Run Playwright against the preview build. mode: golden (CI gate) or live (report only).

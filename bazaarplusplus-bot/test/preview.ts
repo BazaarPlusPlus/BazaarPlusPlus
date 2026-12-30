@@ -2,7 +2,6 @@ import { readCatalogIndex } from '../../packages/ui/catalog';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
 import { decodeBundle, digest } from '../src/bundle';
 import type { Names } from '../src/commands';
 import { CARD_ART, builds, cardArt, heroes, names } from '../src/data';
@@ -72,49 +71,10 @@ const counts = new Map<string, number>();
 for (const run of runs) counts.set(run.hero, (counts.get(run.hero) ?? 0) + 1);
 const hero = [...counts].sort((a, b) => b[1] - a[1])[0][0];
 
-const directory = path.resolve(import.meta.dirname, '../../artifacts/qqbot');
-await fs.mkdir(directory, { recursive: true });
-const browser = await chromium.launch({ headless: true });
-try {
-  const page = await browser.newPage({
-    viewport: { width: 720, height: 100 },
-    deviceScaleFactor: 2,
-    javaScriptEnabled: false
-  });
-  if (values.art) {
-    const local = values.art;
-    await page.route(`${CARD_ART}/**`, (route) =>
-      route.fulfill({
-        path: path.join(
-          local,
-          path.basename(new URL(route.request().url()).pathname)
-        )
-      })
-    );
-  }
-  for (const [name, html] of [
-    ['stats', statsHtml(input)],
-    ...(snapshot
-      ? [['hero', heroHtml(hero, snapshot, corpus, translations, art)]]
-      : [])
-  ]) {
-    await page.setContent(html, { waitUntil: 'load' });
-    const file = path.join(directory, `${name}.png`);
-    await page.locator('main').screenshot({ path: file });
-    const jpeg = await page
-      .locator('main')
-      .screenshot({ type: 'jpeg', quality: 85 });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > 720
-    );
-    if (overflow) throw new Error(`${name} overflows`);
-    const bytes = (await fs.stat(file)).size;
-    const box = await page.locator('main').boundingBox();
-    const size = `${box?.width}×${box?.height}`;
-    console.log(
-      `${name}: ${file} (${(bytes / 1048576).toFixed(2)} MB PNG, ${(jpeg.length / 1048576).toFixed(2)} MB JPEG, ${size} px)`
-    );
-  }
-} finally {
-  await browser.close();
-}
+const pages = {
+  stats: statsHtml(input),
+  hero: snapshot
+    ? heroHtml(hero, snapshot, corpus, translations, art)
+    : undefined
+};
+console.log(JSON.stringify({ pages, art: values.art, cardArt: CARD_ART }));

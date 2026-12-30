@@ -19,7 +19,7 @@ D1 存 Binding 与已见群组 `groups`（由 `GROUP_ADD_ROBOT`、`GROUP_DEL_ROB
 
 ## 本地验证
 
-从根目录 `just setup` 安装依赖。运行 `just bot::check bot::test bot::build` 验证本地改动。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成仓库根目录 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在本项目执行 `bun run playwright install chromium` 安装预览浏览器。
+从根目录 `just setup` 安装依赖。运行 `just bot::check bot::test bot::build` 验证本地改动。`just bot::preview <Bundle 目录> [--name <显示名>] [--art <卡图目录>]` 用一位玩家的真实 Bundle 生成仓库根目录 `artifacts/qqbot/` 下的战绩图和英雄图 PNG，需要在仓库根目录执行 `bun run playwright install chromium` 安装预览浏览器。
 
 阵容图用公开的卡图（Card Art，根目录 ADR 0020）。安装器的 Rust crate `card-catalog`（根目录 ADR 0020）从 Steam 文件和游戏的 GameData 提取卡图，`.github/workflows/card-art.yml` 在游戏更新后自动重新提取并发布到 `https://cdn.bazaarplusplus.com/card-art/`。本地提取：`just release::card-art download <目录>`（需要 Steam 登录），然后 `just installer::card-art <目录> <输出目录> --zh-etag <ETag>`。
 

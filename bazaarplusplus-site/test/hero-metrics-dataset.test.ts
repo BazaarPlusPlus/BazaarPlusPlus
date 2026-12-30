@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { readFileSync } from 'node:fs';
-import Ajv2020 from 'ajv/dist/2020';
+import { Validator } from '@cfworker/json-schema';
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 
 import { loadHeroMetricsDataset } from '../src/features/heroes/hero-metrics-dataset';
@@ -103,17 +103,19 @@ describe('loadHeroMetricsDataset', () => {
           'utf8'
         )
       );
-      const validate = new Ajv2020({ allErrors: true }).compile(schema);
+      const validator = new Validator(schema, '2020-12', false);
       const windowDates = DATES.slice(-dayCount);
       const snapshot = makeSnapshot(
         [...windowDates].reverse().map((day) => makeDay(day)),
         windowDates
       );
 
-      expect({ valid: validate(snapshot), errors: validate.errors }).toEqual({
-        valid: true,
-        errors: null
-      });
+      expect(validator.validate(snapshot)).toEqual({ valid: true, errors: [] });
+      const mismatched = {
+        ...snapshot,
+        window: { ...snapshot.window, days: dayCount === 1 ? 2 : dayCount - 1 }
+      };
+      expect(validator.validate(mismatched).valid).toBe(false);
       const dataset = await loadFrom(async () => snapshot);
       expect(dataset.generatedAt).toBe('2026-06-08T09:00:00Z');
       expect(dataset.window).toEqual({

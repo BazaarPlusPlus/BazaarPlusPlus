@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { expect, type Page, type Route, type TestInfo } from '@playwright/test';
-import Ajv2020 from 'ajv/dist/2020.js';
+import { Validator, type Schema } from '@cfworker/json-schema';
 import {
   readCatalogExport,
   publishedCardSource
@@ -44,17 +44,17 @@ const HERO_FIXTURES = {
 
 export type HeroFixture = keyof typeof HERO_FIXTURES;
 
-const validateHeroSnapshot = new Ajv2020({
-  allErrors: true,
-  strictTypes: false
-}).compile(
+const heroValidator = new Validator(
   readJson(
     '../bazaarplusplus-analyzer/contracts/v6/heroes.schema.json'
-  ) as object
+  ) as Schema,
+  '2020-12',
+  false
 );
 
 export function heroSchemaErrors(snapshot: unknown): unknown {
-  return validateHeroSnapshot(snapshot) ? null : validateHeroSnapshot.errors;
+  const { valid, errors } = heroValidator.validate(snapshot);
+  return valid ? null : errors;
 }
 
 export function heroSnapshot(fixture: HeroFixture): unknown {
