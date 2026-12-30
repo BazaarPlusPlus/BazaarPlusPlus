@@ -54,8 +54,7 @@ public sealed class AndroidAudioBankTests
             Assert.False(AndroidSoundtrackPatchGate.IsActive);
 
             // Queued stale unload/menu/play sequences are rejected after a newer synchronous lifecycle call,
-            // while two queued loads still execute in order (internal unload does not advance sequence)
-            // and unrelated stale managers cannot advance the active/deferred manager's sequence.
+            // while two queued loads still execute in order (internal unload does not advance sequence).
             var managerA = new nint(0x1000);
             var managerB = new nint(0x2000);
             var staleUnloadSeq = registry.NextSequence();
@@ -63,51 +62,53 @@ public sealed class AndroidAudioBankTests
             var queuedLoad1 = registry.NextSequence();
             var queuedLoad2 = registry.NextSequence();
             Assert.True(
-                registry.TryAdvanceLifecycleSequence(
-                    queuedLoad1,
-                    managerA,
-                    requireKnownManager: false
-                )
+                registry.TryAcceptLoadSequence(queuedLoad1, managerA, deferForCombat: false)
             );
-            Assert.False(
-                registry.TryAdvanceLifecycleSequence(
-                    staleUnloadSeq,
-                    managerA,
-                    requireKnownManager: true
-                )
-            );
+            Assert.False(registry.TryAcceptUnloadOrMenuSequence(staleUnloadSeq, managerA));
             Assert.False(registry.TryAdvancePlaySequence(stalePlaySeq, managerA));
             Assert.True(
-                registry.TryAdvanceLifecycleSequence(
-                    queuedLoad2,
-                    managerA,
-                    requireKnownManager: false
-                )
+                registry.TryAcceptLoadSequence(queuedLoad2, managerA, deferForCombat: false)
             );
             var freshPlaySeq = registry.NextSequence();
             Assert.True(registry.TryAdvancePlaySequence(freshPlaySeq, managerA));
             Assert.False(registry.TryAdvancePlaySequence(queuedLoad2, managerA));
 
-            // Deferred combat load on managerB cannot be invalidated by a stray unload from managerA.
-            var deferredLoadSeq = registry.NextSequence();
+            // Active M1 coexisting with combat-deferred M2:
+            // (1) M1's unload cleans up M1 without cancelling M2's deferred load;
+            // (2) Two consecutive deferred loads on M2 let the expired first finally call ClearDeferredLoad
+            //     without wiping the second, so an external Unload(M2) still cancels the second cleanly.
+            var m1Active = registry.BeginStateForManager(managerA, manager: new object());
+            Assert.True(registry.IsActiveEntry(m1Active));
+            var deferredM2First = registry.NextSequence();
             Assert.True(
-                registry.TryAdvanceLifecycleSequence(
-                    deferredLoadSeq,
-                    managerB,
-                    requireKnownManager: false
-                )
+                registry.TryAcceptLoadSequence(deferredM2First, managerB, deferForCombat: true)
             );
-            registry.RegisterDeferredManager(managerB);
-            var strayManagerAUnloadSeq = registry.NextSequence();
-            Assert.False(
-                registry.TryAdvanceLifecycleSequence(
-                    strayManagerAUnloadSeq,
-                    managerA,
-                    requireKnownManager: true
-                )
+            Assert.True(registry.IsDeferredLoadCurrent(managerB, deferredM2First));
+            var m1UnloadWhileM2Deferred = registry.NextSequence();
+            Assert.True(registry.TryAcceptUnloadOrMenuSequence(m1UnloadWhileM2Deferred, managerA));
+            Assert.True(registry.IsDeferredLoadCurrent(managerB, deferredM2First));
+
+            var deferredM2Second = registry.NextSequence();
+            Assert.True(
+                registry.TryAcceptLoadSequence(deferredM2Second, managerB, deferForCombat: true)
             );
-            Assert.True(registry.IsLifecycleSequenceCurrent(deferredLoadSeq));
-            registry.ClearDeferredManager(managerB);
+            Assert.False(registry.IsDeferredLoadCurrent(managerB, deferredM2First));
+            Assert.True(registry.IsDeferredLoadCurrent(managerB, deferredM2Second));
+            registry.ClearDeferredLoad(managerB, deferredM2First);
+            Assert.True(registry.IsDeferredLoadCurrent(managerB, deferredM2Second));
+
+            var m2UnloadCancelsSecond = registry.NextSequence();
+            Assert.True(registry.TryAcceptUnloadOrMenuSequence(m2UnloadCancelsSecond, managerB));
+            Assert.False(registry.IsDeferredLoadCurrent(managerB, deferredM2Second));
+            Assert.False(registry.TryConsumeDeferredLoad(managerB, deferredM2Second));
+
+            // A third deferred load on M2 consumes atomically when combat ends.
+            var deferredM2Third = registry.NextSequence();
+            Assert.True(
+                registry.TryAcceptLoadSequence(deferredM2Third, managerB, deferForCombat: true)
+            );
+            Assert.True(registry.TryConsumeDeferredLoad(managerB, deferredM2Third));
+            Assert.False(registry.TryConsumeDeferredLoad(managerB, deferredM2Third));
 
             // M1 -> M2 -> M1: replacing M1 releases M1's old handle once, and M1's stale entry
             // can never release the re-created M1 entry's handle.
@@ -156,19 +157,46 @@ public sealed class AndroidAudioBankTests
             Assert.False(registry.TryClaimActiveAnyPlaylistHandleRelease(m1First));
             Assert.Equal(1, m1HandleReleases);
 
-            // Refcounted external PvE music bank protection survives duplicate protects until balanced.
+            // Refcounted external PvE music bank protection retains unload ownership across FIFO releases.
             registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
             registry.ProtectExternalMusicBankPair("PvE", "PvE.assets");
             Assert.True(registry.IsExternalBankProtected("PvE"));
-            registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets");
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets", unloadIfUnused: true)
+            );
             Assert.True(registry.IsExternalBankProtected("PvE"));
-            registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets");
+            Assert.True(
+                registry.ReleaseExternalMusicBankPair("PvE", "PvE.assets", unloadIfUnused: false)
+            );
             Assert.False(registry.IsExternalBankProtected("PvE"));
 
-            // Reset cancels active CTS, invalidates lifecycle sequence, and releases m1Reentered's handle once.
+            // Non-owning duplicate external leases never claim unload on release.
+            registry.ProtectExternalMusicBankPair("Shared", "Shared.assets");
+            registry.ProtectExternalMusicBankPair("Shared", "Shared.assets");
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair(
+                    "Shared",
+                    "Shared.assets",
+                    unloadIfUnused: false
+                )
+            );
+            Assert.False(
+                registry.ReleaseExternalMusicBankPair(
+                    "Shared",
+                    "Shared.assets",
+                    unloadIfUnused: false
+                )
+            );
+
+            // Reset cancels active CTS, invalidates pending/deferred sequences, and releases handle once.
+            var preResetDeferred = registry.NextSequence();
+            Assert.True(
+                registry.TryAcceptLoadSequence(preResetDeferred, managerB, deferForCombat: true)
+            );
             registry.Reset(canReleaseHandleOnCurrentThread: true);
             Assert.True(m1Token2.IsCancellationRequested);
-            Assert.False(registry.IsLifecycleSequenceCurrent(deferredLoadSeq));
+            Assert.False(registry.IsDeferredLoadCurrent(managerB, preResetDeferred));
+            Assert.False(registry.TryAcceptUnloadOrMenuSequence(preResetDeferred, managerB));
             Assert.Equal(2, m1HandleReleases);
             Assert.Empty(registry.SnapshotPendingMusicBanks(new nint(0x1000)));
             Assert.NotNull(registry.TryGetOrAdoptState(new nint(0x3000)));

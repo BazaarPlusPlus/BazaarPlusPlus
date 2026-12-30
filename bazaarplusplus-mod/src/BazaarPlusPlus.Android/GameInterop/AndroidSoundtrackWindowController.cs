@@ -27,14 +27,25 @@ internal static class AndroidSoundtrackPatchGate
 
 internal sealed class AndroidSoundtrackSessionRegistry
 {
+    private struct ExternalBankLease
+    {
+        public int Count;
+        public bool UnloadWhenZero;
+    }
+
     private readonly object _lock = new();
-    private readonly Dictionary<string, int> _externalProtectedBanks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ExternalBankLease> _externalProtectedBanks = new(
+        StringComparer.Ordinal
+    );
+    private readonly Dictionary<nint, long> _managerLifecycleSeq = new();
     private nint _activeManagerPtr;
     private nint _deferredManagerPtr;
+    private long _deferredLoadSeq;
     private AndroidSoundtrackManagerState? _activeState;
     private long _nextSeq;
-    private long _latestLifecycleSeq;
-    private long _latestPlaySeq;
+    private long _resetSeq;
+    private long _latestLoadSeq;
+    private long _activePlaySeq;
 
     public long NextSequence()
     {
@@ -42,61 +53,123 @@ internal sealed class AndroidSoundtrackSessionRegistry
             return ++_nextSeq;
     }
 
-    public bool TryAdvanceLifecycleSequence(long seq, nint managerPointer, bool requireKnownManager)
+    public bool TryAcceptLoadSequence(long seq, nint managerPointer, bool deferForCombat)
     {
         lock (_lock)
         {
-            if (requireKnownManager && !MatchesKnownManagerLocked(managerPointer))
+            if (managerPointer == 0 || seq <= _resetSeq || seq < _latestLoadSeq)
                 return false;
-            if (seq < _latestLifecycleSeq)
+            if (
+                _managerLifecycleSeq.TryGetValue(managerPointer, out var managerSeq)
+                && seq < managerSeq
+            )
                 return false;
-            _latestLifecycleSeq = seq;
-            if (seq > _latestPlaySeq)
-                _latestPlaySeq = seq;
+            _latestLoadSeq = seq;
+            _managerLifecycleSeq[managerPointer] = seq;
+            if (deferForCombat)
+            {
+                _deferredManagerPtr = managerPointer;
+                _deferredLoadSeq = seq;
+            }
+            else
+            {
+                _deferredManagerPtr = 0;
+                _deferredLoadSeq = 0;
+                if (managerPointer == _activeManagerPtr && seq > _activePlaySeq)
+                    _activePlaySeq = seq;
+            }
             return true;
         }
     }
 
-    public void RegisterDeferredManager(nint managerPointer)
+    public bool IsDeferredLoadCurrent(nint managerPointer, long seq)
     {
         lock (_lock)
-            _deferredManagerPtr = managerPointer;
+            return managerPointer != 0
+                && seq > 0
+                && _deferredManagerPtr == managerPointer
+                && _deferredLoadSeq == seq;
     }
 
-    public void ClearDeferredManager(nint managerPointer)
+    public bool TryConsumeDeferredLoad(nint managerPointer, long seq)
     {
         lock (_lock)
         {
-            if (_deferredManagerPtr == managerPointer)
-                _deferredManagerPtr = 0;
+            if (
+                managerPointer == 0
+                || seq <= 0
+                || _deferredManagerPtr != managerPointer
+                || _deferredLoadSeq != seq
+            )
+                return false;
+            _deferredManagerPtr = 0;
+            _deferredLoadSeq = 0;
+            if (managerPointer == _activeManagerPtr && seq > _activePlaySeq)
+                _activePlaySeq = seq;
+            return true;
         }
     }
 
-    private bool MatchesKnownManagerLocked(nint managerPointer) =>
-        managerPointer != 0
-        && (
-            (_activeState != null && _activeManagerPtr == managerPointer)
-            || _deferredManagerPtr == managerPointer
-            || (_activeState == null && _deferredManagerPtr == 0)
-        );
+    public void ClearDeferredLoad(nint managerPointer, long seq)
+    {
+        lock (_lock)
+        {
+            if (_deferredManagerPtr == managerPointer && _deferredLoadSeq == seq)
+            {
+                _deferredManagerPtr = 0;
+                _deferredLoadSeq = 0;
+            }
+        }
+    }
+
+    public bool TryAcceptUnloadOrMenuSequence(long seq, nint managerPointer)
+    {
+        lock (_lock)
+        {
+            if (managerPointer == 0 || seq <= _resetSeq)
+                return false;
+            var isActive = _activeState != null && _activeManagerPtr == managerPointer;
+            var isDeferred = _deferredManagerPtr == managerPointer && _deferredLoadSeq > 0;
+            var noOwner = _activeState == null && _deferredManagerPtr == 0;
+            if (!isActive && !isDeferred && !noOwner)
+                return false;
+            if (
+                _managerLifecycleSeq.TryGetValue(managerPointer, out var managerSeq)
+                && seq < managerSeq
+            )
+                return false;
+            _managerLifecycleSeq[managerPointer] = seq;
+            if (isDeferred)
+            {
+                _deferredManagerPtr = 0;
+                _deferredLoadSeq = 0;
+            }
+            if (isActive && seq > _activePlaySeq)
+                _activePlaySeq = seq;
+            return true;
+        }
+    }
 
     public bool TryAdvancePlaySequence(long seq, nint managerPointer)
     {
         lock (_lock)
         {
-            if (!MatchesKnownManagerLocked(managerPointer))
+            if (managerPointer == 0 || seq <= _resetSeq)
                 return false;
-            if (seq < _latestLifecycleSeq || seq < _latestPlaySeq)
+            var isActive = _activeState != null && _activeManagerPtr == managerPointer;
+            var canAdopt = _activeState == null && _deferredManagerPtr == 0;
+            if (!isActive && !canAdopt)
                 return false;
-            _latestPlaySeq = seq;
+            if (
+                _managerLifecycleSeq.TryGetValue(managerPointer, out var managerSeq)
+                && seq < managerSeq
+            )
+                return false;
+            if (seq < _activePlaySeq)
+                return false;
+            _activePlaySeq = seq;
             return true;
         }
-    }
-
-    public bool IsLifecycleSequenceCurrent(long seq)
-    {
-        lock (_lock)
-            return seq >= _latestLifecycleSeq;
     }
 
     public AndroidSoundtrackManagerState BeginStateForManager(
@@ -112,7 +185,6 @@ internal sealed class AndroidSoundtrackSessionRegistry
         {
             if (_activeState != null && _activeManagerPtr == managerPointer)
             {
-                _deferredManagerPtr = 0;
                 _activeState.AttachManager(manager, releaseHandle);
                 return _activeState;
             }
@@ -120,8 +192,10 @@ internal sealed class AndroidSoundtrackSessionRegistry
             replaced = _activeState;
             current = new AndroidSoundtrackManagerState(manager, releaseHandle);
             _activeManagerPtr = managerPointer;
-            _deferredManagerPtr = 0;
             _activeState = current;
+            _activePlaySeq = _managerLifecycleSeq.TryGetValue(managerPointer, out var managerSeq)
+                ? managerSeq
+                : 0;
         }
         if (replaced != null)
             RetireState(replaced, canReleaseReplacedHandleOnCurrentThread);
@@ -200,13 +274,19 @@ internal sealed class AndroidSoundtrackSessionRegistry
         }
     }
 
-    public void ReleaseExternalMusicBankPair(string? metadataBank, string? assetBank)
+    public bool ReleaseExternalMusicBankPair(
+        string? metadataBank,
+        string? assetBank,
+        bool unloadIfUnused = false
+    )
     {
         lock (_lock)
         {
-            DecrementExternalLocked(metadataBank);
-            if (!string.Equals(assetBank, metadataBank, StringComparison.Ordinal))
-                DecrementExternalLocked(assetBank);
+            var unloadMeta = DecrementExternalLocked(metadataBank, unloadIfUnused);
+            var unloadAsset = string.Equals(assetBank, metadataBank, StringComparison.Ordinal)
+                ? unloadMeta
+                : DecrementExternalLocked(assetBank, unloadIfUnused);
+            return unloadMeta && unloadAsset;
         }
     }
 
@@ -242,9 +322,12 @@ internal sealed class AndroidSoundtrackSessionRegistry
             _activeState = null;
             _activeManagerPtr = 0;
             _deferredManagerPtr = 0;
+            _deferredLoadSeq = 0;
             _externalProtectedBanks.Clear();
-            _latestLifecycleSeq = ++_nextSeq;
-            _latestPlaySeq = _latestLifecycleSeq;
+            _managerLifecycleSeq.Clear();
+            _resetSeq = ++_nextSeq;
+            _latestLoadSeq = _resetSeq;
+            _activePlaySeq = _resetSeq;
         }
         if (previous != null)
             RetireState(previous, canReleaseHandleOnCurrentThread);
@@ -268,18 +351,26 @@ internal sealed class AndroidSoundtrackSessionRegistry
     {
         if (string.IsNullOrEmpty(bankName))
             return;
-        _externalProtectedBanks.TryGetValue(bankName!, out var count);
-        _externalProtectedBanks[bankName!] = count + 1;
+        _externalProtectedBanks.TryGetValue(bankName!, out var lease);
+        lease.Count++;
+        _externalProtectedBanks[bankName!] = lease;
     }
 
-    private void DecrementExternalLocked(string? bankName)
+    private bool DecrementExternalLocked(string? bankName, bool unloadIfUnused)
     {
         if (string.IsNullOrEmpty(bankName))
-            return;
-        if (!_externalProtectedBanks.TryGetValue(bankName!, out var count) || count <= 1)
+            return false;
+        if (!_externalProtectedBanks.TryGetValue(bankName!, out var lease))
+            return unloadIfUnused;
+        lease.UnloadWhenZero |= unloadIfUnused;
+        if (lease.Count <= 1)
+        {
             _externalProtectedBanks.Remove(bankName!);
-        else
-            _externalProtectedBanks[bankName!] = count - 1;
+            return lease.UnloadWhenZero;
+        }
+        lease.Count--;
+        _externalProtectedBanks[bankName!] = lease;
+        return false;
     }
 }
 
@@ -482,12 +573,12 @@ internal static class AndroidSoundtrackWindowController
         if (!AndroidSoundtrackPatchGate.IsActive || !IsAlive(manager))
             return;
 
-        if (
-            !Registry.TryAdvanceLifecycleSequence(seq, manager!.Pointer, requireKnownManager: false)
-        )
+        var hasBoardSoundtrack = IsAlive(boardSoundtrack);
+        var deferForCombat = hasBoardSoundtrack && IsCombatAudioActive(manager!);
+        if (!Registry.TryAcceptLoadSequence(seq, manager!.Pointer, deferForCombat))
             return;
 
-        if (!IsAlive(boardSoundtrack))
+        if (!hasBoardSoundtrack)
         {
             BppLog.WarnEvent(SoundtrackLoadFailedEvent, ("reason", "null_board_soundtrack"));
             return;
@@ -495,20 +586,16 @@ internal static class AndroidSoundtrackWindowController
 
         using (AndroidMainThread.Host.Enter())
         {
-            if (IsCombatAudioActive(manager))
-            {
-                Registry.RegisterDeferredManager(manager.Pointer);
-                _ = DeferLoadUntilCombatEndsAsync(manager, boardSoundtrack!, seq);
-            }
+            if (deferForCombat)
+                _ = DeferLoadUntilCombatEndsAsync(manager, manager.Pointer, boardSoundtrack!, seq);
             else
-            {
                 _ = LoadSoundtrackWindowedAsync(manager, boardSoundtrack!);
-            }
         }
     }
 
     private static async Task DeferLoadUntilCombatEndsAsync(
         SoundManager manager,
+        nint managerPointer,
         SoundtrackSO boardSoundtrack,
         long seq
     )
@@ -520,7 +607,7 @@ internal static class AndroidSoundtrackWindowController
                 await AndroidMainThread.Host.WhenAsync(
                     () =>
                         !AndroidSoundtrackPatchGate.IsActive
-                        || !Registry.IsLifecycleSequenceCurrent(seq)
+                        || !Registry.IsDeferredLoadCurrent(managerPointer, seq)
                         || !IsAlive(manager)
                         || !IsAlive(boardSoundtrack)
                         || SoundManager._quitting
@@ -532,7 +619,7 @@ internal static class AndroidSoundtrackWindowController
 
                 if (
                     !AndroidSoundtrackPatchGate.IsActive
-                    || !Registry.IsLifecycleSequenceCurrent(seq)
+                    || !Registry.IsDeferredLoadCurrent(managerPointer, seq)
                     || !IsAlive(manager)
                     || !IsAlive(boardSoundtrack)
                     || SoundManager._quitting
@@ -544,6 +631,9 @@ internal static class AndroidSoundtrackWindowController
                 if (!IsCombatAudioActive(manager))
                     break;
             }
+
+            if (!Registry.TryConsumeDeferredLoad(managerPointer, seq))
+                return;
 
             await LoadSoundtrackWindowedAsync(manager, boardSoundtrack);
         }
@@ -559,8 +649,7 @@ internal static class AndroidSoundtrackWindowController
         }
         finally
         {
-            if (IsAlive(manager))
-                Registry.ClearDeferredManager(manager.Pointer);
+            Registry.ClearDeferredLoad(managerPointer, seq);
         }
     }
 
@@ -620,7 +709,7 @@ internal static class AndroidSoundtrackWindowController
         if (!AndroidSoundtrackPatchGate.IsActive || !IsAlive(manager))
             return;
 
-        if (!Registry.TryAdvanceLifecycleSequence(seq, manager!.Pointer, requireKnownManager: true))
+        if (!Registry.TryAcceptUnloadOrMenuSequence(seq, manager!.Pointer))
             return;
 
         HandleSoundtrackUnloadedCore(manager);
@@ -631,8 +720,7 @@ internal static class AndroidSoundtrackWindowController
         if (!IsAlive(manager))
             return;
 
-        Registry.ClearDeferredManager(manager!.Pointer);
-        var entry = Registry.TryGetState(manager.Pointer);
+        var entry = Registry.TryGetState(manager!.Pointer);
         if (entry == null)
             return;
 
@@ -654,10 +742,9 @@ internal static class AndroidSoundtrackWindowController
         if (!IsAlive(manager))
             return;
 
-        if (!Registry.TryAdvanceLifecycleSequence(seq, manager!.Pointer, requireKnownManager: true))
+        if (!Registry.TryAcceptUnloadOrMenuSequence(seq, manager!.Pointer))
             return;
 
-        Registry.ClearDeferredManager(manager.Pointer);
         var entry = Registry.TryGetState(manager.Pointer);
         if (entry != null)
         {
@@ -725,9 +812,13 @@ internal static class AndroidSoundtrackWindowController
         bool unloadIfUnused
     )
     {
-        Registry.ReleaseExternalMusicBankPair(metadataBank, assetBank);
+        var shouldUnload = Registry.ReleaseExternalMusicBankPair(
+            metadataBank,
+            assetBank,
+            unloadIfUnused
+        );
         if (
-            !unloadIfUnused
+            !shouldUnload
             || !IsAlive(manager)
             || SoundManager._quitting
             || string.IsNullOrEmpty(metadataBank)
@@ -1345,10 +1436,16 @@ internal static class AndroidSoundtrackWindowController
             if (SoundManager._quitting || !IsAlive(Manager) || !Registry.IsActiveEntry(State))
                 return;
 
+            var singleBattleReplay = IsSavedSingleBattleReplay();
             var combatActive = IsCombatAudioActive(Manager);
             BppLog.InfoEvent(
                 MusicTrackLoadedEvent,
-                ("stage", combatActive ? "initial_deferred_combat" : "initial"),
+                (
+                    "stage",
+                    singleBattleReplay ? "initial_suppressed_single_replay"
+                    : combatActive ? "initial_deferred_combat"
+                    : "initial"
+                ),
                 ("soundtrack", playlist.name),
                 ("track_index", 0),
                 ("track_count", playlist.MusicTracks.Length),
@@ -1358,6 +1455,9 @@ internal static class AndroidSoundtrackWindowController
                 ("resident_music_banks", CountResidentMusicBanks(Manager)),
                 ("resident_banks", Manager.Banks?.Count ?? 0)
             );
+
+            if (singleBattleReplay)
+                return;
 
             if (combatActive)
                 _ = ResumeInitialTrackAfterCombatAsync(
