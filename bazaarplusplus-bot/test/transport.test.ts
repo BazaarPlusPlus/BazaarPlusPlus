@@ -8,7 +8,7 @@ import {
   validSignature
 } from '../src/qq';
 import { cardArt, Data } from '../src/data';
-import { handleJob } from '../src/consumer';
+import consumer, { handleJob } from '../src/consumer';
 import type { Job } from '../src/env';
 const job: Job = {
   messageId: 'msg',
@@ -391,4 +391,148 @@ test('consumer persists discovered groups in D1 and ignores stale out-of-order u
     .bind('grp-4')
     .first<{ active: number; last_seen_at_ms: number }>();
   expect(afterReadd).toEqual({ active: 1, last_seen_at_ms: t3 + 1000 });
+});
+
+function webhookHarness() {
+  const send = vi.fn();
+  const bindings = { ...env, JOBS: { send } as unknown as Queue<Job> };
+  return {
+    send,
+    request: (init: RequestInit, path = '/webhook') =>
+      webhook.fetch(new Request('https://test' + path, init), bindings)
+  };
+}
+test('challenge requires this app ID and returns the official Ed25519 vector', async () => {
+  const { request, send } = webhookHarness();
+  const body = JSON.stringify({
+    op: 13,
+    d: { plain_token: 'Arq0D5A61EgUu4OxUvOp', event_ts: '1725442341' }
+  });
+  const challenge = (id?: string) =>
+    request({ method: 'POST', body, headers: id ? { 'X-Bot-Appid': id } : {} });
+  expect((await challenge()).status).toBe(401);
+  expect((await challenge('wrong')).status).toBe(401);
+  const response = await challenge(env.QQ_BOT_APP_ID);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    plain_token: 'Arq0D5A61EgUu4OxUvOp',
+    signature:
+      '87befc99c42c651b3aac0278e71ada338433ae26fcb24307bdc5ad38c1adc2d01bcfcadc0842edac85e85205028a1132afe09280305f13aa6909ffc2d652c706'
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+test.each([
+  [-280000, 0],
+  [-279999, 1],
+  [30000, 1],
+  [30001, 0]
+])('message offset %i ms queues %i jobs', async (offset, count) => {
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const { request, send } = webhookHarness();
+  const body = JSON.stringify({
+    op: 0,
+    t: 'GROUP_AT_MESSAGE_CREATE',
+    d: {
+      id: 'm',
+      group_openid: 'g',
+      author: { member_openid: 'u' },
+      timestamp: new Date(now + offset).toISOString()
+    }
+  });
+  const response = await request({
+    method: 'POST',
+    body,
+    headers: {
+      'X-Signature-Timestamp': '123',
+      'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '123' + body)
+    }
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ op: 12 });
+  expect(send).toHaveBeenCalledTimes(count);
+});
+test('rejects unknown paths, non-POST requests and malformed JSON', async () => {
+  const { request, send } = webhookHarness();
+  expect((await request({ method: 'POST' }, '/wrong')).status).toBe(404);
+  expect((await request({ method: 'GET' })).status).toBe(405);
+  expect((await request({ method: 'POST', body: '{' })).status).toBe(400);
+  expect(send).not.toHaveBeenCalled();
+});
+test.each([269999, 270000])(
+  'transient delivery failure at age %i ms',
+  async (age) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('offline'));
+    const message = {
+      body: { ...job, timestamp: now - age },
+      ack: vi.fn(),
+      retry: vi.fn()
+    };
+    await consumer.queue(
+      { messages: [message] } as unknown as MessageBatch<Job>,
+      env
+    );
+    expect(fetch).toHaveBeenCalled();
+    if (age === 269999) {
+      expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+      expect(message.ack).not.toHaveBeenCalled();
+    } else {
+      expect(message.ack).toHaveBeenCalledOnce();
+      expect(message.retry).not.toHaveBeenCalled();
+    }
+  }
+);
+test('oversized images fail before token acquisition', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected network'));
+  await expect(
+    new QQClient(env, AbortSignal.timeout(5000)).image(
+      job,
+      new Uint8Array(5 * 1024 * 1024 + 1)
+    )
+  ).rejects.toThrow('Report image exceeds QQ upload limit');
+  expect(fetch).not.toHaveBeenCalled();
+});
+test.each([{}, { file_info: 42 }])(
+  'invalid upload metadata %j prevents sending a message',
+  async (metadata) => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+      .mockResolvedValueOnce(Response.json(metadata))
+      .mockRejectedValue(new Error('unexpected message'));
+    await expect(
+      new QQClient(env, AbortSignal.timeout(5000)).image(
+        job,
+        new Uint8Array([42])
+      )
+    ).rejects.toThrow('QQ upload returned no image');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  }
+);
+
+test('an image at the upload limit sends the returned file_info to the group', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockResolvedValueOnce(Response.json({ file_info: 'uploaded-media' }))
+    .mockResolvedValueOnce(Response.json({}));
+  await new QQClient(env, AbortSignal.timeout(5000)).image(
+    job,
+    new Uint8Array(5 * 1024 * 1024)
+  );
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const [url, init] = fetch.mock.calls[2];
+  expect(url).toBe('https://api.sgroup.qq.com/v2/groups/group/messages');
+  expect(JSON.parse(init?.body as string)).toEqual({
+    msg_id: 'msg',
+    msg_seq: 1,
+    msg_type: 7,
+    media: { file_info: 'uploaded-media' }
+  });
 });
