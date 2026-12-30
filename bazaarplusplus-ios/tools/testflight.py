@@ -2,12 +2,14 @@
 """Archive and verify the device app, then upload it to App Store Connect."""
 import argparse
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import app_metadata
 
@@ -32,7 +34,13 @@ def parse_args(argv=None):
     parser.add_argument('--archive-only', action='store_true', help='verify the archive without uploading')
     parser.add_argument('--team-id', help='defaults to DEVELOPMENT_TEAM in app/Signing.local.xcconfig')
     parser.add_argument('--out-dir', type=Path, default=ROOT / 'build/testflight')
+    parser.add_argument('--auth-key-path', type=Path, help='App Store Connect private key (.p8)')
+    parser.add_argument('--auth-key-id', help='App Store Connect key ID')
+    parser.add_argument('--auth-key-issuer-id', help='App Store Connect issuer ID')
+    parser.add_argument('--use-xcode-account', action='store_true', help='ignore configured API keys')
     args = parser.parse_args(argv)
+    if args.use_xcode_account and any(value is not None for value in cli_auth(args)):
+        parser.error('--use-xcode-account cannot be combined with --auth-key-*')
     if args.revision is not None:
         if args.revision < 1:
             parser.error('--revision must be >= 1')
@@ -41,6 +49,76 @@ def parse_args(argv=None):
     if args.skip_build and (args.mod_dir or args.game_app):
         parser.error('--skip-build reuses staged content and cannot take --mod-dir or --game-app')
     return args
+
+
+def cli_auth(args):
+    return args.auth_key_id, args.auth_key_issuer_id, args.auth_key_path
+
+
+def auth_fields(values):
+    return values.get('APPLE_API_KEY'), values.get('APPLE_API_ISSUER'), values.get('APPLE_API_KEY_PATH')
+
+
+def configured_auth(args, env):
+    fields = cli_auth(args)
+    if any(value is not None for value in fields):
+        return fields
+    fields = auth_fields(env)
+    if any(fields):
+        return fields
+
+    if env.get('BPP_SIGNING_SECRETS_DIR'):
+        staged = Path(env['BPP_SIGNING_SECRETS_DIR'])
+
+        def read(name):
+            path = staged / name
+            return path.read_text().strip() if path.is_file() else ''
+
+        key, issuer, path = read('apple-api-key'), read('apple-api-issuer'), read('apple-api-key-path')
+        if key or issuer or path:
+            return key, issuer, staged / (path or f'AuthKey_{key}.p8')
+
+    home = Path(env.get('BPP_CONFIG_HOME') or Path.home() / '.config/bazaarplusplus')
+    config = home / 'config.toml'
+    if config.is_file():
+        try:
+            signing = tomllib.loads(config.read_text()).get('signing', {})
+        except (tomllib.TOMLDecodeError, UnicodeError):
+            raise ValueError(f'Invalid TOML in {config}') from None
+        if not isinstance(signing, dict):
+            raise ValueError(f'Invalid [signing] table in {config}')
+        fields = auth_fields(signing)
+        if any(value is not None and not isinstance(value, str) for value in fields):
+            raise ValueError(f'Invalid App Store Connect fields in {config}')
+        key, issuer, path = fields
+        if any(fields):
+            return key, issuer, home / (path or f'keys/AuthKey_{key}.p8')
+    return None
+
+
+def resolve_auth_args(args, env=None):
+    if args.use_xcode_account:
+        return []
+    fields = configured_auth(args, os.environ if env is None else env)
+    if fields is None:
+        return []
+    key, issuer, path = fields
+    if not (key and issuer and path):
+        raise ValueError('Provide App Store Connect key ID, issuer ID and key path together')
+    if not re.fullmatch(r'[A-Za-z0-9]+', key):
+        raise ValueError('Invalid App Store Connect key ID')
+    if not re.fullmatch(r'[0-9A-Fa-f-]+', issuer):
+        raise ValueError('Invalid App Store Connect issuer ID')
+    key_path = Path(path)
+    try:
+        regular_file = key_path.is_file()
+        resolved = key_path.resolve()
+    except (OSError, ValueError):
+        raise ValueError('Cannot access App Store Connect key file') from None
+    if not regular_file:
+        raise ValueError('App Store Connect key path must point to a regular file')
+    return ['-authenticationKeyPath', str(resolved), '-authenticationKeyID', key,
+            '-authenticationKeyIssuerID', issuer]
 
 
 def signing_team(config):
@@ -110,6 +188,7 @@ def main(argv=None):
     args = parse_args(argv)
     short_version = app_metadata.resolve_testflight_short_version(
         args.short_version, allow_change=args.allow_short_version_change)
+    auth_args = resolve_auth_args(args)
     team = args.team_id or signing_team(ROOT / 'app/Signing.local.xcconfig')
     device = ROOT / 'build/ios/device'
     if not args.skip_build:
@@ -137,7 +216,7 @@ def main(argv=None):
     subprocess.run(['xcodebuild', 'archive', '-project', str(ROOT / 'app/BazaarPlusPlus.xcodeproj'),
                     '-scheme', 'BazaarPlusPlus', '-configuration', 'Release', '-sdk', 'iphoneos',
                     '-destination', 'generic/platform=iOS', '-archivePath', str(archive),
-                    '-allowProvisioningUpdates', 'ARCHS=arm64', 'CODE_SIGN_STYLE=Automatic',
+                    '-allowProvisioningUpdates', *auth_args, 'ARCHS=arm64', 'CODE_SIGN_STYLE=Automatic',
                     f'DEVELOPMENT_TEAM={team}', *app_metadata.xcode_version_settings(short_version, build_number)],
                    check=True)
     shutil.copytree(dsym, archive / 'dSYMs' / dsym.name, dirs_exist_ok=True)
@@ -153,11 +232,14 @@ def main(argv=None):
     }))
     subprocess.run(['xcodebuild', '-exportArchive', '-archivePath', str(archive),
                     '-exportPath', str(out / 'export'), '-exportOptionsPlist', str(options),
-                    '-allowProvisioningUpdates'], check=True)
+                    '-allowProvisioningUpdates', *auth_args], check=True)
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except subprocess.CalledProcessError as exc:
+        # CalledProcessError includes the entire command, including authentication arguments.
+        raise SystemExit(f'{exc.cmd[0]} failed with exit code {exc.returncode}') from None
+    except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc

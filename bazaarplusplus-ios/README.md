@@ -34,6 +34,13 @@ python3 tools/build.py device
 
 `just ios::ipa` 把已签名的真机包压成侧载用的 IPA，保留现有签名。`just ios::testflight` 会构建并签名归档，校验通过后默认上传到 App Store Connect。只想检查归档时加 `--archive-only`。请只上传有权分发的内容。
 
+后台归档和上传可用 App Store Connect API Key，无需访问 Xcode 登录账户的钥匙串。脚本按以下顺序选用第一组有配置的凭据，缺项时在构建前报错，不跨组补齐。未配置时使用 Xcode 已登录的账户。可用 `--use-xcode-account` 忽略自动配置，不能与 `--auth-key-*` 同用。
+
+1. 命令行 `--auth-key-id`、`--auth-key-issuer-id`、`--auth-key-path`。
+2. 环境变量 `APPLE_API_KEY`、`APPLE_API_ISSUER`、`APPLE_API_KEY_PATH`。
+3. `BPP_SIGNING_SECRETS_DIR` 下的 `apple-api-key`、`apple-api-issuer`、`apple-api-key-path`，私钥默认在该目录的 `AuthKey_<key_id>.p8`。
+4. `BPP_CONFIG_HOME`（默认 `~/.config/bazaarplusplus`）下 `config.toml` 的 `[signing]`，字段与环境变量同名，私钥默认在 `keys/AuthKey_<key_id>.p8`。
+
 TestFlight 的短版本（`CFBundleShortVersionString`）固定为 `6.8.0`，内嵌模组仍跟随仓库根目录的 `VERSION`。更改短版本会触发 Apple 外部测试复审，因此通过 `--short-version` 或 `BPP_IOS_SHORT_VERSION` 指定其他版本时，必须同时传入 `--allow-short-version-change`。
 
 构建号（`CFBundleVersion`）默认为 `<gameBuild>.<modCode>[.<revision>]`。游戏版本 `1.0.13639-prod` 取末段 `13639`，模组版本 `6.9.2` 按 `主版本 × 10000 + 次版本 × 100 + 补丁号` 编为 `60902`，得到 `13639.60902`。主版本从 1 起，次版本和补丁号各为 0–99。同一游戏和模组版本再次上传时，从 `--revision 1` 开始递增，首次修订为 `13639.60902.1`。
