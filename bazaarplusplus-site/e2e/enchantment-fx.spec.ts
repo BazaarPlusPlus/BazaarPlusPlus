@@ -157,3 +157,78 @@ test('a visible face recovers after context loss and releases its backing store 
   }, sampleMaterial);
   expect(result).toEqual({ first: 400, fallback: 0, second: 400, closed: 0 });
 });
+
+test('all 16 enchantments compile and link against the production vertex shader', async ({
+  page
+}) => {
+  const bundle = execFileSync(
+    'bun',
+    ['build', '../packages/ui/src/game/enchantment-fx/program.ts'],
+    { encoding: 'utf8' }
+  );
+  await page.route('**/fx-program/**', (route) =>
+    route.fulfill(
+      route.request().url().endsWith('.js')
+        ? { contentType: 'application/javascript', body: bundle }
+        : { contentType: 'text/html', body: '<canvas></canvas>' }
+    )
+  );
+  await page.goto('/fx-program/');
+  const results = await page.evaluate(async (material) => {
+    const path = './program.js';
+    const { vertex, fragment } = (await import(
+      path
+    )) as typeof import('../../packages/ui/src/game/enchantment-fx/program');
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+    const compile = (type: number, source: string) => {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      return shader;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vertex);
+    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS))
+      throw new Error(gl.getShaderInfoLog(vs) ?? 'vertex compilation failed');
+    const names = Object.keys(material.keywords) as Array<
+      keyof FxMaterial['keywords']
+    >;
+    return Promise.all(
+      names.map(async (name) => {
+        const tiny = name === 'Tiny';
+        if (tiny) {
+          material.keywords.Tiny!.tiny = material.keywords.Tiny!.tiny.map((k) =>
+            k === '_CRDSIZE_SMALL' ? '_CRDSIZE_MEDIUM' : k
+          );
+        }
+        const code = await fragment(
+          tiny ? { ...material, size: 'medium' } : material,
+          name,
+          tiny
+        );
+        if (!code) throw new Error('No fragment for ' + name);
+        const fs = compile(gl.FRAGMENT_SHADER, code);
+        const program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        const status = {
+          name,
+          compiled: gl.getShaderParameter(fs, gl.COMPILE_STATUS),
+          linked: gl.getProgramParameter(program, gl.LINK_STATUS),
+          log: [gl.getShaderInfoLog(fs), gl.getProgramInfoLog(program)].join(
+            ' '
+          )
+        };
+        gl.deleteProgram(program);
+        gl.deleteShader(fs);
+        return status;
+      })
+    );
+  }, sampleMaterial);
+  expect(results).toHaveLength(16);
+  for (const result of results)
+    expect(result, result.name + ' ' + result.log).toMatchObject({
+      compiled: true,
+      linked: true
+    });
+});

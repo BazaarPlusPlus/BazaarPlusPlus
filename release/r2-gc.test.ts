@@ -1,6 +1,6 @@
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import { managedChunkKey } from './managed-payload-chunks.ts';
-import { planGc, executeGc } from './r2-gc.ts';
+import { planGc, executeGc, cliMain } from './r2-gc.ts';
 import { interopManifestKey, readGameLibsLock } from './snapshot-lock.ts';
 import type { GameLibsLock } from './snapshot-lock.ts';
 import type {
@@ -32,7 +32,10 @@ class MemoryAdmin implements R2BucketAdmin {
         summary: {
           key: entry.key,
           size: entry.size ?? bytes.length,
-          lastModified: entry.lastModified ?? new Date('2026-01-01T00:00:00Z')
+          lastModified:
+            entry.lastModified === undefined
+              ? new Date('2026-01-01T00:00:00Z')
+              : entry.lastModified
         }
       });
     }
@@ -80,7 +83,8 @@ test('public GC preserves references and the ninety-day age guard', async () => 
   const referenced = 'text-en-12345678901234567890.json';
   const fx = 'fx-12345678901234567890.json';
   const texture = 'tex-12345678901234567890.webp';
-  const chunk = 'a'.repeat(64);
+  const compressed = 'a'.repeat(64);
+  const raw = 'b'.repeat(64);
   const store = new MemoryAdmin([
     {
       key: 'card-art/index.json',
@@ -112,12 +116,16 @@ test('public GC preserves references and the ninety-day age guard', async () => 
         'managed',
         'payload.chunks.txt'
       ].join('/'),
-      bytes: `chunk ${chunk} 1 ${chunk} 2\n`,
+      bytes: `chunk ${raw} 87 ${compressed} 42\n`,
       lastModified: old
     },
-    { key: 'installer/' + managedChunkKey(chunk), size: 16, lastModified: old },
     {
-      key: 'installer/managed/chunks/bb/' + 'b'.repeat(64) + '.deflate',
+      key: 'installer/' + managedChunkKey(compressed),
+      size: 16,
+      lastModified: old
+    },
+    {
+      key: 'installer/' + managedChunkKey(raw),
       size: 17,
       lastModified: old
     },
@@ -130,7 +138,7 @@ test('public GC preserves references and the ninety-day age guard', async () => 
   });
   expect(manifest.candidates.map(({ key }) => key)).toEqual([
     'card-art/bbbbbbbbbbbbbbbbbbbb.webp',
-    'installer/managed/chunks/bb/' + 'b'.repeat(64) + '.deflate'
+    'installer/' + managedChunkKey(raw)
   ]);
   expect(manifest.kept.map(({ key }) => key)).toEqual(
     expect.arrayContaining([
@@ -139,11 +147,16 @@ test('public GC preserves references and the ninety-day age guard', async () => 
       `card-art/${fx}`,
       `card-art/${texture}`,
       'card-art/cccccccccccccccccccc.webp',
-      'installer/' + managedChunkKey(chunk),
+      'installer/' + managedChunkKey(compressed),
       'game-status/latest.json'
     ])
   );
   expect(manifest.candidateBytes).toBe(31);
+  await executeGc(manifest, store);
+  expect(store.deleted).toContain('installer/' + managedChunkKey(raw));
+  expect(store.objects.has('installer/' + managedChunkKey(compressed))).toBe(
+    true
+  );
 });
 
 test('game-libs keeps the locked manifest and one previous family version', async () => {
@@ -250,4 +263,116 @@ test('--apply executes exactly the planned deletion manifest', async () => {
   const applied = await executeGc(planned, store);
   expect(applied.dryRun).toBe(false);
   expect(store.deleted).toEqual(['card-art/aaaaaaaaaaaaaaaaaaaa.webp']);
+});
+
+const art = 'card-art/aaaaaaaaaaaaaaaaaaaa.webp';
+const now = new Date('2026-12-21T00:00:00Z');
+
+test('GC follows the opaque token and considers both pages', async () => {
+  const store = new MemoryAdmin([
+    { key: 'card-art/index.json', bytes: '{}' },
+    { key: art, lastModified: old }
+  ]);
+  const { objects } = await store.list();
+  const list = vi
+    .spyOn(store, 'list')
+    .mockResolvedValueOnce({
+      objects: objects.slice(0, 1),
+      isTruncated: true,
+      nextContinuationToken: 'opaque/+=&'
+    })
+    .mockResolvedValueOnce({
+      objects: objects.slice(1),
+      isTruncated: false,
+      nextContinuationToken: null
+    });
+  const manifest = await planGc('public', { store, now });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list).toHaveBeenNthCalledWith(2, {
+    prefix: '',
+    continuationToken: 'opaque/+=&'
+  });
+  expect(manifest.kept.map((x) => x.key)).toEqual(['card-art/index.json']);
+  expect(manifest.candidates.map((x) => x.key)).toEqual([art]);
+});
+
+test('a truncated listing without a token aborts before deletion', async () => {
+  const store = new MemoryAdmin([{ key: art, lastModified: old }]);
+  vi.spyOn(store, 'list').mockResolvedValueOnce({
+    ...(await store.list()),
+    isTruncated: true
+  });
+  await expect(
+    cliMain(['--bucket=public', '--apply'], { store })
+  ).rejects.toThrow('without a continuation token');
+  expect(store.deleted).toEqual([]);
+});
+
+test.each([false, true])(
+  'missing card reference aborts apply (index present: %s)',
+  async (hasIndex) => {
+    const fx = 'fx-12345678901234567890.json';
+    const store = new MemoryAdmin([
+      { key: art, lastModified: old },
+      ...(hasIndex
+        ? [{ key: 'card-art/index.json', bytes: JSON.stringify({ fx }) }]
+        : [])
+    ]);
+    await expect(
+      cliMain(['--bucket=public', '--apply'], { store })
+    ).rejects.toThrow(hasIndex ? fx : 'card-art/index.json');
+    expect(store.deleted).toEqual([]);
+  }
+);
+
+test('unknown modification times protect both chunks and card art', async () => {
+  const chunk = 'installer/' + managedChunkKey('c'.repeat(64));
+  const store = new MemoryAdmin([
+    { key: 'card-art/index.json', bytes: '{}' },
+    { key: art, lastModified: null },
+    { key: chunk, lastModified: null }
+  ]);
+  const manifest = await planGc('public', { store, now });
+  expect(manifest.kept.map((x) => x.key)).toEqual(
+    expect.arrayContaining([art, chunk])
+  );
+  expect(manifest.candidates).toEqual([]);
+});
+
+test('a platform pointer pins chunks beyond the three newest releases', async () => {
+  const store = new MemoryAdmin([
+    { key: 'installer/latest/windows.json', bytes: '{"version":"1.0.0"}' },
+    ...[1, 2, 3, 4, 10].flatMap((v) => {
+      const sha = v.toString(16).repeat(64);
+      return [
+        {
+          key: `installer/${v}.0.0/windows/payload.chunks.txt`,
+          bytes: `chunk ${'f'.repeat(64)} 87 ${sha} 42\n`
+        },
+        { key: 'installer/' + managedChunkKey(sha), lastModified: old }
+      ];
+    })
+  ]);
+  const manifest = await planGc('public', { store, now });
+  expect(manifest.candidates.map((x) => x.key)).toEqual([
+    'installer/' + managedChunkKey('2'.repeat(64))
+  ]);
+});
+
+test.each(['keep-previous', 'keep-releases', 'min-age-days'])(
+  'rejects negative --%s',
+  async (flag) => {
+    await expect(
+      cliMain(['--bucket=public', `--${flag}=-1`], {
+        store: new MemoryAdmin([])
+      })
+    ).rejects.toThrow(`--${flag} must be a non-negative integer`);
+  }
+);
+test('rejects conflicting modes', async () => {
+  await expect(
+    cliMain(['--bucket=public', '--apply', '--dry-run'], {
+      store: new MemoryAdmin([])
+    })
+  ).rejects.toThrow('--apply and --dry-run cannot be used together');
 });

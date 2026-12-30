@@ -18,7 +18,11 @@ afterEach(() => {
   vi.mocked(render).mockReset();
   vi.mocked(openBrowser).mockClear();
 });
-async function fixture(account = 'golden-account', index = 902) {
+async function fixture(
+  account = 'golden-account',
+  index = 902,
+  screenshot = new Uint8Array()
+) {
   let payload = Buffer.from(encoded.trim(), 'base64');
   if (account !== 'golden-account') {
     // Replace the MessagePack fixstr in Run slot 2, including its length prefix.
@@ -38,6 +42,16 @@ async function fixture(account = 'golden-account', index = 902) {
     );
   }
   const manifest = {
+    ...(screenshot.length
+      ? {
+          screenshot: {
+            offset: payload.length,
+            length: screenshot.length,
+            content_type: 'image/jpeg',
+            sha256: await digest(screenshot)
+          }
+        }
+      : {}),
     bundle_version: 6,
     bundle_id: `01J${String(index).padStart(23, '0')}`,
     run: {
@@ -53,13 +67,16 @@ async function fixture(account = 'golden-account', index = 902) {
     }
   };
   const header = new TextEncoder().encode(JSON.stringify(manifest));
-  const bytes = new Uint8Array(16 + header.length + payload.length);
+  const bytes = new Uint8Array(
+    16 + header.length + payload.length + screenshot.length
+  );
   bytes.set(new TextEncoder().encode('BPPBNDL6'));
   const view = new DataView(bytes.buffer);
   view.setUint32(8, 6);
   view.setUint32(12, header.length);
   bytes.set(header, 16);
   bytes.set(payload, 16 + header.length);
+  bytes.set(screenshot, 16 + header.length + payload.length);
   const ref: BundleRef = {
     bundle_id: manifest.bundle_id,
     run_id: 'payload-run',
@@ -434,4 +451,34 @@ test.each([
   await env.DB.prepare('DELETE FROM bindings WHERE member_openid=?1')
     .bind(memberId)
     .run();
+});
+
+test('checks screenshot integrity even when the outer digest matches', async () => {
+  const { bytes, ref } = await fixture(
+    'golden-account',
+    903,
+    new Uint8Array([255, 216, 255, 217])
+  );
+  expect((await decodeBundle(bytes, ref, 'golden-account')).hero).toBe(
+    'Vanessa'
+  );
+  bytes[bytes.length - 1] ^= 1;
+  await expect(
+    decodeBundle(
+      bytes,
+      { ...ref, sha256: await digest(bytes) },
+      'golden-account'
+    )
+  ).rejects.toThrow('Segment digest mismatch');
+});
+test('rejects unclaimed bytes after valid segments', async () => {
+  const { bytes, ref } = await fixture();
+  const longer = new Uint8Array([...bytes, 42]);
+  await expect(
+    decodeBundle(
+      longer,
+      { ...ref, sha256: await digest(longer) },
+      'golden-account'
+    )
+  ).rejects.toThrow('Trailing Bundle bytes');
 });

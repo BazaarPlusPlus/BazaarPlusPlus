@@ -77,6 +77,7 @@ The machine-readable owner is [`contracts/mod-api-errors.json`](../contracts/mod
 | 401 | `invalid_verification_code` | `false` | Verification code is invalid, expired, or exceeded max attempts |
 | 403 | `insufficient_scope` | `false` | Service token does not grant access to the route |
 | 403 | `captcha_failed` | `false` | Turnstile token is missing, invalid, spent, or from another host |
+| 403 | `forbidden_origin` | `false` | POST Origin is missing or not allowed for the request host |
 | 404 | `not_found` | `false` | Unknown route, or a Run the signed-in account does not own |
 | 405 | `method_not_allowed` | `false` | Unsupported method on a known route |
 | 409 | `bundle_id_conflict` | `false` | Bundle identity has different bytes |

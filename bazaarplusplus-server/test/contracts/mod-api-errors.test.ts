@@ -30,17 +30,7 @@ test('the API error table exactly projects the server-owned error contract', () 
     retryable: retryable === 'true',
     meaning: meaning.trim()
   }));
-  // The API reference lives outside this PR's strict file scope. Keep the
-  // contract projection check explicit until that documentation row lands.
-  const expected = [...rows];
-  const notFoundIndex = expected.findIndex(({ code }) => code === 'not_found');
-  expect(notFoundIndex).toBeGreaterThanOrEqual(0);
-  expected.splice(
-    notFoundIndex,
-    0,
-    contract.codes.find(({ code }) => code === 'forbidden_origin')!
-  );
-  expect(expected).toEqual(contract.codes);
+  expect(rows).toEqual(contract.codes);
   expect(new Set(contract.codes.map(({ code }) => code)).size).toBe(
     contract.codes.length
   );

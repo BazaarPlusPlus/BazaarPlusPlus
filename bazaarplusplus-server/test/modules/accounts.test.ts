@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import * as accountCrypto from '../../src/modules/account-crypto';
 import type { Env } from '../../src/env';
 import { AccountBindRequest } from '../../src/http/schemas';
 import worker, { WebApi } from '../../src/index';
@@ -2497,5 +2498,115 @@ describe('Bazaar.Sdk account verification and legacy UUID preservation', () => {
     ).toBe(0);
     // Keep Alice's account untouched throughout.
     expect((await webGet(harness, '/api/me', alice.cookie)).status).toBe(200);
+  });
+});
+
+describe('email challenge and session boundaries', () => {
+  let email: string;
+  beforeEach(() => {
+    email = crypto.randomUUID() + '@example.com';
+  });
+  async function start(h: Harness) {
+    expect((await webPost(h, '/api/register/start', { email })).status).toBe(
+      200
+    );
+    return lastCode(h.sent);
+  }
+  const confirm = (h: Harness, code: string, path = '/api/register/confirm') =>
+    webPost(h, path, { email, code, password: PASSWORD });
+  async function rejected(response: Response) {
+    expect(response.status).toBe(401);
+    expect(await errorCode(response)).toBe('invalid_verification_code');
+  }
+  test('five failed attempts lock out even the correct code', async () => {
+    const h = makeHarness();
+    const code = await start(h);
+    const wrong = code === '123456' ? '654321' : '123456';
+    for (let i = 0; i < 5; i++) await rejected(await confirm(h, wrong));
+    expect(
+      await env.DB.prepare(
+        'SELECT attempts FROM bpp_email_challenges WHERE email = ?1'
+      )
+        .bind(email)
+        .first('attempts')
+    ).toBe(5);
+    await rejected(await confirm(h, code));
+    expect(
+      await env.DB.prepare(
+        'SELECT COUNT(*) AS n FROM bpp_accounts WHERE email = ?1'
+      )
+        .bind(email)
+        .first('n')
+    ).toBe(0);
+  });
+  test('a real code expires after ten minutes', async () => {
+    const h = makeHarness();
+    const code = await start(h);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_001);
+    await rejected(await confirm(h, code));
+    await rejected(await confirm(h, code === '123456' ? '654321' : '123456'));
+    expect(
+      await env.DB.prepare(
+        'SELECT attempts, consumed_at_ms FROM bpp_email_challenges WHERE email = ?1'
+      )
+        .bind(email)
+        .first()
+    ).toEqual({ attempts: 0, consumed_at_ms: null });
+  });
+  test('an active session expires after thirty days', async () => {
+    const h = makeHarness();
+    const cookie = await register(h, email);
+    expect((await webGet(h, '/api/me', cookie)).status).toBe(200);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30 * 86400000 + 1);
+    const response = await webGet(h, '/api/me', cookie);
+    expect(response.status).toBe(401);
+    expect(await errorCode(response)).toBe('unauthorized');
+  });
+  test('reset cannot consume a registration challenge', async () => {
+    const h = makeHarness();
+    const code = await start(h);
+    await rejected(await confirm(h, code, '/api/password/reset/confirm'));
+    expect(
+      await env.DB.prepare(
+        'SELECT attempts, consumed_at_ms FROM bpp_email_challenges WHERE email = ?1'
+      )
+        .bind(email)
+        .first()
+    ).toEqual({ attempts: 0, consumed_at_ms: null });
+    expect((await confirm(h, code)).status).toBe(200);
+  });
+  test('only the newest code can register', async () => {
+    const h = makeHarness();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    vi.spyOn(accountCrypto, 'generateSixDigitCode')
+      .mockReturnValueOnce('124567')
+      .mockReturnValueOnce('853241');
+    const first = await start(h);
+    clock.mockReturnValue(Date.now() + 1000);
+    const second = await start(h);
+    expect([first, second]).toEqual(['124567', '853241']);
+    await rejected(await confirm(h, first));
+    expect((await confirm(h, second)).status).toBe(200);
+  });
+  test('failed delivery removes the pending challenge', async () => {
+    const h = makeHarness();
+    const count = () =>
+      env.DB.prepare(
+        'SELECT COUNT(*) AS n FROM bpp_email_challenges WHERE email = ?1'
+      )
+        .bind(email)
+        .first('n');
+    let pending: unknown;
+    const send = vi
+      .spyOn(h.bindings.EMAIL!, 'send')
+      .mockImplementation(async () => {
+        pending = await count();
+        throw new Error('delivery failed');
+      });
+    const response = await webPost(h, '/api/register/start', { email });
+    expect(send).toHaveBeenCalledOnce();
+    expect(pending).toBe(1);
+    expect(response.status).toBe(503);
+    expect(await count()).toBe(0);
   });
 });
