@@ -783,3 +783,96 @@ test('copyImmutable retries transient failures and settles 412 or lost responses
     'Immutable release object differs: dst'
   );
 });
+
+test('SigV4 authenticates canonical list, conditional PUT and CopyObject requests', async () => {
+  const fetchImpl = vi
+    .fn<FetchImpl>()
+    .mockResolvedValueOnce(
+      new Response(
+        '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>'
+      )
+    )
+    .mockResolvedValueOnce(new Response(''))
+    .mockResolvedValueOnce(new Response('<CopyObjectResult/>'));
+  const options = { ...credentials, bucket: 'test-bucket', fetchImpl };
+  await createR2BucketAdmin(options).list({
+    prefix: 'card art/',
+    continuationToken: 'a&b/c'
+  });
+  const store = createR2Store(options);
+  await createR2Store({
+    ...options,
+    bucket: 'bazaarplusplus-public',
+    prefix: ''
+  }).put('installer/latest.json', Buffer.from('payload'), {
+    ifMatch: '"v1"',
+    cacheControl: 'max-age=42'
+  });
+  await store.copy('source (1).bin', 'copy');
+  const host = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com';
+  const date = '20260919T000000Z';
+  const scope = '20260919/auto/s3/aws4_request';
+  let key: Buffer = Buffer.from('AWS4test-secret');
+  for (const part of scope.split('/'))
+    key = crypto.createHmac('sha256', key).update(part).digest();
+  const empty = sha256('');
+  const payload = sha256('payload');
+  const vectors = [
+    [
+      'GET',
+      '/test-bucket/',
+      'continuation-token=a%26b%2Fc&list-type=2&prefix=card%20art%2F',
+      empty,
+      [`host:${host}`, `x-amz-content-sha256:${empty}`, `x-amz-date:${date}`]
+    ],
+    [
+      'PUT',
+      '/bazaarplusplus-public/installer/latest.json',
+      '',
+      payload,
+      [
+        'cache-control:max-age=42',
+        'content-type:application/octet-stream',
+        `host:${host}`,
+        'if-match:"v1"',
+        `x-amz-content-sha256:${payload}`,
+        `x-amz-date:${date}`,
+        `x-amz-meta-sha256:${payload}`
+      ]
+    ],
+    [
+      'PUT',
+      '/test-bucket/copy',
+      '',
+      empty,
+      [
+        'cf-copy-destination-if-none-match:*',
+        `host:${host}`,
+        `x-amz-content-sha256:${empty}`,
+        'x-amz-copy-source:/test-bucket/source%20%281%29.bin',
+        `x-amz-date:${date}`,
+        'x-amz-metadata-directive:COPY'
+      ]
+    ]
+  ] as const;
+  for (const [i, [method, uri, query, hash, headers]] of vectors.entries()) {
+    const [url, request] = fetchImpl.mock.calls[i]!;
+    expect(url).toBe('https://' + host + uri + (query ? '?' + query : ''));
+    expect(request.method).toBe(method);
+    const names = headers.map((line) => line.split(':')[0]).join(';');
+    for (const line of headers)
+      expect(request.headers[line.slice(0, line.indexOf(':'))]).toBe(
+        line.slice(line.indexOf(':') + 1)
+      );
+    const canonical = [method, uri, query, ...headers, '', names, hash].join(
+      '\n'
+    );
+    const signature = crypto
+      .createHmac('sha256', key)
+      .update(['AWS4-HMAC-SHA256', date, scope, sha256(canonical)].join('\n'))
+      .digest('hex');
+    expect(request.headers.authorization).toBe(
+      `AWS4-HMAC-SHA256 Credential=test-access/${scope}, SignedHeaders=${names}, Signature=${signature}`
+    );
+  }
+});
