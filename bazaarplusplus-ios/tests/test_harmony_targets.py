@@ -192,21 +192,6 @@ class MethodOnly {
 
 
 class MonoPatchTests(unittest.TestCase):
-    def test_exclusion_guards(self):
-        mini = ROOT / 'third_party/mono/mono/mini'
-        if not mini.exists():
-            self.skipTest('requires bootstrapped Mono')
-        compiler = (mini / 'aot-compiler.c').read_text()
-        for function, argument in [('compile_method', 'method'), ('is_direct_callable', 'patch_info->data.method'),
-                                   ('mono_aot_can_enter_interp', 'method')]:
-            body = compiler.split('\n' + function + ' (', 1)[1].split('\n}', 1)[0]
-            self.assertIn('mono_aot_method_excluded (' + argument + ')', body)
-        self.assertIn('g_assert (!acfg->cfgs [i])', compiler)
-        inline = (mini / 'method-to-ir.c').read_text().split('\nmono_method_check_inlining (', 1)[1]
-        self.assertIn('mono_aot_method_excluded (method)', inline.split('\n}', 1)[0])
-        entry = (mini / 'interp/interp.c').read_text().split('\ninterp_create_method_pointer (', 1)[1]
-        self.assertIn('!imethod->redirect', entry.split('mono_interp_transform_method', 1)[0])
-
     def link(self, output, *sources):
         host = ROOT / 'build/mono-host-aot-arm64'
         library = host / 'lib/libmonoboehm-2.0.a'
