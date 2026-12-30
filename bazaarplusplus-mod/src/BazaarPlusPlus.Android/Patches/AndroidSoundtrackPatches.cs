@@ -12,7 +12,10 @@ internal static class AndroidSoundtrackLoadPatch
     [HarmonyPrefix]
     private static bool Prefix(SoundManager __instance, SoundtrackSO BoardSoundtrack)
     {
-        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+        if (
+            AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+            || !AndroidSoundtrackPatchGate.IsActive
+        )
             return true;
         try
         {
@@ -33,7 +36,10 @@ internal static class AndroidSoundtrackPlayTrackPatch
     [HarmonyPostfix]
     private static void Postfix(SoundManager __instance, uint index)
     {
-        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+        if (
+            AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+            || !AndroidSoundtrackPatchGate.IsActive
+        )
             return;
         try
         {
@@ -52,7 +58,10 @@ internal static class AndroidSoundtrackUnloadPatch
     [HarmonyPostfix]
     private static void Postfix(SoundManager __instance)
     {
-        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+        if (
+            AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+            || !AndroidSoundtrackPatchGate.IsActive
+        )
             return;
         try
         {
@@ -71,7 +80,10 @@ internal static class AndroidSoundMenuAudioPatch
     [HarmonyPostfix]
     private static void Postfix(SoundMenuHandler __instance)
     {
-        if (AndroidPatchHost.Mode != AndroidPatchMode.Enabled)
+        if (
+            AndroidPatchHost.Mode != AndroidPatchMode.Enabled
+            || !AndroidSoundtrackPatchGate.IsActive
+        )
             return;
         try
         {

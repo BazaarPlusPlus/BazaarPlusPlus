@@ -101,18 +101,41 @@ internal sealed class AndroidReplayMusic : IReplayMusicPlayer
             else
             {
                 var track = manager.PlayingSoundTrackSO?.PVEMusicTrack;
-                if (
-                    track == null
-                    || track.EventReference.IsNull
-                    || !await EnsureBankAsync(
-                        manager,
-                        FModBank.EBankType.Music,
-                        track.BankName,
-                        track.BankAssetName,
-                        releaseOnExit: true
-                    )
-                )
+                if (track == null || track.EventReference.IsNull)
                     return;
+                AndroidSoundtrackWindowController.ProtectExternalMusicBankPair(
+                    track.BankName,
+                    track.BankAssetName
+                );
+                var protectedBySession = false;
+                try
+                {
+                    if (
+                        !await EnsureBankAsync(
+                            manager,
+                            FModBank.EBankType.Music,
+                            track.BankName,
+                            track.BankAssetName,
+                            releaseOnExit: true
+                        )
+                    )
+                        return;
+                    Session.ReleaseOnExit(() =>
+                        AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
+                            track.BankName,
+                            track.BankAssetName
+                        )
+                    );
+                    protectedBySession = true;
+                }
+                finally
+                {
+                    if (!protectedBySession)
+                        AndroidSoundtrackWindowController.ReleaseExternalMusicBankPair(
+                            track.BankName,
+                            track.BankAssetName
+                        );
+                }
             }
             Session.BeginCombat(pvp);
         }

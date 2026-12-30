@@ -67,12 +67,15 @@
   Protect master, common and board banks.
 - In Enabled mode, `AndroidSoundtrackWindowController` intercepts
   `SoundManager.LoadSoundtrack`, `PlayTrack`, `UnloadSoundTrack` and
-  `SoundMenuHandler.StartMenuAudio` via shared `SoundtrackWindowPolicy` to
-  bound in-run music banks to a 2-track sliding window (active track + 5 s
-  delayed next-track preload, deferred 1 frame off FMOD callbacks) instead of
-  the native 20 s loop loading the entire playlist. Manager state is keyed by
-  native pointer, async waits run on `AndroidMainThread` via `Il2CppTasks`,
-  and residual music banks are swept on unload or menu audio entry.
+  `SoundMenuHandler.StartMenuAudio` (only when all four patches install) via
+  shared `SoundtrackWindowPolicy` to bound in-run music banks to a 2-track
+  sliding window (active track + 5 s delayed next-track preload, deferred 2
+  pump frames off FMOD callbacks) instead of the native 20 s loop loading the
+  entire playlist. Manager state is keyed by native pointer with stale-manager
+  isolation, async waits run on `AndroidMainThread` via `Il2CppTasks` (no
+  early bank-load timeout), replay PvE music pairs are externally protected,
+  initial track playback yields to active combat audio, failed initial loads
+  roll back, and residual music banks are swept on unload or menu audio entry.
 - Debug-only `DevOverrides` access to `DevLoginMailbox` goes via
   `GameSession.prepare`. `AndroidDevLogin` waits for a bound form, submits
   once and reports request ID, process and version after `PlayNowValidated`
