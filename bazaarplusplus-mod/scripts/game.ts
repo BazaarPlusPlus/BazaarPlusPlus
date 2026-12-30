@@ -283,6 +283,10 @@ async function main(argv: readonly string[]): Promise<number> {
       return cmdDecompile(rest, process.env);
     case 'snapshot':
       return cmdSnapshot(process.env);
+    case 'bump-android-toolchain':
+      return gameLibsMain([command, '--tag', ...rest]);
+    case 'clean-game-libs':
+      return gameLibsMain([command, ...rest]);
     case 'snapshot-android':
       return cmdSnapshotAndroid(rest, process.env);
     case 'steam-login':

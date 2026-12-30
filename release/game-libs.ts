@@ -1,3 +1,7 @@
+import {
+  bumpAndroidToolchain,
+  cleanGameLibsCache
+} from './android-toolchain.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -68,6 +72,8 @@ const log = (message: string): boolean => process.stderr.write(`${message}\n`);
 
 const usage = `Game Assembly and Interop Snapshot commands (driven by bazaarplusplus-mod/scripts/game.ts):
   bun release/game-libs.ts game-version <managed-dir>
+  bun release/game-libs.ts bump-android-toolchain --tag <tag> [--repo <owner/name>]
+  bun release/game-libs.ts clean-game-libs [--apply]
   bun release/game-libs.ts digest <managed-dir>
   bun release/game-libs.ts snapshot --managed <dir> --buildid <id> --steam-branch <branch>
   bun release/game-libs.ts steam-stale --channel <online|staging|ptr>
@@ -160,6 +166,9 @@ export async function cliMain(
       strict: true,
       allowPositionals: true,
       options: {
+        tag: { type: 'string' },
+        repo: { type: 'string' },
+        apply: { type: 'boolean' },
         managed: { type: 'string' },
         previous: { type: 'string' },
         state: { type: 'string' },
@@ -213,6 +222,22 @@ export async function cliMain(
       return apks[0];
     };
     switch (verb) {
+      case 'bump-android-toolchain':
+        await bumpAndroidToolchain({
+          workspaceRoot,
+          tag: required('tag'),
+          repo: values.repo,
+          store: gameLibsStore
+        });
+        printLine(`Updated Android toolchain to ${values.tag}`);
+        return 0;
+      case 'clean-game-libs':
+        cleanGameLibsCache({
+          workspaceRoot,
+          apply: values.apply,
+          log: printLine
+        });
+        return 0;
       case 'official-apk': {
         const result = await officialApkChanged({
           workspaceRoot,
