@@ -410,6 +410,7 @@ internal sealed class AndroidComposition
                 replay
             ),
             GameAuthReader = gameAuthReader,
+            GhostSyncService = ghostBattles,
             LaunchFullRunReplay = launchFullRunReplay,
         };
     }

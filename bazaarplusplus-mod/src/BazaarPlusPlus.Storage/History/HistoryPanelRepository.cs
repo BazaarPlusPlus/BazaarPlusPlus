@@ -569,7 +569,7 @@ public sealed partial class HistoryPanelRepository
         return connection;
     }
 
-    private static string BuildGhostLocalBattleId(string uploaderAccountId, string remoteBattleId)
+    public static string BuildGhostLocalBattleId(string uploaderAccountId, string remoteBattleId)
     {
         using var sha256 = System.Security.Cryptography.SHA256.Create();
         var input = System.Text.Encoding.UTF8.GetBytes($"{uploaderAccountId}\n{remoteBattleId}");

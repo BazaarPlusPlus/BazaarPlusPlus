@@ -10,6 +10,7 @@ public sealed class ModApiSession : IDisposable
     private readonly GhostBattleClient _ghostBattles;
     private readonly ModApiHealthClient _health;
     private readonly BppAccountClient _accounts;
+    private readonly PushRegistrationClient _pushRegistration;
     private int _disposed;
 
     private ModApiSession(HttpClient httpClient, ModApiRoutes routes)
@@ -19,6 +20,7 @@ public sealed class ModApiSession : IDisposable
         _ghostBattles = new GhostBattleClient(httpClient, routes);
         _health = new ModApiHealthClient(httpClient, routes);
         _accounts = new BppAccountClient(httpClient, routes);
+        _pushRegistration = new PushRegistrationClient(httpClient, routes);
     }
 
     public static ModApiSession? TryCreate(
@@ -89,6 +91,69 @@ public sealed class ModApiSession : IDisposable
         CancellationToken cancellationToken,
         string? sessionToken
     ) => _ghostBattles.QueryAgainstMeAsync(playerAccountId, limit, cancellationToken, sessionToken);
+
+    public Task<GhostInboxQueryResult> QueryGhostInboxAsync(
+        string sessionToken,
+        string? afterCursor,
+        int limit,
+        CancellationToken cancellationToken
+    ) => _ghostBattles.QueryInboxAsync(sessionToken, afterCursor, limit, cancellationToken);
+
+    public Task<GhostBattleResolveResult> ResolveGhostBattleAsync(
+        string sessionToken,
+        string locator,
+        CancellationToken cancellationToken
+    ) => _ghostBattles.ResolveByLocatorAsync(sessionToken, locator, cancellationToken);
+
+    public Task<GhostBattleResolveResult> ResolveGhostBattleAsync(
+        string sessionToken,
+        string uploaderAccountId,
+        string battleId,
+        string bundleId,
+        CancellationToken cancellationToken
+    ) =>
+        _ghostBattles.ResolveByCompositeAsync(
+            sessionToken,
+            uploaderAccountId,
+            battleId,
+            bundleId,
+            cancellationToken
+        );
+
+    public Task<PushRegisterResult> RegisterPushAsync(
+        PushRegisterRequest request,
+        CancellationToken cancellationToken
+    ) => _pushRegistration.RegisterAsync(request, cancellationToken);
+
+    public Task<PushRevokeResult> RevokePushByDeviceSecretAsync(
+        string installationId,
+        string generation,
+        string revokeSecret,
+        CancellationToken cancellationToken
+    ) =>
+        _pushRegistration.RevokeByDeviceSecretAsync(
+            installationId,
+            generation,
+            revokeSecret,
+            cancellationToken
+        );
+
+    public Task<PushRevokeResult> RevokePushByGameClaimAsync(
+        string gameToken,
+        string gameAccountId,
+        string platform,
+        string flavor,
+        CancellationToken cancellationToken,
+        string? authProvider = null
+    ) =>
+        _pushRegistration.RevokeByGameClaimAsync(
+            gameToken,
+            gameAccountId,
+            platform,
+            flavor,
+            cancellationToken,
+            authProvider
+        );
 
     public Task<GhostBundleDownloadResult> DownloadGhostBundleAsync(
         string downloadUrl,

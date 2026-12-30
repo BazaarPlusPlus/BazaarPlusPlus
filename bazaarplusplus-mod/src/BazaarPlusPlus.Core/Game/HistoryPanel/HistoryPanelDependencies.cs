@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.GameAuth;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Game.HistoryPanel.AccountLink;
 using BazaarPlusPlus.Game.HistoryPanel.Favorites;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.ModApi.Clients;
 
@@ -58,4 +59,6 @@ public sealed class HistoryPanelDependencies
     public HistoryFavoriteService? Favorites { get; init; }
 
     public BppGameAuthReader? GameAuthReader { get; init; }
+
+    public GhostBattleSyncService? GhostSyncService { get; init; }
 }

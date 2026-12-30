@@ -84,6 +84,7 @@ internal static class HistoryPanelFactory
                         replayService
                     ),
             GameAuthReader = BppGameAuthBridge.TryRead,
+            GhostSyncService = ghostSyncService,
         };
     }
 

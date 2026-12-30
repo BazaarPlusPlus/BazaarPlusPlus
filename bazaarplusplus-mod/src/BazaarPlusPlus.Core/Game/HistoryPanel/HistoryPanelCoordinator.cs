@@ -201,6 +201,23 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         RefreshSectionOnEntry();
     }
 
+    /// <summary>
+    /// Selects a resolved Ghost Battle in the Ghost tab without triggering the 200-row
+    /// <see cref="TrySyncGhostBattlesAsync"/> discovery sweep.
+    /// </summary>
+    public void OpenGhostBattleWithoutFullSync(string localBattleId)
+    {
+        if (string.IsNullOrWhiteSpace(localBattleId))
+            return;
+        _state.SectionMode = HistorySectionMode.Ghost;
+        _state.GhostBattleFilter = GhostBattleFilter.All;
+        _state.GhostDayMin10 = false;
+        ClearDetail();
+        ClearDeleteRunConfirmation();
+        ClearTransientStatus();
+        LoadArchive(new(AnchorId: localBattleId.Trim()), preserveSelection: false);
+    }
+
     public void SetGhostBattleFilter(GhostBattleFilter filter)
     {
         if (_state.GhostBattleFilter == filter)
