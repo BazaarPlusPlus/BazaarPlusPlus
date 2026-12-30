@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Zip the signed device build into a sideloadable IPA named after the Product Release and game build."""
+import os
 from pathlib import Path
 import plistlib
 import subprocess
@@ -15,7 +16,14 @@ def package(app, ipa):
     try:
         with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
             for path in sorted(app.rglob('*')):
-                archive.write(path, Path('Payload') / path.relative_to(app.parent))
+                name = Path('Payload') / path.relative_to(app.parent)
+                if path.is_symlink():
+                    link = zipfile.ZipInfo(name.as_posix())
+                    link.create_system = 3  # Unix symlink, with the link target as entry data.
+                    link.external_attr = path.lstat().st_mode << 16
+                    archive.writestr(link, os.readlink(os.fsencode(path)))
+                else:
+                    archive.write(path, name)
         pending.replace(ipa)
     finally:
         pending.unlink(missing_ok=True)
