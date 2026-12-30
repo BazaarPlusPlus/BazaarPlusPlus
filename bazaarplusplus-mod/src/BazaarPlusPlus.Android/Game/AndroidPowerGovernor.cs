@@ -269,7 +269,7 @@ internal sealed class AndroidPowerGovernor(
                         now,
                         preserveSmoothness,
                         BatterySaver,
-                        panel
+                        panel || _isStaticScreen
                     )
                 ) && HasMultiTouchInput()
             )

@@ -548,9 +548,12 @@ public final class HapticsBridgeTest {
         assertTrue(smallLand.amplitudes[0] < medLand.amplitudes[0] && medLand.amplitudes[0] < largeLand.amplitudes[0]);
 
         // Linear amplitude curve over [75, 255] keeps crisp ticks audible while preserving full headroom.
-        assertTrue(HapticsBridge.toWaveformAmplitude(0.05f) >= 80);
+        assertEquals(84, HapticsBridge.toWaveformAmplitude(0.0f));
+        assertEquals(84, HapticsBridge.toWaveformAmplitude(0.05f));
+        assertEquals(84, HapticsBridge.toWaveformAmplitude(Float.NaN));
+        assertEquals(165, HapticsBridge.toWaveformAmplitude(0.5f));
         assertTrue(HapticsBridge.toWaveformAmplitude(0.58f) < HapticsBridge.toWaveformAmplitude(0.72f));
-        assertTrue(HapticsBridge.toWaveformAmplitude(0.72f) >= 200);
+        assertEquals(205, HapticsBridge.toWaveformAmplitude(0.72f));
         assertEquals(255, HapticsBridge.toWaveformAmplitude(1.0f));
 
         HapticsBridge.WaveformSpec winDefault = HapticsBridge.resolveWaveform(HapticsBridge.CUE_COMBAT_IMPACT_WIN, 1.0f, 0.0f);
