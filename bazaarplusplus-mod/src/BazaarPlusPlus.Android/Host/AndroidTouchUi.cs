@@ -182,9 +182,11 @@ internal sealed class AndroidTouchUi
 
     public void LowMemory()
     {
-        if (CollectionOpen)
-            return;
-        _collectionCatalog.ReleaseForLowMemory();
+        if (!CollectionOpen)
+            _collectionCatalog.ReleaseForLowMemory();
+        BazaarPlusPlus.Android.GameInterop.CardRental.AndroidCardRental.ReleaseIdlePool(
+            "low_memory"
+        );
     }
 
     public void Tick()

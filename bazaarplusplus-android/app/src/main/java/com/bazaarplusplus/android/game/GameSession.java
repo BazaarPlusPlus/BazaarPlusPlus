@@ -41,6 +41,10 @@ public final class GameSession {
         if (!payload.isFile()) throw new IOException("Missing LemonLoader payload: " + payload);
         env.set("LEMONLOADER_RUNTIME_DIR", inputs.runtimeDir.getAbsolutePath(), true);
         env.set("LEMONLOADER_INTEROP_DIR", inputs.interopDir.getAbsolutePath(), true);
+        // Conserve mobile RAM before CoreCLR initializes: aggressively decommit GC regions and
+        // compile once without Tier0/Tier1/PGO duplication. Respect explicit developer overrides.
+        env.set("DOTNET_GCConserveMemory", "9", false);
+        env.set("DOTNET_TieredCompilation", "0", false);
     }
 
     // The prepared game outlives each Activity, so retain only the application Context.

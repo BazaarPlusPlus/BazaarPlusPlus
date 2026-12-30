@@ -22,15 +22,24 @@ public class GameSessionTest {
         File interop = tmp.newFolder("interop-trees", "b".repeat(64));
         GameSession.Inputs inputs = new GameSession.Inputs(tmp.newFile("bridge.dex"), runtime, interop);
         Map<String, String> values = new HashMap<>();
+        Map<String, Boolean> overwrites = new HashMap<>();
         GameSession.Environment env = (key, value, overwrite) -> {
-            assertTrue(overwrite);
             values.put(key, value);
+            overwrites.put(key, overwrite);
         };
         assertThrows(IOException.class, () -> GameSession.configureLoader(inputs, env));
         assertTrue(values.isEmpty());
         assertTrue(new File(runtime, "payload.json").createNewFile());
         GameSession.configureLoader(inputs, env);
-        assertEquals(Map.of("LEMONLOADER_RUNTIME_DIR", runtime.getAbsolutePath(),
-                "LEMONLOADER_INTEROP_DIR", interop.getAbsolutePath()), values);
+        assertEquals(Map.of(
+                "LEMONLOADER_RUNTIME_DIR", runtime.getAbsolutePath(),
+                "LEMONLOADER_INTEROP_DIR", interop.getAbsolutePath(),
+                "DOTNET_GCConserveMemory", "9",
+                "DOTNET_TieredCompilation", "0"), values);
+        assertEquals(Map.of(
+                "LEMONLOADER_RUNTIME_DIR", true,
+                "LEMONLOADER_INTEROP_DIR", true,
+                "DOTNET_GCConserveMemory", false,
+                "DOTNET_TieredCompilation", false), overwrites);
     }
 }

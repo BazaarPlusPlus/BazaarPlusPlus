@@ -312,6 +312,60 @@ public sealed class CardRentalCoreTests
         Assert.Equal(string.Empty, CardRentalSubject.AttributesKey(new Dictionary<string, int>()));
     }
 
+    [Fact]
+    public void ReleaseIdlePool_destroys_parked_cards_without_disturbing_active_leases()
+    {
+        var backend = new FakeBackend();
+        var rental = new CardRentalCore<FakeCard, string>(backend);
+
+        var first = RentReady(rental, backend, new(Small, CardTier.Bronze));
+        var second = RentReady(rental, backend, new(Small, CardTier.Silver));
+        rental.Return(first);
+
+        Assert.Equal(1, rental.Pooled);
+        Assert.Equal(1, rental.ActiveLeases);
+        Assert.Equal(1, rental.Held);
+
+        var destroyed = rental.ReleaseIdlePool();
+
+        Assert.Equal(1, destroyed);
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(1, rental.Destroyed);
+        Assert.Equal(1, rental.ActiveLeases);
+        Assert.Equal(1, rental.Held);
+        Assert.Equal(CardRentalLeaseState.Ready, second.State);
+        Assert.True(second.Card!.Alive);
+        Assert.Equal(1, backend.Alive);
+        Assert.True(rental.IsBalanced);
+
+        Assert.Equal(0, rental.ReleaseIdlePool());
+
+        rental.Return(second);
+        Assert.Equal(1, rental.Pooled);
+        Assert.Equal(1, rental.ReleaseIdlePool());
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(2, rental.Destroyed);
+        Assert.Equal(0, backend.Alive);
+        Assert.True(rental.IsBalanced);
+    }
+
+    [Fact]
+    public void ReleaseIdlePool_accounts_for_externally_destroyed_parked_cards()
+    {
+        var backend = new FakeBackend();
+        var rental = new CardRentalCore<FakeCard, string>(backend);
+
+        var lease = RentReady(rental, backend, new(Small, CardTier.Bronze));
+        rental.Return(lease);
+        backend.KillAll();
+
+        Assert.Equal(0, rental.ReleaseIdlePool());
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(1, rental.Lost);
+        Assert.Equal(0, rental.Destroyed);
+        Assert.True(rental.IsBalanced);
+    }
+
     private static CardRentalLease<FakeCard> RentReady(
         CardRentalCore<FakeCard, string> rental,
         FakeBackend backend,

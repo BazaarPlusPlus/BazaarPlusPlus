@@ -220,6 +220,13 @@ public sealed class CardRentalCore<TCard, TParent>
         return released;
     }
 
+    public int ReleaseIdlePool()
+    {
+        var destroyedBefore = Destroyed;
+        DestroyPool();
+        return (int)(Destroyed - destroyedBefore);
+    }
+
     public void Tick()
     {
         // Advance can remove the lease it settles, so it walks a copy; the copy is reused

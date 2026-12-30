@@ -233,6 +233,45 @@ internal sealed class AndroidPowerGovernor(
         Application.lowMemory += _callback;
     }
 
+    private static void CompactManagedHeap(string reason)
+    {
+        try
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var beforeKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System
+                .Runtime
+                .GCLargeObjectHeapCompactionMode
+                .CompactOnce;
+            GC.Collect(
+                GC.MaxGeneration,
+                GCCollectionMode.Aggressive,
+                blocking: true,
+                compacting: true
+            );
+            var afterKb = GC.GetTotalMemory(forceFullCollection: false) / 1024;
+            var elapsedMs = Math.Round(
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                1
+            );
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.memory.gc_compacted"),
+                ("reason", reason),
+                ("before_kb", beforeKb),
+                ("after_kb", afterKb),
+                ("elapsed_ms", elapsedMs)
+            );
+        }
+        catch (Exception exception)
+        {
+            BppLog.WarnEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.memory.gc_compact_failed"),
+                ("reason", reason),
+                ("error", exception.GetType().Name)
+            );
+        }
+    }
+
     private static void OnLowMemory() => Interlocked.Exchange(ref _lowMemory, 1);
 
     public void Wake()
@@ -364,6 +403,7 @@ internal sealed class AndroidPowerGovernor(
         )
         {
             Resources.UnloadUnusedAssets();
+            CompactManagedHeap("low_memory");
             _policy.Unloaded(now);
         }
 
