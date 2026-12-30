@@ -372,7 +372,7 @@
       "producer": "android-app"
     },
     {
-      "path": "assets/lemon-runtime.zip",
+      "path": "assets/lemon-runtime.zip.xz",
       "host": "melonloader",
       "ownership": "bootstrap",
       "producer": "android-app"

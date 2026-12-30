@@ -14,6 +14,8 @@ val lock = JsonSlurper().parseText(
 @Suppress("UNCHECKED_CAST")
 val sdk = lock["androidSdk"] as Map<String, Any>
 @Suppress("UNCHECKED_CAST")
+val appDependencies = lock["dependencies"] as Map<String, String>
+@Suppress("UNCHECKED_CAST")
 val testDependencies = lock["testDependencies"] as Map<String, String>
 val lockedMinSdk = (sdk["minSdk"] as Number).toInt()
 val lockedBuildTools = sdk["buildTools"] as String
@@ -61,7 +63,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("zip", "dex")
+        noCompress += listOf("zip", "xz", "dex")
     }
 
     sourceSets["main"].assets.directories += runtimeDir.get().resolve("assets").path
@@ -92,6 +94,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation("org.tukaani:xz:${appDependencies["org.tukaani:xz"]}")
     testImplementation("junit:junit:${testDependencies["junit:junit"]}")
     // org.json is part of android.jar, which unit tests see only as stubs.
     testImplementation("org.json:json:${testDependencies["org.json:json"]}")

@@ -11,11 +11,16 @@ import com.bazaarplusplus.android.io.AtomicFiles;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.tukaani.xz.LZMA2Options;
+import org.tukaani.xz.XZOutputStream;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +31,24 @@ public class RuntimeFilesTest {
     private static final String A = "a".repeat(64);
     private static final String B = "b".repeat(64);
 
+    // A stored zip that Python wrote and `xz -6 -T1` packed, as release/android-app.ts does.
+    private static final byte[] XZ_COMMAND_OUTPUT = Base64.getDecoder().decode(
+            "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4AIEAMJdACgSvGAol9Vo4iUjwHLAcWpIjo5uYk+auOyyp0wiK++djwpF9O1v5j/f"
+            + "x/T5msT0aK2E9eX2mWgCsdQscwFLg7ljYpnUgcASopP6bE5u9vIHnkNsEnQrB5B85oJtB3L4iTaiNZ5JIY5AiAgatvs/WnTN"
+            + "mmE+XI/TpzRAqAPBv5qpxiU0Ji7stBQIcoK8EKs2ks3axi61UMqi9c7qQOFejO41y7zSd9R0wIW2BTsr+TAAriRgxaRmkxZ3"
+            + "NTjUU9bzB2IAAAAAlKIsMSnOmMEAAd4BhQQAAOdujwuxxGf7AgAAAAAEWVo=");
+
     private File runtime(String hash, Map<String, String> entries) throws IOException {
-        File zip = TestZips.write(tmp.newFile(), entries);
-        return RuntimeFiles.runtimeDir(tmp.getRoot(), hash, () -> new FileInputStream(zip));
+        byte[] zip = Files.readAllBytes(TestZips.write(tmp.newFile(), entries).toPath());
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
+        try (XZOutputStream xz = new XZOutputStream(archive, new LZMA2Options())) {
+            xz.write(zip);
+        }
+        return runtime(hash, archive.toByteArray());
+    }
+
+    private File runtime(String hash, byte[] archive) throws IOException {
+        return RuntimeFiles.runtimeDir(tmp.getRoot(), hash, () -> new ByteArrayInputStream(archive));
     }
 
     @Test
@@ -65,6 +85,30 @@ public class RuntimeFilesTest {
         assertThrows(IOException.class, () -> runtime("../escape", Map.of(ROOT + "payload.json", "{}")));
         assertFalse(new File(tmp.getRoot(), "loader/" + B).exists());
         assertTrue(runtime(B, Map.of(ROOT + "payload.json", "retry")).isDirectory());
+        assertFalse(old.exists());
+    }
+
+    @Test
+    public void unpacksWhatTheXzCommandWrote() throws IOException {
+        File tree = runtime(A, XZ_COMMAND_OUTPUT);
+        assertEquals("{\"golden\":1}", AtomicFiles.readUtf8(new File(tree, "payload.json")));
+        assertEquals("loader bytes", AtomicFiles.readUtf8(new File(tree, "runtime/loader/net6/a.dll")));
+        assertEquals("updater", AtomicFiles.readUtf8(new File(tree, "deployment/Plugins/u.dll")));
+    }
+
+    @Test
+    public void anyTruncatedOrDamagedArchiveLeavesThePreviousRuntime() throws IOException {
+        File old = runtime(A, Map.of(ROOT + "payload.json", "old"));
+        for (int i = 0; i < XZ_COMMAND_OUTPUT.length; i++) {
+            byte[] truncated = Arrays.copyOf(XZ_COMMAND_OUTPUT, i);
+            assertThrows("cut at " + i, IOException.class, () -> runtime(B, truncated));
+            byte[] damaged = XZ_COMMAND_OUTPUT.clone();
+            damaged[i] ^= 0x10;
+            assertThrows("damaged at " + i, IOException.class, () -> runtime(B, damaged));
+            assertEquals(List.of(A), List.of(old.getParentFile().list()));
+        }
+        assertEquals("old", AtomicFiles.readUtf8(new File(old, "payload.json")));
+        assertTrue(runtime(B, XZ_COMMAND_OUTPUT).isDirectory());
         assertFalse(old.exists());
     }
 

@@ -106,7 +106,7 @@ const hostRoots: Record<PayloadHost, PayloadHostRoots> = {
     const bootstrapPaths = new Set([
       'MelonLoader/Latest.log',
       'lib/arm64-v8a/libmain.so',
-      'assets/lemon-runtime.zip'
+      'assets/lemon-runtime.zip.xz'
     ]);
     const launchRecord = 'MelonLoader/UserData/BazaarPlusPlus.launch.json';
     return {

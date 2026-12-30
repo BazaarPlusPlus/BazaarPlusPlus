@@ -8,6 +8,8 @@ import com.bazaarplusplus.android.io.AtomicFiles;
 import com.bazaarplusplus.android.release.Download;
 import com.bazaarplusplus.android.release.SafeNames;
 
+import org.tukaani.xz.XZInputStream;
+
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -28,9 +30,11 @@ import java.util.zip.ZipInputStream;
 /** Android 14 refuses to load a writable dex, so the bridge copy must be read-only. */
 public final class RuntimeFiles {
     public static final String BRIDGE_ASSET = "bridge.dex";
-    public static final String RUNTIME_ASSET = "lemon-runtime.zip";
+    public static final String RUNTIME_ASSET = "lemon-runtime.zip.xz";
     public static final String RUNTIME_FACTS_ASSET = "bpp-runtime.json";
 
+    // Early Apps kept the runtime zip itself in no_backup.
+    private static final String LEGACY_RUNTIME_SUFFIX = "-lemon-runtime.zip";
     private static final String RUNTIME_PREFIX = "assets/LemonLoader/";
     private static final String INTEROP_PREFIX = RUNTIME_PREFIX + "runtime/interop/";
 
@@ -63,7 +67,7 @@ public final class RuntimeFiles {
 
     static File runtimeDir(File root, String sha256, Download.Source asset) throws IOException {
         File tree = install(new File(root, "loader"), sha256, tmp -> unpackRuntime(asset, tmp));
-        File[] legacy = root.listFiles(file -> file.isFile() && file.getName().endsWith("-" + RUNTIME_ASSET));
+        File[] legacy = root.listFiles(file -> file.isFile() && file.getName().endsWith(LEGACY_RUNTIME_SUFFIX));
         if (legacy != null) for (File file : legacy) file.delete();
         return tree;
     }
@@ -122,7 +126,8 @@ public final class RuntimeFiles {
     }
 
     private static void unpackRuntime(Download.Source source, File tmp) throws IOException {
-        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source.open(), 65536))) {
+        try (InputStream xz = new XZInputStream(new BufferedInputStream(source.open(), 65536));
+                ZipInputStream zip = new ZipInputStream(xz)) {
             ZipEntry entry = zip.getNextEntry();
             if (entry == null) throw new IOException("Empty archive");
             for (; entry != null; entry = zip.getNextEntry()) {
@@ -138,6 +143,12 @@ public final class RuntimeFiles {
                 Files.createDirectories(file.toPath().getParent());
                 Files.copy(zip, file.toPath());
             }
+            // ZipInputStream stops before the end; xz only checks its integrity code and index there.
+            byte[] rest = new byte[8192];
+            while (xz.read(rest) >= 0) {}
+        } catch (IllegalArgumentException e) {
+            // ZipInputStream reports an undecodable entry name this way.
+            throw new IOException("Corrupt runtime archive", e);
         }
         if (!new File(tmp, "payload.json").isFile()) throw new IOException("Missing runtime payload.json");
     }

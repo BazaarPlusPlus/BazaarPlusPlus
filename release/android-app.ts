@@ -67,7 +67,7 @@ interface BuildUpdaterOptions {
   loaderPath: string;
 }
 
-export const RUNTIME_ZIP = 'lemon-runtime.zip';
+export const RUNTIME_ARCHIVE = 'lemon-runtime.zip.xz';
 export const RUNTIME_FACTS = 'bpp-runtime.json';
 export const RUNTIME_SCHEMA_VERSION = 1;
 export const CARRIED_RELEASE_DIR = 'bpp-release';
@@ -163,7 +163,28 @@ export function buildRuntimeZip({
     )
   );
   entries.push(zipEntry(UPDATER_ASSET, fs.readFileSync(updaterDll)));
-  return buildZipBuffer(entries);
+  // xz compresses across entries, so the entries themselves must stay uncompressed.
+  return buildZipBuffer(entries, { store: true });
+}
+
+// Preset 6 has an 8 MiB dictionary, which bounds the memory the App needs to unpack.
+export function compressRuntimeZip(zip: Buffer, xz = 'xz'): Buffer {
+  const env = { ...process.env };
+  delete env.XZ_DEFAULTS;
+  delete env.XZ_OPT;
+  try {
+    return execFileSync(xz, ['--compress', '--stdout', '-6', '--threads=1'], {
+      input: zip,
+      env,
+      maxBuffer: zip.length + 1024 * 1024
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    throw new Error(
+      `Packing the Android App Runtime needs the xz command (macOS: brew install xz; Debian and Ubuntu: apt install xz-utils)`,
+      { cause: error }
+    );
+  }
 }
 
 // A development build has no nonManagedPayloadDigest.
@@ -181,7 +202,10 @@ export function stageAndroidAppRuntime({
   fs.mkdirSync(assets, { recursive: true });
   fs.mkdirSync(jniLibs, { recursive: true });
   const runtimeZip = buildRuntimeZip({ loaderPath, updaterDll });
-  fs.writeFileSync(path.join(assets, RUNTIME_ZIP), runtimeZip);
+  fs.writeFileSync(
+    path.join(assets, RUNTIME_ARCHIVE),
+    compressRuntimeZip(runtimeZip)
+  );
   fs.copyFileSync(
     path.join(loaderPath, LOADER_BOOTSTRAP),
     path.join(jniLibs, 'libmain.so')
@@ -192,6 +216,7 @@ export function stageAndroidAppRuntime({
     schemaVersion: RUNTIME_SCHEMA_VERSION,
     loader: { tag: loader.tag, sha256: loader.sha256 },
     updaterSha256: sha256(fs.readFileSync(updaterDll)),
+    // The digest of the zip itself, so another xz version keeps the App's unpacked tree.
     runtimeZipSha256: sha256(runtimeZip),
     nonManagedPayloadDigest
   };

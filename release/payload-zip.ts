@@ -286,7 +286,10 @@ function assertMacosExecutableModes(
   }
 }
 
-export function buildZipBuffer(inputEntries: readonly ZipEntryInput[]): Buffer {
+export function buildZipBuffer(
+  inputEntries: readonly ZipEntryInput[],
+  { store = false }: { store?: boolean } = {}
+): Buffer {
   const entries = [...inputEntries].sort((left, right) =>
     left.name.localeCompare(right.name)
   );
@@ -298,10 +301,12 @@ export function buildZipBuffer(inputEntries: readonly ZipEntryInput[]): Buffer {
     const name = Buffer.from(entry.name, 'utf8');
     const data = Buffer.from(entry.data);
     const isDirectory = entry.isDirectory ?? entry.name.endsWith('/');
-    const method = isDirectory ? 0 : 8;
+    const method = isDirectory || store ? 0 : 8;
     const compressed = isDirectory
       ? Buffer.alloc(0)
-      : zlib.deflateRawSync(data, { level: 9 });
+      : store
+        ? data
+        : zlib.deflateRawSync(data, { level: 9 });
     const checksum = zlib.crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
