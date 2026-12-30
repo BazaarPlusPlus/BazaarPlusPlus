@@ -24,7 +24,6 @@ internal sealed class AndroidVaultBounds
         Matrix4x4 ProjectionMatrix,
         Rect PixelRect,
         int ScreenHeight,
-        float ReferenceHeight,
         int PlatformId,
         Vector3 BoundsCenter,
         Vector3 BoundsExtents
@@ -86,19 +85,19 @@ internal sealed class AndroidVaultBounds
                 camera.projectionMatrix,
                 camera.pixelRect,
                 screenHeight,
-                referenceHeight,
                 platform.GetInstanceID(),
                 platformBounds.center,
                 platformBounds.extents
             );
+            var hitScale = referenceHeight / screenHeight;
             if (_hasCache0 && key == _cacheKey0)
             {
-                vault = _cachedVault0;
+                vault = Scale(_cachedVault0, hitScale);
                 return true;
             }
             if (_hasCache1 && key == _cacheKey1)
             {
-                vault = _cachedVault1;
+                vault = Scale(_cachedVault1, hitScale);
                 return true;
             }
         }
@@ -129,31 +128,29 @@ internal sealed class AndroidVaultBounds
             return false;
         }
         // Screen pixels run up from the bottom; the canvas runs down from the top.
-        var scale = referenceHeight / screenHeight;
-        vault = new(
-            min.x * scale,
-            (screenHeight - max.y) * scale,
-            (max.x - min.x) * scale,
-            (max.y - min.y) * scale
-        );
+        var pixelRect = new TouchRect(min.x, screenHeight - max.y, max.x - min.x, max.y - min.y);
         if (usePlatform)
         {
             if (_nextCacheSlot == 0)
             {
                 _cacheKey0 = key;
-                _cachedVault0 = vault;
+                _cachedVault0 = pixelRect;
                 _hasCache0 = true;
             }
             else
             {
                 _cacheKey1 = key;
-                _cachedVault1 = vault;
+                _cachedVault1 = pixelRect;
                 _hasCache1 = true;
             }
             _nextCacheSlot ^= 1;
         }
+        vault = Scale(pixelRect, referenceHeight / screenHeight);
         return true;
     }
+
+    private static TouchRect Scale(TouchRect rect, float scale) =>
+        new(rect.Left * scale, rect.Top * scale, rect.Width * scale, rect.Height * scale);
 
     private void ClearCache()
     {
