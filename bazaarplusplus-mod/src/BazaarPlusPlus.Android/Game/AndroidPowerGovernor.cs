@@ -204,6 +204,7 @@ internal sealed class AndroidPowerGovernor(
     private IntPtr _state;
     private bool _isStaticScreen;
     private bool _staticScreenChecked;
+    private float _nextStaticScreenVerifyAt;
     private IntPtr _powerSaveMethod;
     private bool _probeFailed;
     private bool _boardUpdatingUnavailable;
@@ -240,6 +241,7 @@ internal sealed class AndroidPowerGovernor(
         _nextProbe = 0;
         _boardUpdatingRetryAt = 0;
         _staticScreenChecked = false;
+        _nextStaticScreenVerifyAt = 0;
         _desiredInterval = 1;
         _hasTickPlan = false;
         ApplyWakeInterval(1);
@@ -255,7 +257,23 @@ internal sealed class AndroidPowerGovernor(
         var playback =
             replay || combatPlayback || Data.IsInCombat || state?.TryCast<ReplayState>() != null;
         var end = state != null && DataExtensions.IsEndOfRunState(state);
-        if (HasInput())
+        var mode = frameRateMode?.Invoke() ?? "Game";
+        var preserveSmoothness = AndroidFramePolicy.PreservesSmoothness(mode);
+        if (
+            HasFastInput()
+            || (
+                (
+                    _policy.OwnedInterval > 1
+                    || mode == "Auto"
+                    || _policy.ShouldCheckBoardUpdating(
+                        now,
+                        preserveSmoothness,
+                        BatterySaver,
+                        panel
+                    )
+                ) && HasMultiTouchInput()
+            )
+        )
             _policy.Input(now);
         var statePtr = state?.Pointer ?? IntPtr.Zero;
         if (_state != statePtr || !_staticScreenChecked)
@@ -264,12 +282,31 @@ internal sealed class AndroidPowerGovernor(
             _state = statePtr;
             _isStaticScreen = state != null && AndroidLobbyScene.IsActive();
             _staticScreenChecked = true;
+            _nextStaticScreenVerifyAt = now + 2f;
             if (changed)
                 _policy.StateChanged(now);
         }
-        var preserveSmoothness = AndroidFramePolicy.PreservesSmoothness(
-            frameRateMode?.Invoke() ?? "Game"
-        );
+        else if (
+            !playback
+            && state != null
+            && !end
+            && now >= _nextStaticScreenVerifyAt
+            && _policy.ShouldCheckBoardUpdating(
+                now,
+                preserveSmoothness,
+                BatterySaver,
+                staticScreen: true
+            )
+        )
+        {
+            _nextStaticScreenVerifyAt = now + 2f;
+            var liveStatic = AndroidLobbyScene.IsActive();
+            if (liveStatic != _isStaticScreen)
+            {
+                _isStaticScreen = liveStatic;
+                _policy.StateChanged(now);
+            }
+        }
         var boardUpdating =
             !playback
             && state != null
@@ -344,11 +381,11 @@ internal sealed class AndroidPowerGovernor(
     {
         var desired = _hasTickPlan ? _desiredInterval : 1;
         _hasTickPlan = false;
-        var hasInput = HasInput();
-        if (hasInput)
-            _policy.Input(now);
         if (desired > 1)
         {
+            var hasInput = HasFastInput() || HasMultiTouchInput();
+            if (hasInput)
+                _policy.Input(now);
             var state = AppState.CurrentState;
             var end = state != null && DataExtensions.IsEndOfRunState(state);
             var activeNow =
@@ -369,6 +406,7 @@ internal sealed class AndroidPowerGovernor(
                     _state = statePtr;
                     _isStaticScreen = state != null && AndroidLobbyScene.IsActive();
                     _staticScreenChecked = true;
+                    _nextStaticScreenVerifyAt = now + 2f;
                 }
                 if (!hasInput)
                     _policy.StateChanged(now);
@@ -384,19 +422,8 @@ internal sealed class AndroidPowerGovernor(
             OnDemandRendering.renderFrameInterval = target;
     }
 
-    private static bool HasInput()
+    private static bool HasFastInput()
     {
-        var touchscreen = Touchscreen.current;
-        if (touchscreen != null)
-        {
-            var touches = touchscreen.touches;
-            for (var i = 0; i < touches.Count; i++)
-            {
-                var press = touches[i].press;
-                if (press.isPressed || press.wasPressedThisFrame)
-                    return true;
-            }
-        }
         var pointer = Pointer.current;
         var keyboard = Keyboard.current;
         return pointer != null
@@ -407,6 +434,22 @@ internal sealed class AndroidPowerGovernor(
                 )
             || keyboard != null
                 && (keyboard.anyKey.isPressed || keyboard.anyKey.wasPressedThisFrame);
+    }
+
+    private static bool HasMultiTouchInput()
+    {
+        var touchscreen = Touchscreen.current;
+        if (touchscreen == null)
+            return false;
+        var touches = touchscreen.touches;
+        var count = touches.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var press = touches[i]?.press;
+            if (press != null && (press.isPressed || press.wasPressedThisFrame))
+                return true;
+        }
+        return false;
     }
 
     // Only queried when inactivity would otherwise allow automatic screen lock.

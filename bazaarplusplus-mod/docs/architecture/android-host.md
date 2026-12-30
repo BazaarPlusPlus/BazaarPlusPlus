@@ -273,16 +273,19 @@
   Under Adaptive Performance only the target can be controlled.
 - OnDemandRendering keeps interval 1 during boot/intro (`AppState.CurrentState == null`),
   combat, pause, active board animations (`PerformanceController.IsBoardUpdating()`,
-  polled only as idle approaches — 14 s in smooth gameplay, 4 s on static/panel,
-  or 1.5 s in battery modes — backing off conservatively on transient errors),
+  polled only as idle approaches — 14 s in smooth gameplay, 4 s on non-lobby open
+  panels, or 1.5 s in battery modes — backing off conservatively on transient errors),
   and replay, including all ReplayState recap playback. Static End-of-Run gets 20 s
   at interval 1 to cover the 8 s capture reveal deadline. Under normal power,
   Game and 60 modes match iOS (`TouchIdleFrameInterval`): wait 15 s in a run
   or 5 s on static screens/panels before reducing to a 30 FPS floor
   (`max(1, fps / 30)`). In 30/Auto modes or Battery Saver, idle starts at 2.5 s
   with interval 2 (3 in saver) and steps at 20 s to 3 (≤ 30 FPS) or ~15 rendered
-  FPS above 30. Input checks all active `Touchscreen.current.touches`, `Pointer.current`,
-  and `Keyboard.current`. Input or wake restores BPP-owned intervals to their
+  FPS above 30, while open panels keep interval 1 until 5 s idle above 30 FPS (then 2).
+  Input uses a zero-allocation `Pointer.current`/`Keyboard.current` fast path and
+  checks all active `Touchscreen.current.touches` when waking from idle, in Auto mode,
+  or as idle approaches. Lobby static-screen status caches on state changes and re-verifies
+  at low frequency before idle. Input or wake restores BPP-owned intervals to their
   pre-takeover baseline immediately in Update; idle intervals apply in LateUpdate
   (after `PerformanceController.Update` and after re-checking live activity) using
   `max(foreign, desired)` so gameplay board idle pacing survives native per-frame

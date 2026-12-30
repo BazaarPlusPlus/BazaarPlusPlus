@@ -68,10 +68,37 @@ public sealed class AndroidPowerGovernorTests
             p.Interval(105f, fps, false, false, preserveSmoothness: true, staticScreen: true)
         );
 
+        // Panel open resets idle clock and uses 5s -> 30 FPS floor; closing does not reset.
+        Assert.Equal(1, p.Interval(110f, fps, false, false, panel: true, preserveSmoothness: true));
+        Assert.Equal(
+            1,
+            p.Interval(114.99f, fps, false, false, panel: true, preserveSmoothness: true)
+        );
+        Assert.Equal(
+            expectedIdle,
+            p.Interval(115f, fps, false, false, panel: true, preserveSmoothness: true)
+        );
+
+        // End-of-Run keeps 20s capture grace before dropping to the 30 FPS floor.
+        p.Wake(200);
+        Assert.Equal(
+            1,
+            p.Interval(200f, fps, false, false, staticResult: true, preserveSmoothness: true)
+        );
+        Assert.Equal(
+            1,
+            p.Interval(219.99f, fps, false, false, staticResult: true, preserveSmoothness: true)
+        );
+        Assert.Equal(
+            expectedIdle,
+            p.Interval(220f, fps, false, false, staticResult: true, preserveSmoothness: true)
+        );
+
         // Battery Saver overrides smooth mode back to aggressive power-saving pacing.
+        p.Wake(300);
         Assert.Equal(
             3,
-            p.Interval(103f, fps, saver: true, active: false, preserveSmoothness: true)
+            p.Interval(303f, fps, saver: true, active: false, preserveSmoothness: true)
         );
     }
 
