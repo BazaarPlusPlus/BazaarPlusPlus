@@ -15,6 +15,8 @@ namespace BazaarPlusPlus.Android.Game;
 
 internal sealed class AndroidPowerPolicy
 {
+    public const float BoardUpdatingCheckLeadSeconds = 1.5f;
+
     private float _lastActivity;
     private float _awakeSince;
     private float _lastInput = float.NegativeInfinity;
@@ -24,7 +26,9 @@ internal sealed class AndroidPowerPolicy
     private bool _wasResult;
     private bool _panelOpen;
     private int _ownedInterval = 1;
-    public bool Yielded { get; private set; }
+    private int _baselineInterval = 1;
+    public bool ForeignPacerObserved { get; private set; }
+    public int OwnedInterval => _ownedInterval;
 
     public void Wake(float now) => _lastActivity = _awakeSince = now;
 
@@ -33,6 +37,9 @@ internal sealed class AndroidPowerPolicy
     public void Input(float now) => _lastInput = _lastActivity = _awakeSince = now;
 
     public bool Boost(float now) => MobilePowerPolicy.IsTouchBoostActive(now - _lastInput);
+
+    public bool ShouldCheckBoardUpdating(float now) =>
+        now - _lastActivity >= BoardUpdatingCheckLeadSeconds;
 
     public bool StayAwake(float now, bool saver, bool playback, Func<bool> downloading, bool always)
     {
@@ -51,7 +58,7 @@ internal sealed class AndroidPowerPolicy
         float now,
         int fps,
         bool saver,
-        bool playback,
+        bool active,
         bool staticResult = false,
         bool panel = false
     )
@@ -62,21 +69,66 @@ internal sealed class AndroidPowerPolicy
         if (panel && !_panelOpen)
             _lastActivity = now;
         _panelOpen = panel;
-        if (playback || (staticResult && now < _resultUntil))
+        if (active || (staticResult && now < _resultUntil))
             return 1;
         return MobilePowerPolicy.ScaledIdleFrameInterval(now - _lastActivity, fps, saver, panel);
     }
 
-    public bool ShouldWrite(int current, int desired)
+    public bool ObserveExternalInterval(int current)
     {
-        if (current == 1)
+        if (_ownedInterval > 1 && current != _ownedInterval)
+        {
             _ownedInterval = 1;
-        else if (current > 1 && current != _ownedInterval)
-            Yielded = true;
-        return !Yielded && current != desired;
+            _baselineInterval = 1;
+        }
+        if (
+            ForeignPacerObserved
+            || current <= 1
+            || (_ownedInterval > 1 && current == _ownedInterval)
+        )
+            return false;
+        ForeignPacerObserved = true;
+        return true;
     }
 
-    public void Written(int interval) => _ownedInterval = interval;
+    private int ResolveForeign(int current) =>
+        _ownedInterval > 1 && current == _ownedInterval ? _baselineInterval : current;
+
+    // Immediate wake/reset on Update or Dispose: restore the pre-takeover baseline only when BPP
+    // still holds the interval, never clobbering an external pacer that changed it.
+    public int? ResolveWakeInterval(int current, int desired)
+    {
+        if (desired > 1)
+            return null;
+        var foreign = ResolveForeign(current);
+        _ownedInterval = 1;
+        _baselineInterval = 1;
+        return current != foreign ? foreign : null;
+    }
+
+    // Runs in LateUpdate after PerformanceController.Update so gameplay board idle pacing and deep
+    // idle survive native per-frame resets while preserving any deeper external pacer and allowing
+    // BPP-owned intervals to step back down cleanly.
+    public int? ResolveLateInterval(int current, int desired)
+    {
+        var foreign = ResolveForeign(current);
+        if (desired <= 1)
+        {
+            _ownedInterval = 1;
+            _baselineInterval = 1;
+            return current != foreign ? foreign : null;
+        }
+        var target = Math.Max(foreign, desired);
+        if (target <= foreign)
+        {
+            _ownedInterval = 1;
+            _baselineInterval = 1;
+            return current != foreign ? foreign : null;
+        }
+        _baselineInterval = foreign;
+        _ownedInterval = target;
+        return current != target ? target : null;
+    }
 
     public static bool DeferBackground(bool saver, bool highThermal, bool playback) =>
         MobilePowerPolicy.ShouldDeferBackgroundWork(saver, highThermal, playback);
@@ -113,18 +165,27 @@ internal sealed class AndroidPowerPolicy
 internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseCatalog)
     : IDisposable
 {
+    private const float BoardUpdatingRetryDelaySeconds = 2f;
+
     private static Application.LowMemoryCallback? _callback;
     private static int _lowMemory;
     private readonly AndroidPowerPolicy _policy = new();
     private IntPtr _state;
     private IntPtr _powerSaveMethod;
     private bool _probeFailed;
+    private bool _boardUpdatingUnavailable;
+    private bool _boardUpdatingErrorLogged;
+    private float _boardUpdatingRetryAt;
     private float _nextProbe;
     private int? _thermal;
     private int? _lastWrittenSleepTimeout;
+    private int _desiredInterval = 1;
+    private bool _hasTickPlan;
+    private bool _lastPanelOpen;
 
     public bool BatterySaver { get; private set; }
     public int ThermalCap { get; private set; }
+    public float ThermalRenderScaleCap { get; private set; } = 1f;
     public bool HighThermal => _thermal >= MobilePowerPolicy.HighThermalTierThreshold;
     public bool ShouldDeferBackgroundWork { get; private set; }
     public bool Boost { get; private set; }
@@ -144,34 +205,37 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
     {
         _policy.Wake(Time.unscaledTime);
         _nextProbe = 0;
-        Render(1);
+        _boardUpdatingRetryAt = 0;
+        _desiredInterval = 1;
+        _hasTickPlan = false;
+        ApplyWakeInterval(1);
     }
 
     public void Tick(float now, bool panel, bool replay, bool combatPlayback)
     {
+        _hasTickPlan = false;
+        _desiredInterval = 1;
+
         var state = AppState.CurrentState;
         // Recap replays cannot rely on a matching pair of combat events.
         var playback =
             replay || combatPlayback || Data.IsInCombat || state?.TryCast<ReplayState>() != null;
         var end = state != null && DataExtensions.IsEndOfRunState(state);
-        var pointer = Pointer.current;
-        var keyboard = Keyboard.current;
-        if (
-            pointer != null
-                && (
-                    pointer.press.isPressed
-                    || pointer.press.wasPressedThisFrame
-                    || pointer.delta.ReadValue() != Vector2.zero
-                )
-            || keyboard != null
-                && (keyboard.anyKey.isPressed || keyboard.anyKey.wasPressedThisFrame)
-        )
+        if (HasInput())
             _policy.Input(now);
         if (_state != (state?.Pointer ?? IntPtr.Zero))
         {
             _state = state?.Pointer ?? IntPtr.Zero;
             _policy.StateChanged(now);
         }
+        var boardUpdating =
+            !playback
+            && state != null
+            && !end
+            && _policy.ShouldCheckBoardUpdating(now)
+            && ReadBoardUpdating(now);
+        if (boardUpdating)
+            _policy.StateChanged(now);
         Boost = _policy.Boost(now);
         var probe = now >= _nextProbe;
         if (probe)
@@ -184,9 +248,23 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
             HighThermal,
             playback
         );
-        Render(
-            _policy.Interval(now, Application.targetFrameRate, BatterySaver, playback, end, panel)
+        // Leave null-state boot/intro screens unthrottled and keep active board animations smooth.
+        _desiredInterval = _policy.Interval(
+            now,
+            Application.targetFrameRate,
+            BatterySaver,
+            playback || state == null || boardUpdating,
+            end,
+            panel
         );
+        _lastPanelOpen = panel;
+        var currentInterval = OnDemandRendering.renderFrameInterval;
+        if (_policy.ObserveExternalInterval(currentInterval))
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.power.idle_pacer_detected")
+            );
+        ApplyWakeInterval(_desiredInterval, currentInterval);
+
         if (
             _policy.PrepareUnload(
                 now,
@@ -209,25 +287,112 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
             Screen.sleepTimeout = timeout;
             _lastWrittenSleepTimeout = timeout;
         }
+        _hasTickPlan = true;
+    }
+
+    public void LateTick(float now, bool panel, bool replay, bool combatPlayback)
+    {
+        var desired = _hasTickPlan ? _desiredInterval : 1;
+        _hasTickPlan = false;
+        var hasInput = HasInput();
+        if (hasInput)
+            _policy.Input(now);
+        if (desired > 1)
+        {
+            var state = AppState.CurrentState;
+            var end = state != null && DataExtensions.IsEndOfRunState(state);
+            var activeNow =
+                hasInput
+                || replay
+                || combatPlayback
+                || Data.IsInCombat
+                || state == null
+                || state.Pointer != _state
+                || state.TryCast<ReplayState>() != null
+                || (panel && !_lastPanelOpen)
+                || (!end && ReadBoardUpdating(now));
+            if (activeNow)
+            {
+                _state = state?.Pointer ?? IntPtr.Zero;
+                if (!hasInput)
+                    _policy.StateChanged(now);
+                desired = 1;
+            }
+        }
+        var current = OnDemandRendering.renderFrameInterval;
+        if (_policy.ObserveExternalInterval(current))
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Android, "android.power.idle_pacer_detected")
+            );
+        if (_policy.ResolveLateInterval(current, desired) is { } target)
+            OnDemandRendering.renderFrameInterval = target;
+    }
+
+    private static bool HasInput()
+    {
+        var pointer = Pointer.current;
+        var keyboard = Keyboard.current;
+        return pointer != null
+                && (
+                    pointer.press.isPressed
+                    || pointer.press.wasPressedThisFrame
+                    || pointer.delta.ReadValue() != Vector2.zero
+                )
+            || keyboard != null
+                && (keyboard.anyKey.isPressed || keyboard.anyKey.wasPressedThisFrame);
     }
 
     // Only queried when inactivity would otherwise allow automatic screen lock.
     private static bool Downloading() =>
         DataDownloader.DownloadSemaphore?.CurrentCount < DataDownloader.MaxConcurrentDownloads;
 
-    private void Render(int desired)
+    private bool ReadBoardUpdating(float now)
     {
-        if (_policy.Yielded)
-            return;
-        if (_policy.ShouldWrite(OnDemandRendering.renderFrameInterval, desired))
+        if (_boardUpdatingUnavailable)
+            return false;
+        if (now < _boardUpdatingRetryAt)
+            return true;
+        try
         {
-            OnDemandRendering.renderFrameInterval = desired;
-            _policy.Written(desired);
+            return PerformanceController.IsBoardUpdating();
         }
-        else if (_policy.Yielded)
-            BppLog.InfoEvent(
-                new BppLogEvent(BppLogFeatureScope.Android, "android.power.idle_pacer_detected")
-            );
+        catch (Exception error)
+            when (error
+                    is MissingMethodException
+                        or EntryPointNotFoundException
+                        or TypeLoadException
+                        or MissingIl2CppInternalCallException
+            )
+        {
+            _boardUpdatingUnavailable = true;
+            LogBoardUpdatingErrorOnce(error, permanent: true);
+            return false;
+        }
+        catch (Exception error)
+        {
+            _boardUpdatingRetryAt = now + BoardUpdatingRetryDelaySeconds;
+            LogBoardUpdatingErrorOnce(error, permanent: false);
+            return true;
+        }
+    }
+
+    private void LogBoardUpdatingErrorOnce(Exception error, bool permanent)
+    {
+        if (_boardUpdatingErrorLogged)
+            return;
+        _boardUpdatingErrorLogged = true;
+        BppLog.WarnEvent(
+            new BppLogEvent(BppLogFeatureScope.Android, "android.power.board_updating_failed"),
+            ("error", error.GetType().Name),
+            ("permanent", permanent)
+        );
+    }
+
+    private void ApplyWakeInterval(int desired, int? current = null)
+    {
+        var actual = current ?? OnDemandRendering.renderFrameInterval;
+        if (_policy.ResolveWakeInterval(actual, desired) is { } target)
+            OnDemandRendering.renderFrameInterval = target;
     }
 
     private void Probe()
@@ -236,10 +401,12 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         if (raw != _thermal)
         {
             ThermalCap = raw > 0 ? MobilePerformancePolicy.ThermalFrameRateCap(raw) : 0;
+            ThermalRenderScaleCap = ResolveThermalScaleCap(raw);
             _thermal = raw;
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Android, "android.power.thermal_state"),
-                ("state", raw)
+                ("state", raw),
+                ("render_scale_cap", ThermalRenderScaleCap)
             );
         }
         if (_probeFailed)
@@ -285,9 +452,26 @@ internal sealed class AndroidPowerGovernor(Func<bool> keepAwake, Action releaseC
         }
     }
 
+    private static float ResolveThermalScaleCap(int raw)
+    {
+        if (raw <= 0)
+            return 1f;
+        try
+        {
+            var cap = MobilePerformancePolicy.ThermalRenderScaleCap(raw);
+            return cap is > 0f and <= 1f ? Math.Max(0.5f, cap) : 1f;
+        }
+        catch
+        {
+            return 1f;
+        }
+    }
+
     public void Dispose()
     {
-        Render(1);
+        _desiredInterval = 1;
+        _hasTickPlan = false;
+        ApplyWakeInterval(1);
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         if (_callback != null)
             Application.lowMemory -= _callback;

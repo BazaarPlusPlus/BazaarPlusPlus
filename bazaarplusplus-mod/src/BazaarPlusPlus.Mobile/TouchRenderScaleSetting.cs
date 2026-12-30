@@ -17,7 +17,7 @@ internal static class TouchRenderScaleSetting
             "Graphics",
             "RenderScale",
             defaultPercent,
-            "Resolution the game's cameras render at, as a percent of the screen per axis. Lower values draw fewer pixels and can raise the frame rate on a slow GPU. 100 leaves the game's own value.",
+            "Resolution the game's cameras render at, as a percent of the screen per axis. Lower values draw fewer pixels and can raise the frame rate on a slow GPU. 100 uses the default cap for the display.",
             new SettingRange<int>(50, NativePercent)
         );
 

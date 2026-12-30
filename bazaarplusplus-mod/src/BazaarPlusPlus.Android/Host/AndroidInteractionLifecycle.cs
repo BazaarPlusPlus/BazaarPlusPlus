@@ -57,6 +57,8 @@ internal sealed class AndroidInteractionLifecycle
         _operations.Guarded("collection_ownership", _operations.LateCollectionOwnership);
         _operations.LateTooltip();
         _operations.Guarded("hero_portraits_late", _operations.LateHeroPortraits);
+        if (_operations.LatePower != null)
+            _operations.Guarded("power_late", _operations.LatePower);
     }
 
     public void SceneLoaded(bool mainMenu)
@@ -123,6 +125,7 @@ internal sealed record AndroidInteractionOperations
     public required Action LateCollectionOwnership { get; init; }
     public required Action LateTooltip { get; init; }
     public required Action LateHeroPortraits { get; init; }
+    public Action? LatePower { get; init; }
     public required Action SceneHeroPortraits { get; init; }
     public required Action EndOfRun { get; init; }
     public required Action FrameRate { get; init; }

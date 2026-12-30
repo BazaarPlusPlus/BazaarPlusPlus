@@ -61,12 +61,13 @@ public sealed class AndroidInteractionLifecycleTests
     }
 
     [Fact]
-    public void Late_frame_runs_portrait_sync_under_its_own_guard()
+    public void Late_frame_runs_portrait_sync_and_power_under_independent_guards()
     {
         var events = new List<string>();
         var lifecycle = new AndroidInteractionLifecycle(
             Steps(events) with
             {
+                LatePower = () => events.Add("late_power"),
                 Guarded = (name, step) =>
                 {
                     events.Add("guard:" + name);
@@ -85,6 +86,8 @@ public sealed class AndroidInteractionLifecycleTests
                 "late_tooltip",
                 "guard:hero_portraits_late",
                 "late_portraits",
+                "guard:power_late",
+                "late_power",
             },
             events
         );

@@ -31,27 +31,89 @@ public sealed class AndroidPowerGovernorTests
     }
 
     [Fact]
-    public void External_interval_permanently_retires_writes_even_on_wake()
+    public void Cooperative_idle_pacer_drops_ownership_on_external_takeover_and_restores_baseline()
     {
         var p = new AndroidPowerPolicy();
-        Assert.True(p.ShouldWrite(1, 2));
-        p.Written(2);
-        Assert.False(p.ShouldWrite(2, 2));
-        Assert.True(p.ShouldWrite(2, 1));
-        Assert.False(p.ShouldWrite(4, 1));
-        Assert.True(p.Yielded);
-        Assert.False(p.ShouldWrite(1, 3));
-        Assert.False(new AndroidPowerPolicy().ShouldWrite(2, 1));
+
+        // Tempo sets interval 2 on MainMenu at 1.5s while BPP still desires 1: observe once, do not clobber.
+        Assert.True(p.ObserveExternalInterval(2));
+        Assert.False(p.ObserveExternalInterval(2));
+        Assert.True(p.ForeignPacerObserved);
+        Assert.Null(p.ResolveWakeInterval(current: 2, desired: 1));
+        Assert.Null(p.ResolveLateInterval(current: 2, desired: 1));
+
+        // At 2.5s both want 2: no redundant write and ownership stays unassigned.
+        Assert.Null(p.ResolveLateInterval(current: 2, desired: 2));
+        Assert.Equal(1, p.OwnedInterval);
+
+        // At 20s BPP deepens 2 -> 4 in LateUpdate, remembering baseline 2.
+        Assert.Equal(4, p.ResolveLateInterval(current: 2, desired: 4));
+        Assert.Equal(4, p.OwnedInterval);
+
+        // External pacer raises interval to 6: BPP drops ownership immediately and never clobbers 6 on wake/dispose.
+        Assert.Null(p.ResolveLateInterval(current: 6, desired: 4));
+        Assert.Equal(1, p.OwnedInterval);
+        Assert.Null(p.ResolveWakeInterval(current: 6, desired: 1));
+        Assert.Null(p.ResolveLateInterval(current: 6, desired: 1));
+
+        // MainMenu 2 -> 4 followed by Dispose / Wake restores Tempo's baseline 2 rather than forcing 1.
+        Assert.Equal(4, p.ResolveLateInterval(current: 2, desired: 4));
+        Assert.Equal(2, p.ResolveWakeInterval(current: 4, desired: 1));
+        Assert.Equal(1, p.OwnedInterval);
+
+        // Observing an external reset in Tick clears ownership even if an external pacer later writes the same value.
+        Assert.Equal(2, p.ResolveLateInterval(current: 1, desired: 2));
+        Assert.Equal(2, p.OwnedInterval);
+        Assert.False(p.ObserveExternalInterval(1));
+        Assert.Equal(1, p.OwnedInterval);
+        Assert.Null(p.ResolveLateInterval(current: 2, desired: 2));
+        Assert.Null(p.ResolveWakeInterval(current: 2, desired: 1));
     }
 
     [Fact]
-    public void A_native_reset_ends_ownership_of_the_previous_interval()
+    public void Owned_interval_steps_down_cleanly_without_external_reset()
     {
         var p = new AndroidPowerPolicy();
-        p.Written(2);
-        Assert.False(p.ShouldWrite(1, 1));
-        Assert.False(p.ShouldWrite(2, 1));
-        Assert.True(p.Yielded);
+
+        // On a client without per-frame native resets, BPP holds 4 on the board.
+        Assert.Equal(4, p.ResolveLateInterval(current: 1, desired: 4));
+        Assert.Equal(4, p.OwnedInterval);
+
+        // Target drops from 60 -> 30 FPS (deep idle 4 -> 3) or panel opens (4 -> 2): steps down cleanly.
+        Assert.Equal(3, p.ResolveLateInterval(current: 4, desired: 3));
+        Assert.Equal(3, p.OwnedInterval);
+        Assert.Equal(2, p.ResolveLateInterval(current: 3, desired: 2));
+        Assert.Equal(2, p.OwnedInterval);
+
+        // If baseline was Tempo's 2 and BPP raised 2 -> 4, desired returning to 2 restores 2 and releases ownership.
+        Assert.Equal(1, p.ResolveWakeInterval(current: 2, desired: 1));
+        Assert.Equal(4, p.ResolveLateInterval(current: 2, desired: 4));
+        Assert.Equal(2, p.ResolveLateInterval(current: 4, desired: 2));
+        Assert.Equal(1, p.OwnedInterval);
+    }
+
+    [Fact]
+    public void Gameplay_board_idle_pacing_survives_per_frame_native_resets_to_one()
+    {
+        var p = new AndroidPowerPolicy();
+
+        // Even after seeing Tempo's MainMenu pacer earlier, Gameplay board resets current to 1 each Update.
+        Assert.True(p.ObserveExternalInterval(2));
+        Assert.Equal(2, p.ResolveLateInterval(current: 1, desired: 2));
+        Assert.Equal(2, p.OwnedInterval);
+
+        // Next frame Tempo resets to 1 in Update; LateUpdate restores 2 (and later 4).
+        Assert.Equal(2, p.ResolveLateInterval(current: 1, desired: 2));
+        Assert.Equal(4, p.ResolveLateInterval(current: 1, desired: 4));
+
+        // Touch / combat / board update wakes immediately back to 1 and clears ownership.
+        Assert.Equal(1, p.ResolveWakeInterval(current: 4, desired: 1));
+        Assert.Equal(1, p.OwnedInterval);
+
+        // Board updating check stays quiet during active play and arms before the 2.5s idle step.
+        p.Input(10);
+        Assert.False(p.ShouldCheckBoardUpdating(11.49f));
+        Assert.True(p.ShouldCheckBoardUpdating(11.5f));
     }
 
     [Fact]
@@ -270,7 +332,7 @@ public sealed class AndroidPowerGovernorTests
     [Fact]
     public void Hand_edited_scale_below_urp_minimum_preserves_original()
     {
-        var original = new AndroidPipelineQuality(.85f, 2, 1, 20, 1024, true);
+        var original = new AndroidPipelineQuality(.85f, 2, 1, 20, 1024, true, true, true, false);
         var applied = original.Limit(5, false);
         Assert.Equal(.1f, applied.Scale);
         var readBack = applied with { Scale = .1f };
@@ -278,16 +340,43 @@ public sealed class AndroidPowerGovernorTests
     }
 
     [Fact]
-    public void Pipeline_restores_owned_fields_and_keeps_native_reductions()
+    public void Pipeline_disables_shadows_uses_linear_upscaling_and_restores_owned_fields()
     {
-        var original = new AndroidPipelineQuality(1, 4, 4, 50, 2048, true);
+        var original = new AndroidPipelineQuality(1, 4, 4, 50, 2048, true, true, true, false);
         var normal = original.Limit(80, false);
-        Assert.Equal(new AndroidPipelineQuality(.8f, 2, 1, 20, 1024, true), normal);
-        var low = original.Limit(80, true);
-        Assert.Equal(normal with { Samples = 1, Soft = false }, low);
-        Assert.Equal(original, low.Rebase(low, original));
-        var native = low with { Distance = 10, Scale = .5f };
-        Assert.Equal(original with { Distance = 10, Scale = .5f }, native.Rebase(low, original));
+        Assert.Equal(
+            new AndroidPipelineQuality(.8f, 1, 1, 0f, 256, false, false, false, true),
+            normal
+        );
+        var saver = original.Limit(80, batterySaver: true);
+        Assert.Equal(normal with { Scale = 0.5f }, saver);
+        var hot = original.Limit(80, batterySaver: false, thermalScaleCap: 0.6f);
+        Assert.Equal(normal with { Scale = 0.6f }, hot);
+        Assert.Equal(original, normal.Rebase(normal, original));
+        var native = normal with { Scale = .5f };
+        Assert.Equal(original with { Scale = .5f }, native.Rebase(normal, original));
         Assert.Equal(native, native.Limit(80, false));
+    }
+
+    [Fact]
+    public void Foldable_pixel_budget_is_monotonic_and_leaves_standard_phones_unchanged()
+    {
+        var original = new AndroidPipelineQuality(0.75f, 1, 1, 100, 2048, true, true, true, false);
+
+        // Standard 2400x1080 phone at 0.75 (1.46M px) stays untouched at 0.75.
+        var phone = original.Limit(100, false, 1f, screenWidth: 2400, screenHeight: 1080);
+        Assert.Equal(0.75f, phone.Scale);
+        Assert.True(phone.LinearUpscaling);
+
+        // Unfolded foldable 2480x2248 (5.57M native -> 3.14M at 0.75) caps monotonically across the ladder.
+        var foldable100 = original.Limit(100, false, 1f, screenWidth: 2480, screenHeight: 2248);
+        var foldable80 = original.Limit(80, false, 1f, screenWidth: 2480, screenHeight: 2248);
+        var foldable67 = original.Limit(67, false, 1f, screenWidth: 2480, screenHeight: 2248);
+        var foldable50 = original.Limit(50, false, 1f, screenWidth: 2480, screenHeight: 2248);
+        Assert.Equal(0.61f, foldable100.Scale);
+        Assert.Equal(0.61f, foldable80.Scale);
+        Assert.Equal(0.61f, foldable67.Scale);
+        Assert.Equal(0.50f, foldable50.Scale);
+        Assert.True(foldable100.LinearUpscaling);
     }
 }

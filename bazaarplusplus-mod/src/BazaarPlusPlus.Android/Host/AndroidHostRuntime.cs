@@ -36,6 +36,7 @@ internal sealed class AndroidHostRuntime
 {
     private const string SettingsFileName = "BazaarPlusPlus.cfg";
     private const string MainMenuSceneName = "MainMenuScene";
+    private const int MaxShaderChunks = 2;
 
     // Force a summary after scene loads so device runs can verify hooks for the scene they waited
     // for.
@@ -117,6 +118,18 @@ internal sealed class AndroidHostRuntime
                     AndroidPatchHost.Features?.CollectionOwnership.Layout(),
                 LateTooltip = TooltipPositionPatch.LateTick,
                 LateHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.LateTick(),
+                LatePower = () =>
+                    _power?.LateTick(
+                        Time.unscaledTime,
+                        _overlayPanels?.OpenPanelId != null,
+                        _fullRunReplay?.Active == true
+                            || _replayRuntime?.SavedReplays
+                                is { IsReplayStartInProgress: true }
+                                    or { IsSavedReplayPlaybackActive: true },
+                        _combatStatus?.State
+                            is { IsCombatPlaybackActive: true }
+                                or { IsCombatPaused: true }
+                    ),
                 SceneHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.OnSceneLoaded(),
                 EndOfRun = () => AndroidPatchHost.Features?.EndOfRunCapture?.Tick(),
                 FrameRate = () => _frameRate?.Tick(Time.unscaledTime),
@@ -190,6 +203,23 @@ internal sealed class AndroidHostRuntime
         AndroidPatchHost.Install(harmony, mode, version, _composition);
         if (mode == AndroidPatchMode.Enabled)
         {
+            Guarded(
+                "shader_chunk_limit",
+                () =>
+                {
+                    var before = Shader.maximumChunksOverride;
+                    if (before <= 0 || before > MaxShaderChunks)
+                        Shader.maximumChunksOverride = MaxShaderChunks;
+                    BppLog.InfoEvent(
+                        new BppLogEvent(
+                            BppLogFeatureScope.Android,
+                            "android.graphics.shader_chunks"
+                        ),
+                        ("before", before),
+                        ("after", Shader.maximumChunksOverride)
+                    );
+                }
+            );
             Guarded(
                 "stack_trace_policy",
                 () =>
@@ -387,7 +417,8 @@ internal sealed class AndroidHostRuntime
                 _frameRate = new Game.AndroidFrameRatePriority(android, power);
                 _renderScale = new Game.AndroidRenderScale(
                     () => android.RenderScale.Value,
-                    () => power.BatterySaver || power.HighThermal
+                    () => power.BatterySaver,
+                    () => power.ThermalRenderScaleCap
                 );
                 var tooltipPreviewHost = new AndroidTooltipPreviewHost();
                 var previewSwitches = new TouchPreviewSwitches(tooltipPreviewHost);
