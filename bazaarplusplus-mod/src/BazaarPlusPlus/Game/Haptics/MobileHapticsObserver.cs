@@ -3,7 +3,6 @@ using System.Diagnostics;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages.CombatSimEvents;
-using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.FullRunReplay;
@@ -14,6 +13,7 @@ using TheBazaar;
 using TheBazaar.AppFramework;
 using TheBazaar.Inputs;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 namespace BazaarPlusPlus.Game.Haptics;
@@ -28,7 +28,9 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     private MobileHapticController? _controller;
     private bool _subscribed;
     private bool _isGamepadScheme;
-    private bool _levelUpVisualActive;
+    private bool _wasAnyCardDragging;
+    private bool _wasSocketConnectionLost;
+    private bool _wasSyncingRun;
     private Scene _lastScene;
     private bool _hasLastScene;
 
@@ -39,7 +41,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     internal static void NotifyUiButtonClicked()
     {
         var current = _current;
-        if (current == null || current._controller == null)
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
             return;
         try
         {
@@ -51,7 +53,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     internal static void NotifyCardFocused()
     {
         var current = _current;
-        if (current == null || current._controller == null)
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
             return;
         try
         {
@@ -63,7 +65,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     internal static void NotifyQuickConfirmArmed()
     {
         var current = _current;
-        if (current == null || current._controller == null)
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
             return;
         try
         {
@@ -80,6 +82,255 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         try
         {
             current._controller.OnQuickConfirmEnded();
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardLanded(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardLanded(
+                current.IsLiveNonCombatAllowed(),
+                cardSize,
+                cardTier,
+                cardInstanceId
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyPortraitAppeared()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnPortraitAppeared(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyEncounterClickSlam(long slamDelayMs, Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnEncounterClickPresentationStarted(
+                current.IsLiveGameplayAllowed(),
+                slamDelayMs,
+                isValid,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillPurchaseFly(
+        int skillTier,
+        Func<bool>? isValid = null,
+        bool isFusion = false,
+        string? skillTemplateId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillPurchaseFlyStarted(
+                skillTier,
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                isFusion: isFusion,
+                skillTemplateId: skillTemplateId,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillUpgraded(
+        string? skillTemplateId = null,
+        bool suppressedByBoardAnim = false
+    )
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillUpgraded(
+                current.IsLiveNonCombatAllowed(),
+                skillTemplateId,
+                suppressedByBoardAnim,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardCarpetPurchaseFly(int cardSize, Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardPurchaseCarpetFlyStarted(
+                cardSize,
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardStashPurchaseFly(Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardPurchaseStashFlyStarted(
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardStashFlash()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardStashFlash(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyFusionBurst()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnFusionBurst(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyHeavyBoardSlam(int cardSize)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnHeavyBoardSlam(cardSize, current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardUpgraded()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardUpgraded(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardEnchanted()
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardEnchanted(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCombatHitStun(float travelTimeSec, float pctHpLost, bool isLethal)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCombatHitStunStarted(
+                travelTimeSec,
+                pctHpLost,
+                current.IsLiveCombatAllowed(),
+                isLethal,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyLevelUpStarted(Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._controller == null || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
+                return;
+            current._controller.OnLevelUpStarted(
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
         }
         catch (Exception) { }
     }
@@ -119,7 +370,23 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     public void OnSettingsToggled(bool enabled) => _controller?.OnSettingsToggled(enabled);
 
-    public void OnAppSuspended() => _controller?.OnAppSuspended();
+    public void OnAppSuspended()
+    {
+        _wasAnyCardDragging = false;
+        _controller?.OnAppSuspended();
+    }
+
+    private void Update()
+    {
+        if (_controller == null || !_controller.IsEnabled)
+            return;
+        try
+        {
+            if (WasPointerPressedThisFrame())
+                _controller.OnPointerPressed(IsUiTapAllowed());
+        }
+        catch (Exception) { }
+    }
 
     private void LateUpdate()
     {
@@ -130,18 +397,54 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             var scene = SceneManager.GetActiveScene();
             if (_hasLastScene && scene != _lastScene)
             {
-                _levelUpVisualActive = false;
+                _wasAnyCardDragging = false;
+                _wasSocketConnectionLost = false;
+                _wasSyncingRun = false;
                 _controller.OnContextInterrupted();
             }
             _lastScene = scene;
             _hasLastScene = true;
+
+            if (!_controller.IsEnabled)
+            {
+                _wasAnyCardDragging = false;
+                return;
+            }
+
+            var board = Singleton<BoardManager>.Instance;
+            var socketLost = board != null && board.SocketConnectionLost;
+            if (socketLost && !_wasSocketConnectionLost)
+            {
+                _wasAnyCardDragging = false;
+                _controller.OnDragEnded();
+                _controller.OnAnimationQueueCancelled();
+            }
+            _wasSocketConnectionLost = socketLost;
+
+            var syncingRun = AppState.IsSyncingRun;
+            if (syncingRun && !_wasSyncingRun)
+                _controller.OnAnimationQueueCancelled();
+            _wasSyncingRun = syncingRun;
+
+            var dragging = CardController.IsAnyCardDragging;
+            if (_wasAnyCardDragging && !dragging)
+                _controller.OnDragEnded();
+            _wasAnyCardDragging = dragging;
+
+            var deltaGameMs = Math.Clamp((double)Time.deltaTime * 1000.0, 0.0, 500.0);
             _controller.FlushFrame(
                 IsLiveGameplayAllowed(),
                 IsEndBattleBannerAnimating(),
-                IsGamePaused()
+                IsGamePaused(),
+                deltaGameMs,
+                AppState.CurrentState is CombatState,
+                Time.frameCount
             );
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller.OnAppSuspended();
+        }
     }
 
     private void OnDestroy()
@@ -149,7 +452,8 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         if (ReferenceEquals(_current, this))
             _current = null;
         Unsubscribe();
-        _levelUpVisualActive = false;
+        _wasAnyCardDragging = false;
+        _wasSocketConnectionLost = false;
         _controller?.OnContextInterrupted();
         _controller = null;
     }
@@ -162,6 +466,8 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         try
         {
             Events.CardStartedMoving.AddListener(OnCardStartedMoving, this);
+            Events.CardStoppedMoving.AddListener(OnCardStoppedMoving, this);
+            Events.ItemMoveCancelled.AddListener(OnItemMoveCancelled, this);
             Events.ItemDropped.AddListener(OnItemDropped, this);
             Events.ItemDroppedOnPedestal.AddListener(OnItemDroppedOnPedestal, this);
             AppState.ItemPurchased += OnItemPurchased;
@@ -170,14 +476,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             AppState.SkillSelected += OnSkillSelected;
             AppState.EncounterEntered += OnEncounterSelected;
             AppState.EncounterStepSelected += OnEncounterSelected;
-            AppState.StateExited += OnStateExited;
-            Events.CardSelected.AddListener(OnEncounterSelected, this);
             Events.StorageToggled.AddListener(OnStorageToggled, this);
-            Events.ItemUpgradedThroughPedestal.AddListener(OnItemUpgraded, this);
-            Events.CardUpgradedSimEvent.AddListener(OnCardUpgradedSim, this);
-            Events.CardFusedSimEvent.AddListener(OnCardFusedSim, this);
-            Events.ItemEnchantedThroughPedestal.AddListener(OnItemEnchanted, this);
-            Events.LevelUpVisuals.AddListener(OnLevelUpVisuals, this);
             Events.CantAffordCard.AddListener(OnActionRejectedCard, this);
             Events.NotEnoughSpace.AddListener(OnActionRejectedCard, this);
             Events.UnsellableItemSaleAttempt.AddListener(OnActionRejectedCard, this);
@@ -229,14 +528,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         );
         SafeUnsubscribe(() => Events.NotEnoughSpace.RemoveListener(OnActionRejectedCard));
         SafeUnsubscribe(() => Events.CantAffordCard.RemoveListener(OnActionRejectedCard));
-        SafeUnsubscribe(() => Events.LevelUpVisuals.RemoveListener(OnLevelUpVisuals));
-        SafeUnsubscribe(() => Events.ItemEnchantedThroughPedestal.RemoveListener(OnItemEnchanted));
-        SafeUnsubscribe(() => Events.CardFusedSimEvent.RemoveListener(OnCardFusedSim));
-        SafeUnsubscribe(() => Events.CardUpgradedSimEvent.RemoveListener(OnCardUpgradedSim));
-        SafeUnsubscribe(() => Events.ItemUpgradedThroughPedestal.RemoveListener(OnItemUpgraded));
         SafeUnsubscribe(() => Events.StorageToggled.RemoveListener(OnStorageToggled));
-        SafeUnsubscribe(() => Events.CardSelected.RemoveListener(OnEncounterSelected));
-        SafeUnsubscribe(() => AppState.StateExited -= OnStateExited);
         SafeUnsubscribe(() => AppState.EncounterStepSelected -= OnEncounterSelected);
         SafeUnsubscribe(() => AppState.EncounterEntered -= OnEncounterSelected);
         SafeUnsubscribe(() => AppState.SkillSelected -= OnSkillSelected);
@@ -245,18 +537,20 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         SafeUnsubscribe(() => AppState.ItemPurchased -= OnItemPurchased);
         SafeUnsubscribe(() => Events.ItemDroppedOnPedestal.RemoveListener(OnItemDroppedOnPedestal));
         SafeUnsubscribe(() => Events.ItemDropped.RemoveListener(OnItemDropped));
+        SafeUnsubscribe(() => Events.ItemMoveCancelled.RemoveListener(OnItemMoveCancelled));
+        SafeUnsubscribe(() => Events.CardStoppedMoving.RemoveListener(OnCardStoppedMoving));
         SafeUnsubscribe(() => Events.CardStartedMoving.RemoveListener(OnCardStartedMoving));
     }
 
     private void OnContextInterruptedEvent()
     {
-        _levelUpVisualActive = false;
+        _wasAnyCardDragging = false;
         _controller?.OnContextInterrupted();
     }
 
     private void OnTournamentSpectateStarted(object? _)
     {
-        _levelUpVisualActive = false;
+        _wasAnyCardDragging = false;
         _controller?.OnContextInterrupted();
     }
 
@@ -267,10 +561,28 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     {
         try
         {
-            _controller?.OnCardDragStarted(
-                TryReadSlot(cardController?.CardData),
-                IsLiveGameplayAllowed()
-            );
+            var card = cardController?.CardData;
+            var cardId = card != null ? card.InstanceId.ToString() : null;
+            _controller?.OnCardDragStarted(TryReadSlot(card), IsLiveGameplayAllowed(), cardId);
+        }
+        catch (Exception) { }
+    }
+
+    private void OnCardStoppedMoving(CardController? _)
+    {
+        try
+        {
+            if (!CardController.IsAnyCardDragging)
+                _controller?.OnDragHoverEnded();
+        }
+        catch (Exception) { }
+    }
+
+    private void OnItemMoveCancelled(ItemController? _)
+    {
+        try
+        {
+            _controller?.OnDragEnded();
         }
         catch (Exception) { }
     }
@@ -284,7 +596,10 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
                 IsLiveGameplayAllowed()
             );
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller?.OnDragEnded();
+        }
     }
 
     private void OnItemDroppedOnPedestal(ItemController? itemController)
@@ -295,25 +610,36 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             var id = card != null ? card.InstanceId.ToString() : null;
             _controller?.OnItemDroppedOnPedestal(id, IsLiveGameplayAllowed());
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller?.OnDragEnded();
+        }
     }
 
-    private void OnItemPurchased(Card? _)
+    private void OnItemPurchased(Card? card)
     {
         try
         {
-            _controller?.OnItemPurchased(IsLiveGameplayAllowed());
+            var cardId = card != null ? card.InstanceId.ToString() : null;
+            _controller?.OnItemPurchased(IsLiveGameplayAllowed(), cardId);
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller?.OnDragEnded();
+        }
     }
 
-    private void OnCardSoldLocal(ItemCard? _)
+    private void OnCardSoldLocal(ItemCard? card)
     {
         try
         {
-            _controller?.OnCardSold(IsLiveGameplayAllowed());
+            var cardId = card != null ? card.InstanceId.ToString() : null;
+            _controller?.OnCardSold(IsLiveGameplayAllowed(), cardId);
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller?.OnDragEnded();
+        }
     }
 
     private void OnRerollButtonPressed(GameObject? _)
@@ -343,84 +669,26 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         catch (Exception) { }
     }
 
-    private void OnStateExited()
-    {
-        try
-        {
-            _controller?.OnStateExited(IsLiveGameplayAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnStorageToggled(bool _)
+    private void OnStorageToggled(bool isOpen)
     {
         try
         {
             if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
                 return;
-            _controller?.OnStorageToggled(IsLiveNonCombatAllowed());
+            _controller?.OnStorageToggled(isOpen, IsLiveNonCombatAllowed());
         }
         catch (Exception) { }
     }
 
-    private void OnItemUpgraded(ItemController? _)
+    private void OnActionRejectedCard(Card? card)
     {
         try
         {
-            _controller?.OnCardUpgraded(IsLiveNonCombatAllowed());
+            var cardId = card != null ? card.InstanceId.ToString() : null;
+            _controller?.OnActionRejected(IsLiveGameplayAllowed(), cardId);
         }
         catch (Exception) { }
     }
-
-    private void OnCardUpgradedSim(GameSimEventCardUpgraded? _)
-    {
-        try
-        {
-            _controller?.OnCardUpgraded(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnCardFusedSim(GameSimEventCardFused? _)
-    {
-        try
-        {
-            _controller?.OnCardUpgraded(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnItemEnchanted(CardController? _)
-    {
-        try
-        {
-            _controller?.OnCardEnchanted(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnLevelUpVisuals(bool endLevelup)
-    {
-        if (endLevelup)
-        {
-            _levelUpVisualActive = false;
-            return;
-        }
-        if (_levelUpVisualActive)
-            return;
-        try
-        {
-            if (GameInterop.Touch.TouchNativeHud.IsChangingScene)
-                return;
-            if (!IsLiveNonCombatAllowed())
-                return;
-            _levelUpVisualActive = true;
-            _controller?.OnLevelUp(liveInteractive: true);
-        }
-        catch (Exception) { }
-    }
-
-    private void OnActionRejectedCard(Card? _) => OnActionRejected();
 
     private void OnActionRejected()
     {
@@ -492,7 +760,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
         if (BoardManager.IsObservedBoardSyncActive())
             return false;
         var board = Singleton<BoardManager>.Instance;
-        if (board != null && board.IsRecapViewOpen)
+        if (board != null && (board.IsRecapViewOpen || board.SocketConnectionLost))
             return false;
         return true;
     }
@@ -502,6 +770,22 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
 
     private bool IsLiveCombatAllowed() =>
         IsLiveGameplayAllowed() && AppState.CurrentState is CombatState;
+
+    private static bool WasPointerPressedThisFrame()
+    {
+        if (Touchscreen.current is { } touchscreen)
+        {
+            if (touchscreen.primaryTouch.press.wasPressedThisFrame)
+                return true;
+            var touches = touchscreen.touches;
+            for (var i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].press.wasPressedThisFrame)
+                    return true;
+            }
+        }
+        return UnityEngine.InputSystem.Pointer.current?.press.wasPressedThisFrame == true;
+    }
 
     private static bool IsEndBattleBannerAnimating()
     {
@@ -533,7 +817,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
     {
         try
         {
-            var input = Services.TryGet<InputManager>(out _);
+            var input = Services.TryGet<TheBazaar.Inputs.InputManager>(out _);
             return input?.Scheme?.IsGamepad == true;
         }
         catch (Exception)
@@ -553,7 +837,7 @@ internal sealed class MobileHapticsObserver : MonoBehaviour
             return null;
         var player = Data.Run?.Player;
         var isPlayerOwned = player != null && ReferenceEquals(card.Owner, player);
-        return new HapticCardSlot(id, isPlayerOwned, (int)section, (int)socket);
+        return new HapticCardSlot(id, isPlayerOwned, (int)section, (int)socket, (int)card.Size);
     }
 
     private static HapticCombatant ToCombatant(ECombatantId id) =>

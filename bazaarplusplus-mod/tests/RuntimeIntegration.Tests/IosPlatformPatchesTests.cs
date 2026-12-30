@@ -78,6 +78,17 @@ public sealed class IosPlatformPatchesTests : IosPatchTestBase
         typeof(IosHapticsTogglePatch),
         typeof(IosHapticsCardFocusPatch),
         typeof(IosHapticsQuickConfirmPatch),
+        typeof(IosHapticsCardLandPatch),
+        typeof(IosHapticsCardUpgradeVfxPatch),
+        typeof(IosHapticsCardEnchantedPatch),
+        typeof(IosHapticsEncounterClickPatch),
+        typeof(IosHapticsSkillPurchasePatch),
+        typeof(IosHapticsSkillUpdatePatch),
+        typeof(IosHapticsCardCarpetPurchasePatch),
+        typeof(IosHapticsCardStashPurchasePatch),
+        typeof(IosHapticsPortraitAppearPatch),
+        typeof(IosHapticsCombatHitStunPatch),
+        typeof(IosHapticsLevelUpPatch),
     ];
 
     [Theory]

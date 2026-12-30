@@ -9,7 +9,6 @@ using Il2Cpp;
 using Il2CppBazaarGameClient.Domain.Models.Cards;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppBazaarGameShared.Infra.Messages.CombatSimEvents;
-using Il2CppBazaarGameShared.Infra.Messages.GameSimEvents;
 using Il2CppInterop.Runtime;
 using Il2CppNetworking;
 using Il2CppTheBazaar;
@@ -30,6 +29,8 @@ internal sealed class AndroidHapticsObserver : IDisposable
     private readonly MobileHapticController _controller;
 
     private readonly Il2CppSystem.Action<CardController> _cardStartedMoving;
+    private readonly Il2CppSystem.Action<CardController> _cardStoppedMoving;
+    private readonly Il2CppSystem.Action<ItemController> _itemMoveCancelled;
     private readonly Il2CppSystem.Action<ItemController> _itemDropped;
     private readonly Il2CppSystem.Action<ItemController> _itemDroppedOnPedestal;
     private readonly Il2CppSystem.Action<Card> _itemPurchased;
@@ -37,13 +38,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     private readonly Il2CppSystem.Action<GameObject> _rerollPressed;
     private readonly Il2CppSystem.Action _skillSelected;
     private readonly Il2CppSystem.Action _encounterSelected;
-    private readonly Il2CppSystem.Action _stateExited;
     private readonly Il2CppSystem.Action<bool> _storageToggled;
-    private readonly Il2CppSystem.Action<ItemController> _itemUpgraded;
-    private readonly Il2CppSystem.Action<GameSimEventCardUpgraded> _cardUpgradedSim;
-    private readonly Il2CppSystem.Action<GameSimEventCardFused> _cardFusedSim;
-    private readonly Il2CppSystem.Action<CardController> _itemEnchanted;
-    private readonly Il2CppSystem.Action<bool> _levelUpVisuals;
     private readonly Il2CppSystem.Action<Card> _actionRejectedCard;
     private readonly Il2CppSystem.Action _actionRejected;
     private readonly Il2CppSystem.Action<CombatSim> _combatSimReceived;
@@ -55,7 +50,9 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private bool _disposed;
     private bool _isGamepadScheme;
-    private bool _levelUpVisualActive;
+    private bool _wasAnyCardDragging;
+    private bool _wasSocketConnectionLost;
+    private bool _wasSyncingRun;
 
     public AndroidHapticsObserver(
         BppSettings settings,
@@ -77,6 +74,12 @@ internal sealed class AndroidHapticsObserver : IDisposable
         _cardStartedMoving = Convert<Il2CppSystem.Action<CardController>>(
             new Action<CardController>(OnCardStartedMoving)
         );
+        _cardStoppedMoving = Convert<Il2CppSystem.Action<CardController>>(
+            new Action<CardController>(OnCardStoppedMoving)
+        );
+        _itemMoveCancelled = Convert<Il2CppSystem.Action<ItemController>>(
+            new Action<ItemController>(OnItemMoveCancelled)
+        );
         _itemDropped = Convert<Il2CppSystem.Action<ItemController>>(
             new Action<ItemController>(OnItemDropped)
         );
@@ -92,21 +95,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
         );
         _skillSelected = Convert<Il2CppSystem.Action>(new Action(OnSkillSelected));
         _encounterSelected = Convert<Il2CppSystem.Action>(new Action(OnEncounterSelected));
-        _stateExited = Convert<Il2CppSystem.Action>(new Action(OnStateExited));
         _storageToggled = Convert<Il2CppSystem.Action<bool>>(new Action<bool>(OnStorageToggled));
-        _itemUpgraded = Convert<Il2CppSystem.Action<ItemController>>(
-            new Action<ItemController>(OnItemUpgraded)
-        );
-        _cardUpgradedSim = Convert<Il2CppSystem.Action<GameSimEventCardUpgraded>>(
-            new Action<GameSimEventCardUpgraded>(OnCardUpgradedSim)
-        );
-        _cardFusedSim = Convert<Il2CppSystem.Action<GameSimEventCardFused>>(
-            new Action<GameSimEventCardFused>(OnCardFusedSim)
-        );
-        _itemEnchanted = Convert<Il2CppSystem.Action<CardController>>(
-            new Action<CardController>(OnItemEnchanted)
-        );
-        _levelUpVisuals = Convert<Il2CppSystem.Action<bool>>(new Action<bool>(OnLevelUpVisuals));
         _actionRejectedCard = Convert<Il2CppSystem.Action<Card>>(
             new Action<Card>(OnActionRejectedCard)
         );
@@ -129,6 +118,8 @@ internal sealed class AndroidHapticsObserver : IDisposable
         try
         {
             Events.CardStartedMoving.AddListener(_cardStartedMoving, null);
+            Events.CardStoppedMoving.AddListener(_cardStoppedMoving, null);
+            Events.ItemMoveCancelled.AddListener(_itemMoveCancelled, null);
             Events.ItemDropped.AddListener(_itemDropped, null);
             Events.ItemDroppedOnPedestal.AddListener(_itemDroppedOnPedestal, null);
             AppState.add_ItemPurchased(_itemPurchased);
@@ -137,14 +128,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
             AppState.add_SkillSelected(_skillSelected);
             AppState.add_EncounterEntered(_encounterSelected);
             AppState.add_EncounterStepSelected(_encounterSelected);
-            AppState.add_StateExited(_stateExited);
-            Events.CardSelected.AddListener(_encounterSelected, null);
             Events.StorageToggled.AddListener(_storageToggled, null);
-            Events.ItemUpgradedThroughPedestal.AddListener(_itemUpgraded, null);
-            Events.CardUpgradedSimEvent.AddListener(_cardUpgradedSim, null);
-            Events.CardFusedSimEvent.AddListener(_cardFusedSim, null);
-            Events.ItemEnchantedThroughPedestal.AddListener(_itemEnchanted, null);
-            Events.LevelUpVisuals.AddListener(_levelUpVisuals, null);
             Events.CantAffordCard.AddListener(_actionRejectedCard, null);
             Events.NotEnoughSpace.AddListener(_actionRejectedCard, null);
             Events.UnsellableItemSaleAttempt.AddListener(_actionRejectedCard, null);
@@ -175,7 +159,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     internal static void NotifyUiButtonClicked()
     {
         var current = _current;
-        if (current == null || current._disposed)
+        if (current == null || current._disposed || !current._controller.IsEnabled)
             return;
         try
         {
@@ -187,7 +171,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     internal static void NotifyCardFocused()
     {
         var current = _current;
-        if (current == null || current._disposed)
+        if (current == null || current._disposed || !current._controller.IsEnabled)
             return;
         try
         {
@@ -199,7 +183,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     internal static void NotifyQuickConfirmArmed()
     {
         var current = _current;
-        if (current == null || current._disposed)
+        if (current == null || current._disposed || !current._controller.IsEnabled)
             return;
         try
         {
@@ -220,13 +204,268 @@ internal sealed class AndroidHapticsObserver : IDisposable
         catch (Exception) { }
     }
 
+    internal static void NotifyCardLanded(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardLanded(
+                current.IsLiveNonCombatAllowed(),
+                cardSize,
+                cardTier,
+                cardInstanceId
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyPortraitAppeared()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnPortraitAppeared(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyEncounterClickSlam(long slamDelayMs, Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnEncounterClickPresentationStarted(
+                current.IsLiveGameplayAllowed(),
+                slamDelayMs,
+                isValid,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillPurchaseFly(
+        int skillTier,
+        Func<bool>? isValid = null,
+        bool isFusion = false,
+        string? skillTemplateId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillPurchaseFlyStarted(
+                skillTier,
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                isFusion: isFusion,
+                skillTemplateId: skillTemplateId,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillUpgraded(
+        string? skillTemplateId = null,
+        bool suppressedByBoardAnim = false
+    )
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillUpgraded(
+                current.IsLiveNonCombatAllowed(),
+                skillTemplateId,
+                suppressedByBoardAnim,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardCarpetPurchaseFly(int cardSize, Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardPurchaseCarpetFlyStarted(
+                cardSize,
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardStashPurchaseFly(Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardPurchaseStashFlyStarted(
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardStashFlash()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardStashFlash(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyFusionBurst()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnFusionBurst(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyHeavyBoardSlam(int cardSize)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnHeavyBoardSlam(cardSize, current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardUpgraded()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardUpgraded(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardEnchanted()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCardEnchanted(current.IsLiveNonCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCombatHitStun(float travelTimeSec, float pctHpLost, bool isLethal)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnCombatHitStunStarted(
+                travelTimeSec,
+                pctHpLost,
+                current.IsLiveCombatAllowed(),
+                isLethal,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyLevelUpStarted(Func<bool>? isValid = null)
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnLevelUpStarted(
+                current.IsLiveNonCombatAllowed(),
+                isValid: isValid,
+                currentFrame: Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
     public void OnSettingsToggled(bool enabled) => _controller.OnSettingsToggled(enabled);
 
-    public void OnAppSuspended() => _controller.OnAppSuspended();
+    public void OnAppSuspended()
+    {
+        _wasAnyCardDragging = false;
+        _controller.OnAppSuspended();
+    }
 
     public void OnContextInterrupted()
     {
-        _levelUpVisualActive = false;
+        _wasAnyCardDragging = false;
+        _wasSocketConnectionLost = false;
+        _wasSyncingRun = false;
         _controller.OnContextInterrupted();
     }
 
@@ -234,11 +473,51 @@ internal sealed class AndroidHapticsObserver : IDisposable
     {
         if (_disposed)
             return;
-        _controller.FlushFrame(
-            IsLiveGameplayAllowed(),
-            IsEndBattleBannerAnimating(),
-            IsGamePaused()
-        );
+        if (!_controller.IsEnabled)
+        {
+            _wasAnyCardDragging = false;
+            return;
+        }
+        try
+        {
+            var board = BoardManager.Instance;
+            var socketLost =
+                board is { WasCollected: false } && board != null && board.SocketConnectionLost;
+            if (socketLost && !_wasSocketConnectionLost)
+            {
+                _wasAnyCardDragging = false;
+                _controller.OnDragEnded();
+                _controller.OnAnimationQueueCancelled();
+            }
+            _wasSocketConnectionLost = socketLost;
+
+            var syncingRun = AppState.IsSyncingRun;
+            if (syncingRun && !_wasSyncingRun)
+                _controller.OnAnimationQueueCancelled();
+            _wasSyncingRun = syncingRun;
+
+            var dragging = CardController.IsAnyCardDragging;
+            if (_wasAnyCardDragging && !dragging)
+                _controller.OnDragEnded();
+            _wasAnyCardDragging = dragging;
+
+            var deltaGameMs = Math.Clamp((double)Time.deltaTime * 1000.0, 0.0, 500.0);
+            var state = AppState.CurrentState;
+            var isCombatActive =
+                state is { WasCollected: false } && state.TryCast<CombatState>() != null;
+            _controller.FlushFrame(
+                IsLiveGameplayAllowed(),
+                IsEndBattleBannerAnimating(),
+                IsGamePaused(),
+                deltaGameMs,
+                isCombatActive,
+                Time.frameCount
+            );
+        }
+        catch (Exception)
+        {
+            _controller.OnAppSuspended();
+        }
     }
 
     public void Dispose()
@@ -249,6 +528,8 @@ internal sealed class AndroidHapticsObserver : IDisposable
         if (ReferenceEquals(_current, this))
             _current = null;
         UnsubscribeCore();
+        _wasAnyCardDragging = false;
+        _wasSocketConnectionLost = false;
         _controller.OnContextInterrupted();
     }
 
@@ -267,14 +548,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
         Safe(() => Events.UnsellableItemSaleAttempt.RemoveListener(_actionRejectedCard));
         Safe(() => Events.NotEnoughSpace.RemoveListener(_actionRejectedCard));
         Safe(() => Events.CantAffordCard.RemoveListener(_actionRejectedCard));
-        Safe(() => Events.LevelUpVisuals.RemoveListener(_levelUpVisuals));
-        Safe(() => Events.ItemEnchantedThroughPedestal.RemoveListener(_itemEnchanted));
-        Safe(() => Events.CardFusedSimEvent.RemoveListener(_cardFusedSim));
-        Safe(() => Events.CardUpgradedSimEvent.RemoveListener(_cardUpgradedSim));
-        Safe(() => Events.ItemUpgradedThroughPedestal.RemoveListener(_itemUpgraded));
         Safe(() => Events.StorageToggled.RemoveListener(_storageToggled));
-        Safe(() => Events.CardSelected.RemoveListener(_encounterSelected));
-        Safe(() => AppState.remove_StateExited(_stateExited));
         Safe(() => AppState.remove_EncounterStepSelected(_encounterSelected));
         Safe(() => AppState.remove_EncounterEntered(_encounterSelected));
         Safe(() => AppState.remove_SkillSelected(_skillSelected));
@@ -283,6 +557,8 @@ internal sealed class AndroidHapticsObserver : IDisposable
         Safe(() => AppState.remove_ItemPurchased(_itemPurchased));
         Safe(() => Events.ItemDroppedOnPedestal.RemoveListener(_itemDroppedOnPedestal));
         Safe(() => Events.ItemDropped.RemoveListener(_itemDropped));
+        Safe(() => Events.ItemMoveCancelled.RemoveListener(_itemMoveCancelled));
+        Safe(() => Events.CardStoppedMoving.RemoveListener(_cardStoppedMoving));
         Safe(() => Events.CardStartedMoving.RemoveListener(_cardStartedMoving));
     }
 
@@ -293,10 +569,31 @@ internal sealed class AndroidHapticsObserver : IDisposable
     {
         try
         {
-            _controller.OnCardDragStarted(
-                TryReadSlot(cardController?.CardData),
-                IsLiveGameplayAllowed()
-            );
+            var card =
+                cardController is { WasCollected: false } && cardController != null
+                    ? cardController.CardData
+                    : null;
+            var cardId = card is { WasCollected: false } ? card.InstanceId?.Value : null;
+            _controller.OnCardDragStarted(TryReadSlot(card), IsLiveGameplayAllowed(), cardId);
+        }
+        catch (Exception) { }
+    }
+
+    private void OnCardStoppedMoving(CardController? _)
+    {
+        try
+        {
+            if (!CardController.IsAnyCardDragging)
+                _controller.OnDragHoverEnded();
+        }
+        catch (Exception) { }
+    }
+
+    private void OnItemMoveCancelled(ItemController? _)
+    {
+        try
+        {
+            _controller.OnDragEnded();
         }
         catch (Exception) { }
     }
@@ -305,40 +602,59 @@ internal sealed class AndroidHapticsObserver : IDisposable
     {
         try
         {
-            _controller.OnItemDropped(
-                TryReadSlot(itemController?.CardData),
-                IsLiveGameplayAllowed()
-            );
+            var card =
+                itemController is { WasCollected: false } && itemController != null
+                    ? itemController.CardData
+                    : null;
+            _controller.OnItemDropped(TryReadSlot(card), IsLiveGameplayAllowed());
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller.OnDragEnded();
+        }
     }
 
     private void OnItemDroppedOnPedestal(ItemController? itemController)
     {
         try
         {
-            var id = itemController?.CardData?.InstanceId?.Value;
+            var card =
+                itemController is { WasCollected: false } && itemController != null
+                    ? itemController.CardData
+                    : null;
+            var id = card is { WasCollected: false } ? card.InstanceId?.Value : null;
             _controller.OnItemDroppedOnPedestal(id, IsLiveGameplayAllowed());
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller.OnDragEnded();
+        }
     }
 
-    private void OnItemPurchased(Card? _)
+    private void OnItemPurchased(Card? card)
     {
         try
         {
-            _controller.OnItemPurchased(IsLiveGameplayAllowed());
+            var cardId = card is { WasCollected: false } ? card.InstanceId?.Value : null;
+            _controller.OnItemPurchased(IsLiveGameplayAllowed(), cardId);
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller.OnDragEnded();
+        }
     }
 
-    private void OnCardSoldLocal(ItemCard? _)
+    private void OnCardSoldLocal(ItemCard? card)
     {
         try
         {
-            _controller.OnCardSold(IsLiveGameplayAllowed());
+            var cardId = card is { WasCollected: false } ? card.InstanceId?.Value : null;
+            _controller.OnCardSold(IsLiveGameplayAllowed(), cardId);
         }
-        catch (Exception) { }
+        catch (Exception)
+        {
+            _controller.OnDragEnded();
+        }
     }
 
     private void OnRerollButtonPressed(GameObject? _)
@@ -368,84 +684,26 @@ internal sealed class AndroidHapticsObserver : IDisposable
         catch (Exception) { }
     }
 
-    private void OnStateExited()
-    {
-        try
-        {
-            _controller.OnStateExited(IsLiveGameplayAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnStorageToggled(bool _)
+    private void OnStorageToggled(bool isOpen)
     {
         try
         {
             if (AndroidNativeHud.IsChangingScene)
                 return;
-            _controller.OnStorageToggled(IsLiveNonCombatAllowed());
+            _controller.OnStorageToggled(isOpen, IsLiveNonCombatAllowed());
         }
         catch (Exception) { }
     }
 
-    private void OnItemUpgraded(ItemController? _)
+    private void OnActionRejectedCard(Card? card)
     {
         try
         {
-            _controller.OnCardUpgraded(IsLiveNonCombatAllowed());
+            var cardId = card is { WasCollected: false } ? card.InstanceId?.Value : null;
+            _controller.OnActionRejected(IsLiveGameplayAllowed(), cardId);
         }
         catch (Exception) { }
     }
-
-    private void OnCardUpgradedSim(GameSimEventCardUpgraded? _)
-    {
-        try
-        {
-            _controller.OnCardUpgraded(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnCardFusedSim(GameSimEventCardFused? _)
-    {
-        try
-        {
-            _controller.OnCardUpgraded(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnItemEnchanted(CardController? _)
-    {
-        try
-        {
-            _controller.OnCardEnchanted(IsLiveNonCombatAllowed());
-        }
-        catch (Exception) { }
-    }
-
-    private void OnLevelUpVisuals(bool endLevelup)
-    {
-        if (endLevelup)
-        {
-            _levelUpVisualActive = false;
-            return;
-        }
-        if (_levelUpVisualActive)
-            return;
-        try
-        {
-            if (AndroidNativeHud.IsChangingScene)
-                return;
-            if (!IsLiveNonCombatAllowed())
-                return;
-            _levelUpVisualActive = true;
-            _controller.OnLevelUp(liveInteractive: true);
-        }
-        catch (Exception) { }
-    }
-
-    private void OnActionRejectedCard(Card? _) => OnActionRejected();
 
     private void OnActionRejected()
     {
@@ -460,7 +718,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     {
         try
         {
-            if (sim == null)
+            if (sim is not { WasCollected: false })
             {
                 _controller.OnCombatEnded();
                 return;
@@ -477,7 +735,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
     {
         try
         {
-            if (died == null)
+            if (died is not { WasCollected: false })
                 return;
             _controller.OnCombatantDied(ToCombatant(died.CombatantId), IsLiveCombatAllowed());
         }
@@ -503,30 +761,45 @@ internal sealed class AndroidHapticsObserver : IDisposable
             return false;
         if (AppState.IsSyncingRun)
             return false;
-        if (AppState.CurrentState?.TryCast<ReplayState>() != null)
+        var state = AppState.CurrentState;
+        if (state is { WasCollected: false } && state.TryCast<ReplayState>() != null)
             return false;
         if (AndroidGameStateProbe.IsSpectating())
             return false;
         if (BoardManager.IsObservedBoardSyncActive())
             return false;
         var board = BoardManager.Instance;
-        if (board != null && board.IsRecapViewOpen)
+        if (
+            board is { WasCollected: false }
+            && board != null
+            && (board.IsRecapViewOpen || board.SocketConnectionLost)
+        )
             return false;
         return true;
     }
 
-    private bool IsLiveNonCombatAllowed() =>
-        IsLiveGameplayAllowed() && AppState.CurrentState?.TryCast<CombatState>() == null;
+    private bool IsLiveNonCombatAllowed()
+    {
+        if (!IsLiveGameplayAllowed())
+            return false;
+        var state = AppState.CurrentState;
+        return state is not { WasCollected: false } || state.TryCast<CombatState>() == null;
+    }
 
-    private bool IsLiveCombatAllowed() =>
-        IsLiveGameplayAllowed() && AppState.CurrentState?.TryCast<CombatState>() != null;
+    private bool IsLiveCombatAllowed()
+    {
+        if (!IsLiveGameplayAllowed())
+            return false;
+        var state = AppState.CurrentState;
+        return state is { WasCollected: false } && state.TryCast<CombatState>() != null;
+    }
 
     private static bool IsEndBattleBannerAnimating()
     {
         try
         {
             var dialog = Singleton<EndBattleDialog>.Instance;
-            return dialog != null && dialog.IsBannerAnimating;
+            return dialog is { WasCollected: false } && dialog != null && dialog.IsBannerAnimating;
         }
         catch (Exception)
         {
@@ -539,7 +812,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
         try
         {
             var manager = Singleton<GameServiceManager>.Instance;
-            return manager != null && manager.GamePaused;
+            return manager is { WasCollected: false } && manager != null && manager.GamePaused;
         }
         catch (Exception)
         {
@@ -552,7 +825,8 @@ internal sealed class AndroidHapticsObserver : IDisposable
         try
         {
             var input = Services.TryGet<InputManager>(out _);
-            return input?.Scheme?.IsGamepad == true;
+            var scheme = input is { WasCollected: false } && input != null ? input.Scheme : null;
+            return scheme is { WasCollected: false } && scheme.IsGamepad;
         }
         catch (Exception)
         {
@@ -562,7 +836,7 @@ internal sealed class AndroidHapticsObserver : IDisposable
 
     private static HapticCardSlot? TryReadSlot(Card? card)
     {
-        if (card == null)
+        if (card is not { WasCollected: false })
             return null;
         var id = card.InstanceId?.Value;
         if (string.IsNullOrEmpty(id))
@@ -573,8 +847,11 @@ internal sealed class AndroidHapticsObserver : IDisposable
             return null;
         var owner = card.Owner;
         var player = Data.Run?.Player;
-        var isPlayerOwned = owner != null && player != null && owner.Pointer == player.Pointer;
-        return new HapticCardSlot(id, isPlayerOwned, (int)s, (int)left);
+        var isPlayerOwned =
+            owner is { WasCollected: false }
+            && player is { WasCollected: false }
+            && owner.Pointer == player.Pointer;
+        return new HapticCardSlot(id, isPlayerOwned, (int)s, (int)left, (int)card.Size);
     }
 
     private static HapticCombatant ToCombatant(ECombatantId id) =>

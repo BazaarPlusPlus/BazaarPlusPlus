@@ -41,7 +41,7 @@ public sealed class HapticFeedbackTests
     }
 
     [Fact]
-    public void Drag_pickup_drop_and_settle_emit_immediately_with_distinct_material_cues()
+    public void Drag_pickup_and_moved_drop_emit_while_same_slot_drop_stays_silent()
     {
         var clock = new FakeClock(1000);
         var sink = new RecordingSink();
@@ -52,24 +52,18 @@ public sealed class HapticFeedbackTests
         Assert.Equal(new[] { HapticCue.CardDrop }, sink.Prepared);
         Assert.Equal(new[] { HapticCue.SoftTick }, sink.Triggered);
 
-        // Quick move to a different slot cuts through SoftTick cooldown with warm CardDrop.
+        // Quick move to a different slot cuts through SoftTick cooldown with CardDrop.
         clock.Advance(10);
         controller.OnItemDropped(origin with { LeftSocketId = 4 }, liveInteractive: true);
         Assert.Equal(new[] { HapticCue.SoftTick, HapticCue.CardDrop }, sink.Triggered);
 
-        // Dropping back onto the exact same slot after cooldown emits gentle SoftTick settle.
+        // Dropping back onto the exact same slot stays completely silent (no pointless settle tick).
         clock.Advance(100);
         controller.OnCardDragStarted(origin, liveInteractive: true);
         clock.Advance(60);
         controller.OnItemDropped(origin, liveInteractive: true);
         Assert.Equal(
-            new[]
-            {
-                HapticCue.SoftTick,
-                HapticCue.CardDrop,
-                HapticCue.SoftTick,
-                HapticCue.SoftTick,
-            },
+            new[] { HapticCue.SoftTick, HapticCue.CardDrop, HapticCue.SoftTick },
             sink.Triggered
         );
 
@@ -79,7 +73,7 @@ public sealed class HapticFeedbackTests
         controller.OnContextInterrupted();
         clock.Advance(60);
         controller.OnItemDropped(origin with { Section = 1 }, liveInteractive: true);
-        Assert.Equal(5, sink.Triggered.Count);
+        Assert.Equal(4, sink.Triggered.Count);
     }
 
     [Fact]
@@ -96,13 +90,11 @@ public sealed class HapticFeedbackTests
             LeftSocketId: 1
         );
 
-        // Dragging to sell fires SoftTick on pickup, then CoinClink cuts through immediately; ItemDropped is cleared.
         controller.OnCardDragStarted(playerCard, liveInteractive: true);
-        controller.OnCardSold(liveInteractive: true);
+        controller.OnCardSold(liveInteractive: true, cardInstanceId: "card-1");
         controller.OnItemDropped(playerCard with { LeftSocketId = 2 }, liveInteractive: true);
         Assert.Equal(new[] { HapticCue.SoftTick, HapticCue.CoinClink }, sink.Triggered);
 
-        // Dragging onto a pedestal fires SoftTick on pickup, then CardDrop; ItemDropped is cleared.
         clock.Advance(100);
         controller.OnCardDragStarted(playerCard, liveInteractive: true);
         controller.OnItemDroppedOnPedestal("card-1", liveInteractive: true);
@@ -118,33 +110,29 @@ public sealed class HapticFeedbackTests
             sink.Triggered
         );
 
-        // Pedestal drop without matching drag stays silent.
         clock.Advance(100);
         controller.OnItemDroppedOnPedestal("card-1", liveInteractive: true);
         Assert.Equal(4, sink.Triggered.Count);
 
-        // Purchase clears drag and emits CoinClink once.
         clock.Advance(100);
-        controller.OnItemPurchased(liveInteractive: true);
+        controller.OnItemPurchased(liveInteractive: true, cardInstanceId: "card-2");
         controller.OnItemDropped(playerCard with { LeftSocketId = 3 }, liveInteractive: true);
         Assert.Equal(HapticCue.CoinClink, sink.Triggered[^1]);
         Assert.Equal(5, sink.Triggered.Count);
     }
 
     [Fact]
-    public void Buttons_events_progression_and_domain_sequence_dedupe_behave_cleanly()
+    public void Buttons_events_storage_progression_and_domain_sequence_dedupe_behave_cleanly()
     {
         var clock = new FakeClock(1000);
         var sink = new RecordingSink();
         var controller = new MobileHapticController(() => true, clock.Now, sink);
 
-        // Ordinary UI button emits ButtonTap when domain sequence does not advance.
         var seq = controller.DomainEventSequence;
         if (controller.DomainEventSequence == seq)
             controller.OnUiButtonClicked(uiTapAllowed: true);
         Assert.Equal(new[] { HapticCue.ButtonTap }, sink.Triggered);
 
-        // Button that triggers Reroll advances DomainEventSequence so Postfix does not double-fire ButtonTap.
         clock.Advance(100);
         seq = controller.DomainEventSequence;
         controller.OnRerollPressed(liveInteractive: true);
@@ -152,8 +140,7 @@ public sealed class HapticFeedbackTests
             controller.OnUiButtonClicked(uiTapAllowed: true);
         Assert.Equal(new[] { HapticCue.ButtonTap, HapticCue.Reroll }, sink.Triggered);
 
-        // Duplicate synchronous encounter callbacks collapse into one EventSelect.
-        clock.Advance(100);
+        clock.Advance(120);
         controller.OnEncounterSelected(liveInteractive: true);
         controller.OnEncounterSelected(liveInteractive: true);
         controller.OnSkillSelected(liveInteractive: true);
@@ -162,21 +149,24 @@ public sealed class HapticFeedbackTests
             sink.Triggered
         );
 
-        // Card focus, quick-confirm armed, stash flip, upgrade, level-up, reject, and exit all fire distinct cues.
+        // StorageOpen uses a short 65ms hold so quick interaction shortly after opening still feels responsive.
         clock.Advance(100);
         controller.OnCardFocused(liveInteractive: true);
         clock.Advance(50);
         controller.OnQuickConfirmArmed(liveInteractive: true);
         clock.Advance(50);
-        controller.OnStorageToggled(liveInteractive: true);
-        clock.Advance(50);
+        controller.OnStorageToggled(isOpen: true, liveInteractive: true);
+        clock.Advance(40);
+        controller.OnCardFocused(liveInteractive: true);
+        clock.Advance(40);
+        controller.OnCardFocused(liveInteractive: true);
+        clock.Advance(80);
+        controller.OnStorageToggled(isOpen: false, liveInteractive: true);
+        clock.Advance(80);
         controller.OnCardUpgraded(liveInteractive: true);
-        clock.Advance(50);
+        clock.Advance(130);
         controller.OnActionRejected(liveInteractive: true);
-        clock.Advance(50);
-        controller.OnStateExited(liveInteractive: true);
-        // Quick-confirm release suppresses the internal CardController.Select SoftTick while letting EventSelect fire.
-        clock.Advance(100);
+        clock.Advance(110);
         controller.OnQuickConfirmArmed(liveInteractive: true);
         clock.Advance(120);
         controller.OnQuickConfirmEnded();
@@ -190,10 +180,11 @@ public sealed class HapticFeedbackTests
                 HapticCue.EventSelect,
                 HapticCue.SoftTick,
                 HapticCue.SoftTick,
-                HapticCue.CardDrop,
+                HapticCue.StorageOpen,
+                HapticCue.SoftTick,
+                HapticCue.StorageClose,
                 HapticCue.UpgradeSpark,
                 HapticCue.SoftReject,
-                HapticCue.ButtonTap,
                 HapticCue.SoftTick,
                 HapticCue.EventSelect,
             },
@@ -202,39 +193,43 @@ public sealed class HapticFeedbackTests
     }
 
     [Fact]
-    public void Priority_override_and_cooldown_prevent_muddy_double_buzzing()
+    public void Priority_override_and_context_interrupt_reset_windows_cleanly()
     {
         var clock = new FakeClock(1000);
         var sink = new RecordingSink();
         var controller = new MobileHapticController(() => true, clock.Now, sink);
 
-        // ButtonTap followed immediately by higher-priority CoinClink both emit cleanly.
         controller.OnUiButtonClicked(uiTapAllowed: true);
         controller.OnItemPurchased(liveInteractive: true);
         Assert.Equal(new[] { HapticCue.ButtonTap, HapticCue.CoinClink }, sink.Triggered);
 
-        // Lower-priority cue inside 35ms cooldown after CoinClink is suppressed.
-        clock.Advance(20);
+        clock.Advance(50);
         controller.OnSkillSelected(liveInteractive: true);
         Assert.Equal(2, sink.Triggered.Count);
 
-        // Past cooldown: emits.
-        clock.Advance(20);
+        clock.Advance(30);
         controller.OnSkillSelected(liveInteractive: true);
         Assert.Equal(
             new[] { HapticCue.ButtonTap, HapticCue.CoinClink, HapticCue.EventSelect },
             sink.Triggered
         );
+
+        // Context interruption clears active hold and focus-suppression windows immediately.
+        clock.Advance(100);
+        controller.OnCardUpgraded(liveInteractive: true);
+        controller.OnContextInterrupted();
+        controller.OnCardFocused(liveInteractive: true);
+        Assert.Equal(5, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SoftTick, sink.Triggered[^1]);
     }
 
     [Fact]
-    public void Combat_outcome_fires_two_synced_beats_and_suppresses_draws_and_double_deaths()
+    public void Combat_outcome_fires_two_synced_beats_and_suppresses_draws_double_deaths_and_paused_frames()
     {
         var clock = new FakeClock(1000);
         var sink = new RecordingSink();
         var controller = new MobileHapticController(() => true, clock.Now, sink);
 
-        // CombatSimReceived arms without firing early.
         controller.OnCombatSimReceived(
             new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
             liveCombatAllowed: true
@@ -249,12 +244,6 @@ public sealed class HapticFeedbackTests
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         Assert.Equal(new[] { HapticCue.Reroll, HapticCue.CombatImpactWin }, sink.Triggered);
         Assert.Contains(HapticCue.VictoryBanner, sink.Prepared);
-
-        // Duplicate death in same combat is ignored.
-        clock.Advance(50);
-        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
-        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
-        Assert.Equal(2, sink.Triggered.Count);
 
         // Light cue inside 300ms post-outcome quiet window is suppressed.
         clock.Advance(100);
@@ -271,7 +260,34 @@ public sealed class HapticFeedbackTests
             sink.Triggered
         );
 
-        // Defeat fires CombatImpactLoss at death blow, then DefeatBanner when DEFEAT banner rises.
+        // Death on a paused frame stays silent and consumes the outcome cleanly.
+        clock.Advance(500);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Opponent, HapticCombatant.Player, IsDraw: false),
+            liveCombatAllowed: true
+        );
+        controller.OnCombatantDied(HapticCombatant.Player, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: false, isGamePaused: true);
+        clock.Advance(100);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: true, isGamePaused: false);
+        Assert.Equal(3, sink.Triggered.Count);
+
+        // Ambiguous non-loser death consumes the combat outcome so a later death cannot misfire.
+        clock.Advance(500);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
+            liveCombatAllowed: true
+        );
+        controller.OnCombatantDied(HapticCombatant.Player, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
+        clock.Advance(50);
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
+        Assert.Equal(3, sink.Triggered.Count);
+
+        // Defeat fires CombatImpactLoss then DefeatBanner.
         clock.Advance(500);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         controller.OnCombatSimReceived(
@@ -294,7 +310,7 @@ public sealed class HapticFeedbackTests
             sink.Triggered
         );
 
-        // Draw stays silent on both death and banner.
+        // Draw and simultaneous double-death stay silent.
         clock.Advance(500);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         controller.OnCombatSimReceived(
@@ -302,20 +318,6 @@ public sealed class HapticFeedbackTests
             liveCombatAllowed: true
         );
         controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
-        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
-        clock.Advance(500);
-        controller.FlushFrame(canEmit: true, isBannerAnimating: true);
-        Assert.Equal(5, sink.Triggered.Count);
-
-        // Simultaneous double-death in same frame stays silent.
-        clock.Advance(500);
-        controller.FlushFrame(canEmit: true, isBannerAnimating: false);
-        controller.OnCombatSimReceived(
-            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
-            liveCombatAllowed: true
-        );
-        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
-        controller.OnCombatantDied(HapticCombatant.Player, liveCombatAllowed: true);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         clock.Advance(500);
         controller.FlushFrame(canEmit: true, isBannerAnimating: true);
@@ -351,8 +353,6 @@ public sealed class HapticFeedbackTests
         controller.FlushFrame(canEmit: true, isBannerAnimating: false, isGamePaused: false);
         Assert.Equal(new[] { HapticCue.CombatImpactWin }, sink.Triggered);
 
-        // 7000ms elapsed while paused does not consume the 6000ms active banner window,
-        // including the first unpaused frame after a long pause with no intermediate ticks.
         controller.FlushFrame(canEmit: true, isBannerAnimating: false, isGamePaused: true);
         clock.Advance(7000);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false, isGamePaused: false);
@@ -377,7 +377,6 @@ public sealed class HapticFeedbackTests
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         Assert.Empty(sink.Triggered);
 
-        // Returning before death blow still fires Beat 1 and Beat 2.
         clock.Advance(500);
         controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
@@ -385,7 +384,6 @@ public sealed class HapticFeedbackTests
         controller.FlushFrame(canEmit: true, isBannerAnimating: true);
         Assert.Equal(new[] { HapticCue.CombatImpactWin, HapticCue.VictoryBanner }, sink.Triggered);
 
-        // Suspending while Beat 2 is pending drops Beat 2 so returning later never replays stale buzz.
         clock.Advance(500);
         controller.FlushFrame(canEmit: true, isBannerAnimating: false);
         controller.OnCombatSimReceived(
@@ -427,6 +425,615 @@ public sealed class HapticFeedbackTests
         Assert.Single(sink.Triggered);
     }
 
+    [Fact]
+    public void Pointer_press_prewarms_engine_with_cooldown_and_resets_on_suspend()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnPointerPressed(uiTapAllowed: true);
+        Assert.Equal(new[] { HapticCue.ButtonTap }, sink.Prepared);
+
+        clock.Advance(200);
+        controller.OnPointerPressed(uiTapAllowed: true);
+        Assert.Single(sink.Prepared);
+
+        clock.Advance(200);
+        controller.OnPointerPressed(uiTapAllowed: true);
+        Assert.Equal(2, sink.Prepared.Count);
+
+        controller.OnAppSuspended();
+        clock.Advance(10);
+        controller.OnPointerPressed(uiTapAllowed: true);
+        Assert.Equal(3, sink.Prepared.Count);
+    }
+
+    [Fact]
+    public void Transition_card_landings_cap_waves_fade_gracefully_and_suppress_manual_echoes()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        // 10-card seen batch staggered by 133ms thins by 150ms spacing and caps at 3 gently fading taps per 1.5s wave.
+        for (var i = 0; i < 10; i++)
+        {
+            controller.OnCardLanded(
+                liveNonCombatAllowed: true,
+                cardSize: 2,
+                cardTier: 0,
+                cardInstanceId: $"seen-{i}"
+            );
+            clock.Advance(133);
+        }
+        Assert.Equal(3, sink.Triggered.Count);
+        Assert.All(sink.Triggered, cue => Assert.Equal(HapticCue.CardLand, cue));
+        Assert.True(
+            sink.TriggeredCalls[0].Scale > sink.TriggeredCalls[1].Scale
+                && sink.TriggeredCalls[1].Scale > sink.TriggeredCalls[2].Scale
+        );
+
+        // Next wave after 1500ms fires cleanly again.
+        clock.Advance(1600);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "next-wave"
+        );
+        Assert.Equal(4, sink.Triggered.Count);
+
+        // Non-combat gate keeps combat silent.
+        clock.Advance(200);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: false,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "combat-card"
+        );
+        Assert.Equal(4, sink.Triggered.Count);
+
+        // Manual drag-drop suppresses THAT card both during drag (MoveSequence == null) and for 650ms after drop.
+        clock.Advance(1600);
+        var origin = new HapticCardSlot("card-1", IsPlayerOwned: true, Section: 0, LeftSocketId: 1);
+        controller.OnCardDragStarted(origin, liveInteractive: true);
+        clock.Advance(50);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "card-1"
+        );
+        clock.Advance(50);
+        controller.OnItemDropped(origin with { LeftSocketId = 3 }, liveInteractive: true);
+        var countAfterDrop = sink.Triggered.Count;
+        clock.Advance(150);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "card-1"
+        );
+        Assert.Equal(countAfterDrop, sink.Triggered.Count);
+
+        // Interleaved failed drag-buy of shop card A followed by dropping owned card B still suppresses A's 300ms bounce.
+        clock.Advance(200);
+        controller.OnCardDragStarted(slot: null, liveInteractive: true, cardInstanceId: "shop-9");
+        clock.Advance(60);
+        controller.OnActionRejected(liveInteractive: true, cardInstanceId: "shop-9");
+        controller.OnDragEnded();
+        clock.Advance(120);
+        var cardB = new HapticCardSlot("card-2", IsPlayerOwned: true, Section: 0, LeftSocketId: 2);
+        controller.OnCardDragStarted(cardB, liveInteractive: true);
+        clock.Advance(60);
+        controller.OnItemDropped(cardB with { LeftSocketId = 4 }, liveInteractive: true);
+        var countAfterDropB = sink.Triggered.Count;
+        clock.Advance(120);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "shop-9"
+        );
+        Assert.Equal(countAfterDropB, sink.Triggered.Count);
+
+        // After 650ms expiry, a fresh transition wave emits normally.
+        clock.Advance(1600);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 2,
+            cardTier: 0,
+            cardInstanceId: "card-1"
+        );
+        Assert.Equal(countAfterDropB + 1, sink.Triggered.Count);
+        Assert.Equal(HapticCue.CardLand, sink.Triggered[^1]);
+    }
+
+    [Fact]
+    public void Physical_modulation_scales_weight_and_sharpness_by_card_size_and_tier()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        var small = new HapticCardSlot(
+            "s",
+            IsPlayerOwned: true,
+            Section: 0,
+            LeftSocketId: 1,
+            Size: 1
+        );
+        controller.OnCardDragStarted(small, liveInteractive: true);
+        clock.Advance(60);
+        controller.OnItemDropped(small with { LeftSocketId = 2 }, liveInteractive: true);
+        var smallDrop = sink.TriggeredCalls[^1];
+
+        clock.Advance(100);
+        var medium = new HapticCardSlot(
+            "m",
+            IsPlayerOwned: true,
+            Section: 0,
+            LeftSocketId: 1,
+            Size: 2
+        );
+        controller.OnCardDragStarted(medium, liveInteractive: true);
+        clock.Advance(60);
+        controller.OnItemDropped(medium with { LeftSocketId = 2 }, liveInteractive: true);
+        var mediumDrop = sink.TriggeredCalls[^1];
+
+        clock.Advance(100);
+        var large = new HapticCardSlot(
+            "l",
+            IsPlayerOwned: true,
+            Section: 0,
+            LeftSocketId: 1,
+            Size: 3
+        );
+        controller.OnCardDragStarted(large, liveInteractive: true);
+        clock.Advance(60);
+        controller.OnItemDropped(large with { LeftSocketId = 2 }, liveInteractive: true);
+        var largeDrop = sink.TriggeredCalls[^1];
+
+        Assert.Equal(HapticCue.CardDrop, smallDrop.Cue);
+        Assert.True(smallDrop.Scale < mediumDrop.Scale && mediumDrop.Scale < largeDrop.Scale);
+        Assert.True(
+            smallDrop.Sharpness > mediumDrop.Sharpness && mediumDrop.Sharpness > largeDrop.Sharpness
+        );
+        Assert.InRange(smallDrop.Scale, 0.42f, 1.0f);
+        Assert.InRange(largeDrop.Scale, 0.42f, 1.0f);
+
+        // Transition card lands modulate cleanly across fresh waves by size and tier.
+        clock.Advance(1600);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 1,
+            cardTier: 0,
+            cardInstanceId: "t-small"
+        );
+        var smallBronzeLand = sink.TriggeredCalls[^1];
+
+        clock.Advance(1600);
+        controller.OnCardLanded(
+            liveNonCombatAllowed: true,
+            cardSize: 3,
+            cardTier: 4,
+            cardInstanceId: "t-large"
+        );
+        var largeLegendLand = sink.TriggeredCalls[^1];
+
+        Assert.Equal(HapticCue.CardLand, smallBronzeLand.Cue);
+        Assert.Equal(HapticCue.CardLand, largeLegendLand.Cue);
+        Assert.True(smallBronzeLand.Scale < largeLegendLand.Scale);
+        Assert.True(smallBronzeLand.Sharpness > largeLegendLand.Sharpness);
+    }
+
+    [Fact]
+    public void Encounter_click_slam_tracks_game_time_freezes_while_paused_and_cancels_on_suspend()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnEncounterSelected(liveInteractive: true);
+        controller.OnEncounterClickPresentationStarted(liveGameplayAllowed: true);
+        Assert.Equal(new[] { HapticCue.EventSelect }, sink.Triggered);
+
+        // Advances to 550ms -> within 140ms prewarm lead, prepares BoardSlam without firing yet.
+        clock.Advance(550);
+        controller.FlushFrame(canEmit: true, isGamePaused: false, deltaGameMs: 550);
+        Assert.Single(sink.Triggered);
+        Assert.Contains(HapticCue.BoardSlam, sink.Prepared);
+
+        // Pausing for 5000ms wall-time does not fire the slam early.
+        clock.Advance(5000);
+        controller.FlushFrame(canEmit: true, isGamePaused: true, deltaGameMs: 0);
+        Assert.Single(sink.Triggered);
+
+        // Resuming and advancing the remaining 117ms fires BoardSlam at the exact 667ms frame.
+        clock.Advance(117);
+        controller.FlushFrame(canEmit: true, isGamePaused: false, deltaGameMs: 117);
+        Assert.Equal(new[] { HapticCue.EventSelect, HapticCue.BoardSlam }, sink.Triggered);
+
+        // Suspending cancels any pending slam cleanly.
+        clock.Advance(500);
+        controller.OnEncounterClickPresentationStarted(liveGameplayAllowed: true, slamDelayMs: 667);
+        controller.OnAppSuspended();
+        clock.Advance(800);
+        controller.FlushFrame(canEmit: true, isGamePaused: false, deltaGameMs: 800);
+        Assert.Equal(2, sink.Triggered.Count);
+    }
+
+    [Fact]
+    public void Skill_purchase_carpet_and_stash_landings_sync_to_real_flight_frames_and_tier_size()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        // Skill fly -> 883ms SkillSlam modulated by tier.
+        controller.OnSkillPurchaseFlyStarted(skillTier: 0, liveNonCombatAllowed: true);
+        clock.Advance(800);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 800, isCombatActive: false);
+        Assert.Empty(sink.Triggered);
+        Assert.Contains(HapticCue.SkillSlam, sink.Prepared);
+        clock.Advance(83);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 83, isCombatActive: false);
+        var bronzeSkill = sink.TriggeredCalls[^1];
+        Assert.Equal(HapticCue.SkillSlam, bronzeSkill.Cue);
+
+        clock.Advance(500);
+        controller.OnSkillPurchaseFlyStarted(skillTier: 4, liveNonCombatAllowed: true);
+        clock.Advance(883);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 883, isCombatActive: false);
+        var legendarySkill = sink.TriggeredCalls[^1];
+        Assert.Equal(HapticCue.SkillSlam, legendarySkill.Cue);
+        Assert.True(legendarySkill.Scale > bronzeSkill.Scale);
+
+        // Tap-buy card to carpet -> 0ms CoinClink, 400ms CardDrop scaled by size.
+        clock.Advance(500);
+        controller.OnItemPurchased(liveInteractive: true, cardInstanceId: "buy-1");
+        controller.OnCardPurchaseCarpetFlyStarted(cardSize: 3, liveNonCombatAllowed: true);
+        clock.Advance(350);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 350, isCombatActive: false);
+        Assert.Equal(HapticCue.CoinClink, sink.Triggered[^1]);
+        clock.Advance(50);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 50, isCombatActive: false);
+        Assert.Equal(HapticCue.CardDrop, sink.Triggered[^1]);
+        Assert.Equal(1.00f, sink.TriggeredCalls[^1].Scale);
+
+        // Tap-buy card to stash -> 585ms crisp CardDrop (not early at 550ms), and StashFlash dedupes within 180ms.
+        clock.Advance(500);
+        var countBeforeStashFly = sink.Triggered.Count;
+        controller.OnCardPurchaseStashFlyStarted(liveNonCombatAllowed: true);
+        clock.Advance(550);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 550, isCombatActive: false);
+        Assert.Equal(countBeforeStashFly, sink.Triggered.Count);
+        clock.Advance(35);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 35, isCombatActive: false);
+        Assert.Equal(countBeforeStashFly + 1, sink.Triggered.Count);
+        Assert.Equal(HapticCue.CardDrop, sink.Triggered[^1]);
+        Assert.True(sink.TriggeredCalls[^1].Sharpness > 0.10f);
+
+        // Skill fusion deduplicates matching templateId even >2s late without blocking unrelated skill B or later upgrades.
+        clock.Advance(500);
+        var countBeforeSkillFusion = sink.Triggered.Count;
+        controller.OnSkillPurchaseFlyStarted(
+            skillTier: 2,
+            liveNonCombatAllowed: true,
+            isFusion: true,
+            skillTemplateId: "skill-a",
+            currentFrame: 50
+        );
+        clock.Advance(883);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 883,
+            isCombatActive: false,
+            currentFrame: 51
+        );
+        Assert.Equal(countBeforeSkillFusion + 1, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SkillSlam, sink.Triggered[^1]);
+
+        // Hold window of 210ms protects SkillSlam's 184ms bounce-lock transient from lower-priority preemption.
+        clock.Advance(100);
+        controller.OnUiButtonClicked(uiTapAllowed: true);
+        Assert.Equal(countBeforeSkillFusion + 1, sink.Triggered.Count);
+
+        // Unrelated skill B upgrade after hold expires is NOT swallowed while skill-a fusion callback is still pending.
+        clock.Advance(400);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-b",
+            suppressedByBoardAnim: false,
+            currentFrame: 60
+        );
+        Assert.Equal(countBeforeSkillFusion + 2, sink.Triggered.Count);
+        Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+
+        // Late (>2s) fusion callback for skill-a is still matched by templateId and consumed once.
+        clock.Advance(1200);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-a",
+            suppressedByBoardAnim: false,
+            currentFrame: 70
+        );
+        Assert.Equal(countBeforeSkillFusion + 2, sink.Triggered.Count);
+
+        // Subsequent independent pedestal upgrade of skill-a fires normally after the one-shot token was consumed.
+        clock.Advance(500);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-a",
+            suppressedByBoardAnim: false,
+            currentFrame: 80
+        );
+        Assert.Equal(countBeforeSkillFusion + 3, sink.Triggered.Count);
+        Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+
+        // Synchronous PlayUpdateImpact before SkillPurchaseAnimationDriver.Play on the same frame must not leave stale suppression.
+        clock.Advance(500);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-c",
+            suppressedByBoardAnim: true,
+            currentFrame: 90
+        );
+        controller.OnSkillPurchaseFlyStarted(
+            skillTier: 2,
+            liveNonCombatAllowed: true,
+            isFusion: true,
+            skillTemplateId: "skill-c",
+            currentFrame: 90
+        );
+        clock.Advance(883);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 883,
+            isCombatActive: false,
+            currentFrame: 91
+        );
+        Assert.Equal(countBeforeSkillFusion + 4, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SkillSlam, sink.Triggered[^1]);
+        clock.Advance(400);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-c",
+            suppressedByBoardAnim: false,
+            currentFrame: 95
+        );
+        Assert.Equal(countBeforeSkillFusion + 5, sink.Triggered.Count);
+        Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+
+        // Normal (non-fusion) skill purchase does NOT suppress any skill upgrade after hold expires.
+        clock.Advance(500);
+        controller.OnSkillPurchaseFlyStarted(
+            skillTier: 1,
+            liveNonCombatAllowed: true,
+            isFusion: false,
+            skillTemplateId: "skill-d",
+            currentFrame: 100
+        );
+        clock.Advance(883);
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 883,
+            isCombatActive: false,
+            currentFrame: 101
+        );
+        Assert.Equal(countBeforeSkillFusion + 6, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SkillSlam, sink.Triggered[^1]);
+        clock.Advance(400);
+        controller.OnSkillUpgraded(
+            liveNonCombatAllowed: true,
+            skillTemplateId: "skill-d",
+            suppressedByBoardAnim: false,
+            currentFrame: 105
+        );
+        Assert.Equal(countBeforeSkillFusion + 7, sink.Triggered.Count);
+        Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+
+        clock.Advance(200);
+        var countBeforeStashFlash = sink.Triggered.Count;
+        controller.OnCardStashFlash(liveNonCombatAllowed: true);
+        clock.Advance(60);
+        controller.OnCardStashFlash(liveNonCombatAllowed: true);
+        Assert.Equal(countBeforeStashFlash + 1, sink.Triggered.Count);
+    }
+
+    [Fact]
+    public void Cancelled_animations_fractional_120hz_clock_and_duplicate_level_up_behave_accurately()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        // LevelUp exited early via EndLoop (isValid flips false) must cancel silently.
+        var levelUpActive = true;
+        controller.OnLevelUpStarted(liveNonCombatAllowed: true, isValid: () => levelUpActive);
+        clock.Advance(500);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 500, isCombatActive: false);
+        levelUpActive = false;
+        clock.Advance(1000);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 1000, isCombatActive: false);
+        Assert.Empty(sink.Triggered);
+
+        // 120Hz fractional frames (8.333333ms) accumulate with zero drift and duplicate StartLevelUp preserves first countdown.
+        levelUpActive = true;
+        controller.OnLevelUpStarted(liveNonCombatAllowed: true, isValid: () => levelUpActive);
+        const double frame120Hz = 1000.0 / 120.0;
+        for (var i = 0; i < 60; i++)
+        {
+            clock.Advance(8);
+            controller.FlushFrame(canEmit: true, deltaGameMs: frame120Hz, isCombatActive: false);
+        }
+        // Duplicate StartLevelUp at 500ms must NOT reset the remaining ~917ms countdown.
+        controller.OnLevelUpStarted(liveNonCombatAllowed: true, isValid: () => levelUpActive);
+        for (var i = 0; i < 110; i++)
+        {
+            clock.Advance(8);
+            controller.FlushFrame(canEmit: true, deltaGameMs: frame120Hz, isCombatActive: false);
+        }
+        Assert.Empty(sink.Triggered);
+        clock.Advance(8);
+        controller.FlushFrame(canEmit: true, deltaGameMs: frame120Hz, isCombatActive: false);
+        Assert.Equal(new[] { HapticCue.UpgradeSpark }, sink.Triggered);
+
+        // Disconnect / resync cancels pending flight queues cleanly.
+        clock.Advance(500);
+        controller.OnCardPurchaseCarpetFlyStarted(cardSize: 2, liveNonCombatAllowed: true);
+        controller.OnAnimationQueueCancelled();
+        clock.Advance(450);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 450, isCombatActive: false);
+        Assert.Single(sink.Triggered);
+
+        // Second SkillPurchaseFly replaces the destroyed first graph so only one SkillSlam fires.
+        clock.Advance(500);
+        controller.OnSkillPurchaseFlyStarted(skillTier: 0, liveNonCombatAllowed: true);
+        clock.Advance(300);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 300, isCombatActive: false);
+        controller.OnSkillPurchaseFlyStarted(skillTier: 3, liveNonCombatAllowed: true);
+        clock.Advance(600);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 600, isCombatActive: false);
+        Assert.Single(sink.Triggered);
+        clock.Advance(283);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 283, isCombatActive: false);
+        Assert.Equal(2, sink.Triggered.Count);
+        Assert.Equal(HapticCue.SkillSlam, sink.Triggered[^1]);
+    }
+
+    [Fact]
+    public void Fusion_enchant_portrait_arrival_and_level_up_fire_once_at_visual_impact_frames()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        // Two-card fusion emits one mid-air UpgradeSpark (450ms dedupe) and one heavy BoardSlam on landing.
+        controller.OnFusionBurst(liveNonCombatAllowed: true);
+        clock.Advance(40);
+        controller.OnFusionBurst(liveNonCombatAllowed: true);
+        Assert.Equal(new[] { HapticCue.UpgradeSpark }, sink.Triggered);
+
+        // Fusion heavy BoardSlam bypasses CardLand wave cap and manual buy suppression.
+        clock.Advance(1300);
+        controller.OnHeavyBoardSlam(cardSize: 3, liveNonCombatAllowed: true);
+        clock.Advance(60);
+        controller.OnHeavyBoardSlam(cardSize: 3, liveNonCombatAllowed: true);
+        Assert.Equal(new[] { HapticCue.UpgradeSpark, HapticCue.BoardSlam }, sink.Triggered);
+
+        // 3 encounter portraits arriving one-by-one emit 3 fading CardLand taps, capped at 3 per wave.
+        clock.Advance(1600);
+        for (var i = 0; i < 4; i++)
+        {
+            controller.OnPortraitAppeared(liveNonCombatAllowed: true);
+            clock.Advance(200);
+        }
+        Assert.Equal(5, sink.Triggered.Count);
+        Assert.Equal(HapticCue.CardLand, sink.Triggered[^1]);
+
+        // LevelUp schedules one UpgradeSpark at 1417ms even if StartLevelUp fires twice back-to-back.
+        clock.Advance(500);
+        controller.OnLevelUpStarted(liveNonCombatAllowed: true);
+        clock.Advance(50);
+        controller.OnLevelUpStarted(liveNonCombatAllowed: true);
+        clock.Advance(1417);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 1417, isCombatActive: false);
+        Assert.Equal(6, sink.Triggered.Count);
+        Assert.Equal(HapticCue.UpgradeSpark, sink.Triggered[^1]);
+    }
+
+    [Fact]
+    public void Combat_hit_stun_syncs_to_travel_time_respects_cooldown_and_skips_lethal_blows()
+    {
+        var clock = new FakeClock(1000);
+        var sink = new RecordingSink();
+        var controller = new MobileHapticController(() => true, clock.Now, sink);
+
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: false),
+            liveCombatAllowed: true
+        );
+
+        // Long-frame hitch (205ms) on the launch frame must NOT fire a 200ms projectile on that same frame.
+        controller.OnCombatHitStunStarted(
+            travelTimeSec: 0.2f,
+            pctHpLost: 0.4f,
+            liveCombatAllowed: true,
+            isLethal: false,
+            currentFrame: 10
+        );
+        controller.FlushFrame(
+            canEmit: true,
+            deltaGameMs: 205.0,
+            isCombatActive: true,
+            currentFrame: 10
+        );
+        Assert.Empty(sink.Triggered);
+
+        // Subsequent frames accumulate 200ms of scaled game time and fire CombatHeavyHit exactly once.
+        for (var i = 0; i < 10; i++)
+        {
+            clock.Advance(20);
+            controller.FlushFrame(
+                canEmit: true,
+                deltaGameMs: 20.0,
+                isCombatActive: true,
+                currentFrame: 11 + i
+            );
+        }
+        Assert.Equal(new[] { HapticCue.CombatHeavyHit }, sink.Triggered);
+
+        // Second HitStun within 350ms cooldown is suppressed.
+        clock.Advance(100);
+        controller.OnCombatHitStunStarted(
+            travelTimeSec: 0.05f,
+            pctHpLost: 0.4f,
+            liveCombatAllowed: true,
+            isLethal: false
+        );
+        clock.Advance(50);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 50, isCombatActive: true);
+        Assert.Single(sink.Triggered);
+
+        // Lethal HitStun (70ms travel before 100ms CombatantDied) is skipped so CombatImpactWin owns the KO exclusively.
+        clock.Advance(500);
+        controller.OnCombatHitStunStarted(
+            travelTimeSec: 0.07f,
+            pctHpLost: 0.9f,
+            liveCombatAllowed: true,
+            isLethal: true
+        );
+        clock.Advance(80);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 80, isCombatActive: true);
+        Assert.Single(sink.Triggered);
+
+        clock.Advance(20);
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 20, isCombatActive: true);
+        Assert.Equal(new[] { HapticCue.CombatHeavyHit, HapticCue.CombatImpactWin }, sink.Triggered);
+
+        // Pending non-lethal HitStun on a draw is also cancelled cleanly when CombatantDied fires.
+        clock.Advance(500);
+        controller.OnCombatSimReceived(
+            new HapticCombatResult(HapticCombatant.Player, HapticCombatant.Opponent, IsDraw: true),
+            liveCombatAllowed: true
+        );
+        controller.OnCombatHitStunStarted(
+            travelTimeSec: 0.07f,
+            pctHpLost: 0.9f,
+            liveCombatAllowed: true,
+            isLethal: true
+        );
+        clock.Advance(80);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 80, isCombatActive: true);
+        controller.OnCombatantDied(HapticCombatant.Player, liveCombatAllowed: true);
+        controller.OnCombatantDied(HapticCombatant.Opponent, liveCombatAllowed: true);
+        controller.FlushFrame(canEmit: true, deltaGameMs: 20, isCombatActive: true);
+        Assert.Equal(2, sink.Triggered.Count);
+    }
+
     private sealed class FakeClock(long startMs)
     {
         private long _now = startMs;
@@ -436,6 +1043,8 @@ public sealed class HapticFeedbackTests
         public void Advance(long ms) => _now += ms;
     }
 
+    private readonly record struct TriggerCall(HapticCue Cue, float Scale, float Sharpness);
+
     private sealed class RecordingSink : IHapticFeedbackSink
     {
         public bool IsAvailable { get; set; } = true;
@@ -444,9 +1053,15 @@ public sealed class HapticFeedbackTests
 
         public List<HapticCue> Triggered { get; } = new();
 
+        public List<TriggerCall> TriggeredCalls { get; } = new();
+
         public void Prepare(HapticCue cue) => Prepared.Add(cue);
 
-        public void Trigger(HapticCue cue) => Triggered.Add(cue);
+        public void Trigger(HapticCue cue, float intensityScale = 1f, float sharpnessBias = 0f)
+        {
+            Triggered.Add(cue);
+            TriggeredCalls.Add(new TriggerCall(cue, intensityScale, sharpnessBias));
+        }
     }
 }
 
@@ -466,11 +1081,15 @@ file sealed class MemoryStore : IBppSettingsStore
     private sealed class Entry<T>(Dictionary<string, object?> values, string key, T defaultValue)
         : ISetting<T>
     {
+        public string Key { get; } = key;
+
+        public T DefaultValue { get; } = defaultValue;
+
         public T Value
         {
             get =>
-                values.TryGetValue(key, out var stored) && stored is T typed ? typed : defaultValue;
-            set => values[key] = value;
+                values.TryGetValue(Key, out var value) && value is T typed ? typed : DefaultValue;
+            set => values[Key] = value;
         }
     }
 }

@@ -10,6 +10,7 @@ namespace BazaarPlusPlus.Host.Ios;
 internal sealed class IosHapticsSink : IHapticFeedbackSink
 {
     private bool _nativeUnavailable;
+    private bool _scaledUnavailable;
     private bool _loggedUnavailable;
 
     public bool IsAvailable =>
@@ -21,21 +22,9 @@ internal sealed class IosHapticsSink : IHapticFeedbackSink
     {
         if (!IsAvailable)
             return;
-        InvokeNative(() => bpp_ios_haptic_prepare((int)cue));
-    }
-
-    public void Trigger(HapticCue cue)
-    {
-        if (!IsAvailable)
-            return;
-        InvokeNative(() => bpp_ios_haptic((int)cue));
-    }
-
-    private void InvokeNative(Action call)
-    {
         try
         {
-            call();
+            bpp_ios_haptic_prepare((int)cue);
         }
         catch (EntryPointNotFoundException)
         {
@@ -45,10 +34,49 @@ internal sealed class IosHapticsSink : IHapticFeedbackSink
         {
             MarkUnavailable();
         }
-        catch (Exception)
+        catch (Exception) { }
+    }
+
+    public void Trigger(HapticCue cue, float intensityScale = 1f, float sharpnessBias = 0f)
+    {
+        if (!IsAvailable)
+            return;
+
+        if (!_scaledUnavailable)
         {
-            // Keep gameplay unaffected if iOS UIKit haptics cannot fire on this frame.
+            try
+            {
+                bpp_ios_haptic_scaled((int)cue, intensityScale, sharpnessBias);
+                return;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                _scaledUnavailable = true;
+            }
+            catch (DllNotFoundException)
+            {
+                MarkUnavailable();
+                return;
+            }
+            catch (Exception)
+            {
+                return;
+            }
         }
+
+        try
+        {
+            bpp_ios_haptic((int)cue);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            MarkUnavailable();
+        }
+        catch (DllNotFoundException)
+        {
+            MarkUnavailable();
+        }
+        catch (Exception) { }
     }
 
     private void MarkUnavailable()
@@ -64,6 +92,13 @@ internal sealed class IosHapticsSink : IHapticFeedbackSink
 
     [DllImport("__Internal", EntryPoint = "bpp_ios_haptic")]
     private static extern void bpp_ios_haptic(int cue);
+
+    [DllImport("__Internal", EntryPoint = "bpp_ios_haptic_scaled")]
+    private static extern void bpp_ios_haptic_scaled(
+        int cue,
+        float intensityScale,
+        float sharpnessBias
+    );
 
     [DllImport("__Internal", EntryPoint = "bpp_ios_haptic_prepare")]
     private static extern void bpp_ios_haptic_prepare(int cue);
