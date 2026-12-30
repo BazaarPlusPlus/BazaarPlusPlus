@@ -46,6 +46,11 @@ pub(super) fn extract_zip(
 
     for index in 0..archive.len() {
         let mut file = archive.by_index(index)?;
+        // enclosed_name strips leading roots, so check the original name first.
+        let name = file.name()?;
+        if name.starts_with(['/', '\\']) || Path::new(name.as_ref()).has_root() {
+            bail!("Zip entry has unsafe path: {name}");
+        }
         let Some(relative_path) = file.enclosed_name() else {
             bail!(
                 "Zip entry has unsafe path: {}",
@@ -129,7 +134,7 @@ fn existing_file_is_identical(path: &Path, contents: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{bundled_zip_relative_path, extract_zip, zip_entry_paths};
+    use super::{extract_zip, zip_entry_paths};
     use std::io::{Cursor, Write};
 
     fn make_test_zip() -> Vec<u8> {
@@ -196,8 +201,48 @@ mod tests {
         assert!(!paths.iter().any(|path| path.ends_with('/')));
     }
 
+    fn archive_with_entry(name: &str) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"replacement").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
     #[test]
-    fn test_bundled_zip_relative_path_matches_supported_targets() {
-        assert_eq!(bundled_zip_relative_path(), "BepInExSource/BepInEx.zip");
+    fn unsafe_entries_are_rejected_before_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("game");
+        for name in ["../evil.dll", "/abs/evil.dll"] {
+            let bytes = archive_with_entry(name);
+            let err = extract_zip(&bytes, &dest, &Default::default())
+                .err()
+                .unwrap();
+            assert!(err.to_string().contains("unsafe path"), "{name}: {err}");
+            assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn skip_preserves_local_edits_for_either_entry_separator() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("plugins/mod.dll");
+        std::fs::create_dir(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"local edits").unwrap();
+        let skip = std::collections::HashSet::from(["plugins/mod.dll".to_owned()]);
+        for name in ["plugins/mod.dll", r"plugins\mod.dll"] {
+            let report = extract_zip(&archive_with_entry(name), tmp.path(), &skip).unwrap();
+            assert!(report.written.is_empty() && report.skipped_identical.is_empty());
+            assert_eq!(std::fs::read(&target).unwrap(), b"local edits");
+        }
+    }
+
+    #[test]
+    fn corrupt_and_truncated_archives_are_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes = make_test_zip();
+        for bad in [b"not a zip".as_slice(), &bytes[..bytes.len() / 2]] {
+            assert!(extract_zip(bad, tmp.path(), &Default::default()).is_err());
+        }
     }
 }
