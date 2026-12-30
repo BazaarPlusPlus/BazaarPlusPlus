@@ -42,12 +42,37 @@ public final class HapticsBridge {
 
     private HapticsBridge() {}
 
+    static class Ui {
+        long now() { return SystemClock.uptimeMillis(); }
+
+        View decor(Activity activity) {
+            Window window = activity.getWindow();
+            return window == null ? null : window.getDecorView();
+        }
+
+        boolean dispatch(java.util.function.BooleanSupplier perform) {
+            Looper main = Looper.getMainLooper();
+            if (main == null) return false;
+            if (Looper.myLooper() == main) return perform.getAsBoolean();
+            synchronized (LOCK) {
+                if (mainHandler == null) mainHandler = new Handler(main);
+                return mainHandler.post(perform::getAsBoolean);
+            }
+        }
+    }
+
+    private static final Ui UI = new Ui();
+
     public static void install(Application app) {
         synchronized (LOCK) {
             if (installed) return;
             installed = true;
         }
-        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+        app.registerActivityLifecycleCallbacks(callbacks());
+    }
+
+    static Application.ActivityLifecycleCallbacks callbacks() {
+        return new Application.ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}
 
@@ -81,35 +106,28 @@ public final class HapticsBridge {
             public void onActivityDestroyed(Activity activity) {
                 clearIfCurrent(activity);
             }
-        });
+        };
     }
 
     /** Called via JNI from the Android mod; signature (I)Z must stay stable. */
     public static boolean tryHaptic(int cue) {
+        return tryHaptic(cue, UI);
+    }
+
+    static boolean tryHaptic(int cue, Ui ui) {
         int effect = resolveEffect(cue, Build.VERSION.SDK_INT);
         if (effect < 0) return false;
 
         final Activity activity;
         final int generation;
-        final Handler handler;
         synchronized (LOCK) {
             activity = resumedGameActivity.get();
             generation = GENERATION.get();
-            if (mainHandler == null) {
-                Looper mainLooper = Looper.getMainLooper();
-                if (mainLooper != null) mainHandler = new Handler(mainLooper);
-            }
-            handler = mainHandler;
         }
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
 
-        final long enqueuedAt = SystemClock.uptimeMillis();
-        Looper mainLooper = Looper.getMainLooper();
-        if (mainLooper != null && Looper.myLooper() == mainLooper) {
-            return performOnUiThread(activity, generation, enqueuedAt, effect);
-        }
-        if (handler == null) return false;
-        return handler.post(() -> performOnUiThread(activity, generation, enqueuedAt, effect));
+        long enqueuedAt = ui.now();
+        return ui.dispatch(() -> performOnUiThread(ui, activity, generation, enqueuedAt, effect));
     }
 
     @SuppressLint("InlinedApi")
@@ -162,21 +180,19 @@ public final class HapticsBridge {
     }
 
     private static boolean performOnUiThread(
-            Activity activity,
+            Ui ui, Activity activity,
             int expectedGeneration,
             long enqueuedAt,
             int effect
     ) {
-        if (!isFresh(SystemClock.uptimeMillis(), enqueuedAt)) return false;
+        if (!isFresh(ui.now(), enqueuedAt)) return false;
         synchronized (LOCK) {
             if (GENERATION.get() != expectedGeneration || resumedGameActivity.get() != activity) {
                 return false;
             }
         }
         if (activity.isFinishing() || activity.isDestroyed()) return false;
-        Window window = activity.getWindow();
-        if (window == null) return false;
-        View decor = window.getDecorView();
+        View decor = ui.decor(activity);
         if (decor == null || !decor.isAttachedToWindow() || !decor.hasWindowFocus()) return false;
         return decor.performHapticFeedback(effect);
     }

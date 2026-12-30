@@ -1,6 +1,7 @@
 package com.bazaarplusplus.android.game;
 
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -16,6 +17,38 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class GameApplicationTest {
+    @org.junit.Rule public org.junit.rules.TemporaryFolder tmp = new org.junit.rules.TemporaryFolder();
+
+    @Test
+    public void gameUsesHostIdentityAndPrivateStorageButLoadsGameCode() {
+        ApplicationInfo host = new ApplicationInfo();
+        host.uid = 123;
+        host.dataDir = "/host/data";
+        host.deviceProtectedDataDir = "/host/protected";
+        Application base = new Application() {
+            @Override public ApplicationInfo getApplicationInfo() { return host; }
+            @Override public File getNoBackupFilesDir() { return tmp.getRoot(); }
+        };
+        ApplicationInfo original = new ApplicationInfo();
+        original.sourceDir = "/game/base.apk";
+        original.dataDir = "/game/data";
+        InstalledGame game = new InstalledGame("1", 1L, 0L, original, List.of(), Set.of());
+        File libs = new File(tmp.getRoot(), "libs");
+        GameApplication app = new GameApplication(base, game, null, getClass().getClassLoader(), libs);
+        ApplicationInfo info = app.getApplicationInfo();
+        assertEquals(123, info.uid);
+        assertEquals(host.dataDir, info.dataDir);
+        assertEquals(host.deviceProtectedDataDir, info.deviceProtectedDataDir);
+        assertEquals(libs.getAbsolutePath(), info.nativeLibraryDir);
+        assertEquals(original.sourceDir, app.getPackageCodePath());
+        assertEquals(original.sourceDir, info.sourceDir);
+        assertEquals("/game/data", original.dataDir);
+        File root = new File(tmp.getRoot(), "game-external");
+        assertEquals(root, GameContext.externalFilesDir(base, null));
+        assertEquals(new File(root, "saves"), GameContext.externalFilesDir(base, "saves"));
+        assertTrue(new File(root, "saves").isDirectory());
+    }
+
     @Test
     public void gameContextApplicationContextIsAnApplicationThatForwardsLifecycleCallbacks() {
         AtomicReference<Application.ActivityLifecycleCallbacks> registered = new AtomicReference<>();

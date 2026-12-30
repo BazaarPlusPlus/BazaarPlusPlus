@@ -4,12 +4,71 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
+import android.app.Application;
 import android.os.Build;
 import android.view.HapticFeedbackConstants;
+import android.view.View;
 
 import org.junit.Test;
 
 public final class HapticsBridgeTest {
+    @Test
+    public void queuedFeedbackRequiresCurrentGameGenerationFocusAndFreshness() {
+        Application.ActivityLifecycleCallbacks events = HapticsBridge.callbacks();
+        Activity game = new GameActivity();
+        Activity other = new Activity();
+        class Queue extends HapticsBridge.Ui {
+            long time;
+            boolean focused = true;
+            int effects;
+            java.util.function.BooleanSupplier pending;
+            @Override long now() { return time; }
+            @Override boolean dispatch(java.util.function.BooleanSupplier perform) {
+                pending = perform;
+                return true;
+            }
+            @Override View decor(Activity activity) {
+                return new View(activity) {
+                    @Override public boolean isAttachedToWindow() { return true; }
+                    @Override public boolean hasWindowFocus() { return focused; }
+                    @Override public boolean performHapticFeedback(int effect) {
+                        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, effect);
+                        effects++;
+                        return true;
+                    }
+                };
+            }
+            void enqueue() { assertTrue(HapticsBridge.tryHaptic(HapticsBridge.CUE_BUTTON_TAP, this)); }
+        }
+        Queue queue = new Queue();
+        events.onActivityResumed(other);
+        assertFalse(HapticsBridge.tryHaptic(1));
+        events.onActivityResumed(game);
+        queue.enqueue();
+        events.onActivityResumed(other);
+        events.onActivityPaused(other);
+        queue.time = 150;
+        assertTrue(queue.pending.getAsBoolean());
+        queue.enqueue();
+        queue.time += 151;
+        assertFalse(queue.pending.getAsBoolean());
+        queue.enqueue();
+        queue.focused = false;
+        assertFalse(queue.pending.getAsBoolean());
+        queue.focused = true;
+        for (java.util.function.Consumer<Activity> leave : java.util.List.<java.util.function.Consumer<Activity>>of(
+                events::onActivityPaused, events::onActivityStopped, events::onActivityDestroyed)) {
+            queue.enqueue();
+            leave.accept(game);
+            assertFalse(HapticsBridge.tryHaptic(1, queue));
+            events.onActivityResumed(game);
+            assertFalse(queue.pending.getAsBoolean());
+        }
+        events.onActivityDestroyed(game);
+        assertEquals(1, queue.effects);
+    }
+
     @Test
     public void maps_all_cues_on_api_30_and_above() {
         assertEquals(HapticFeedbackConstants.CLOCK_TICK, HapticsBridge.resolveEffect(HapticsBridge.CUE_SOFT_TICK, Build.VERSION_CODES.R));
@@ -46,3 +105,6 @@ public final class HapticsBridgeTest {
         assertFalse(HapticsBridge.isFresh(999L, 1000L));
     }
 }
+
+// The real Activity lives in the separately packaged game bridge.
+final class GameActivity extends Activity {}
