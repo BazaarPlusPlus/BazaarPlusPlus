@@ -9,8 +9,6 @@ using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.TestSupport;
 using Json.Schema;
 using Microsoft.Data.Sqlite;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 // Normalize IDs and times that vary by run. Gzip and JPEG bytes vary by runtime, so goldens pin decompressed bytes and decoded pixels.
 internal sealed class PipelineArtifacts
@@ -296,8 +294,7 @@ internal sealed class PipelineArtifacts
 
     private static void VerifyScreenshot(byte[] bytes)
     {
-        Check.That(Image.DetectFormat(bytes).Name == "JPEG", "The screenshot must be a JPEG.");
-        using var image = Image.Load<Rgba32>(bytes);
+        var image = BaselineJpegReader.Decode(bytes);
         Check.That(
             image.Width == 96 && image.Height == 64,
             "Screenshot dimensions must match the input."

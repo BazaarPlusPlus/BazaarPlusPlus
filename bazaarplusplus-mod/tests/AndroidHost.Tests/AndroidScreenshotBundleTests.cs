@@ -15,8 +15,6 @@ using BazaarPlusPlus.Storage.Paths;
 using BazaarPlusPlus.Storage.RunLog;
 using BazaarPlusPlus.TestSupport;
 using Microsoft.Data.Sqlite;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
 namespace AndroidHost.Tests;
@@ -52,9 +50,9 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         ScreenshotPngWriter.FlipRowsVertically(rgba, stride: 8, height: 2);
         ScreenshotPngWriter.WriteOpaquePngAtomically(path, rgba, width: 2, height: 2);
 
-        using var image = Image.Load<Rgba32>(path);
-        Assert.Equal(new Rgba32(255, 0, 0, 255), image[0, 0]);
-        Assert.Equal(new Rgba32(0, 0, 255, 255), image[1, 1]);
+        var image = ScreenshotPng.Read(path);
+        Assert.Equal(new byte[] { 255, 0, 0 }, image.Pixels[..3]);
+        Assert.Equal(new byte[] { 0, 0, 255 }, image.Pixels[^3..]);
     }
 
     [Fact]
@@ -76,7 +74,7 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         Assert.Equal("image/jpeg", manifest!.ContentType);
         Assert.Equal(capture.CapturedAtUtc.ToUnixTimeMilliseconds(), manifest.CapturedAtMs);
         Assert.Equal((64, 30), (manifest.Width, manifest.Height));
-        using var jpeg = Image.Load<Rgb24>(opened.Screenshot!);
+        var jpeg = BaselineJpegReader.Decode(opened.Screenshot!);
         Assert.Equal((64, 30), (jpeg.Width, jpeg.Height));
         Assert.False(RunPayloadV6Codec.Decode(opened.RunPayload).Degradation.ScreenshotOmitted);
     }

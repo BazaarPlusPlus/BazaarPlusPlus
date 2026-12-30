@@ -66,9 +66,8 @@
       "bazaarplusplus.core": {
         "type": "Project",
         "dependencies": {
-          "BazaarPlusPlus.ModApi": "[6.5.1, )",
-          "BazaarPlusPlus.Storage": "[6.5.1, )",
-          "SixLabors.ImageSharp": "[2.1.11, )"
+          "BazaarPlusPlus.ModApi": "[6.9.1, )",
+          "BazaarPlusPlus.Storage": "[6.9.1, )"
         }
       },
       "bazaarplusplus.modapi": {
@@ -81,12 +80,6 @@
           "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.5, )",
           "SourceGear.sqlite3": "[3.53.4, )"
         }
-      },
-      "SixLabors.ImageSharp": {
-        "type": "CentralTransitive",
-        "requested": "[2.1.11, )",
-        "resolved": "2.1.11",
-        "contentHash": "tUvsejgzUmEbES114yLseRxmFiYlQbH5RyaYXUQsEL7ksDo1/kW+ZL1EfD6iSUfxj7LHU8p110oFvSrRfsaWSQ=="
       },
       "SourceGear.sqlite3": {
         "type": "CentralTransitive",

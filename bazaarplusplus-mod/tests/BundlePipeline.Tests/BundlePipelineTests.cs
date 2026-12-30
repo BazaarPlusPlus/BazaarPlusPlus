@@ -15,6 +15,7 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
+using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.ModApi.Bundle;
@@ -27,8 +28,6 @@ using BazaarPlusPlus.TestSupport;
 using BepInEx.Logging;
 using MessagePack;
 using Microsoft.Data.Sqlite;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
 public sealed class BundlePipelineTests : IDisposable
@@ -1485,8 +1484,8 @@ internal static class PipelineInputs
 {
     internal static readonly DateTimeOffset Base = new(2099, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    internal static Rgba32 ScreenshotPixel(int x, int y) =>
-        new((byte)(x * 2), (byte)(y * 3), (byte)((x + y) % 256), 255);
+    internal static (byte R, byte G, byte B) ScreenshotPixel(int x, int y) =>
+        ((byte)(x * 2), (byte)(y * 3), (byte)((x + y) % 256));
 }
 
 // The game's constructors pick random message IDs. Fix them to keep replay bytes deterministic.
@@ -1563,11 +1562,15 @@ internal static class SealInputs
     internal static void WritePng(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new Image<Rgba32>(96, 64);
-        for (var y = 0; y < image.Height; y++)
-        for (var x = 0; x < image.Width; x++)
-            image[x, y] = PipelineInputs.ScreenshotPixel(x, y);
-        image.SaveAsPng(path);
+        var rgba = new byte[96 * 64 * 4];
+        for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 96; x++)
+        {
+            int i = 4 * (y * 96 + x);
+            (rgba[i], rgba[i + 1], rgba[i + 2]) = PipelineInputs.ScreenshotPixel(x, y);
+            rgba[i + 3] = 255;
+        }
+        ScreenshotPngWriter.WriteOpaquePngAtomically(path, rgba, 96, 64);
     }
 
     internal static void ExpireDeadline(string database, string runId) =>

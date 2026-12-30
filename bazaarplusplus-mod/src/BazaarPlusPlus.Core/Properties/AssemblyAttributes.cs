@@ -10,3 +10,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("SavedReplayPlayback.Tests")]
 [assembly: InternalsVisibleTo("ReplayPayloadMaintenance.Tests")]
 [assembly: InternalsVisibleTo("RuntimeIntegration.Tests")]
+[assembly: InternalsVisibleTo("AndroidHost.Tests")]
+[assembly: InternalsVisibleTo("BundlePipeline.Tests")]
+[assembly: InternalsVisibleTo("EndOfRunScreenshotGate.Tests")]

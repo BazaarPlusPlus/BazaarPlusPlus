@@ -1,7 +1,5 @@
 #nullable enable
 using BazaarPlusPlus.Infrastructure;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace BazaarPlusPlus.Game.Screenshots;
 
@@ -35,9 +33,8 @@ public static class ScreenshotPngWriter
             filePath,
             tempPath =>
             {
-                using var image = Image.LoadPixelData<Rgba32>(rgbaPixels, width, height);
-                using var opaque = image.CloneAs<Rgb24>();
-                opaque.SaveAsPng(tempPath);
+                using var output = File.Create(tempPath);
+                ScreenshotPng.Write(output, rgbaPixels, width, height);
             }
         );
     }

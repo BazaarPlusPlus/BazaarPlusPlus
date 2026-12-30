@@ -1,8 +1,6 @@
 #nullable enable
+using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.ModApi.Bundle;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Processing;
 
 namespace BazaarPlusPlus.Game.BundlePipeline;
 
@@ -29,11 +27,7 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
         {
             return null;
         }
-        catch (UnknownImageFormatException)
-        {
-            return null;
-        }
-        catch (InvalidImageContentException)
+        catch (InvalidDataException)
         {
             return null;
         }
@@ -54,17 +48,17 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var source = Image.Load(absolutePath);
+        var source = ScreenshotPng.Read(absolutePath, cancellationToken);
         var sourceEdge = Math.Max(source.Width, source.Height);
         foreach (var edge in EnumerateEdges(sourceEdge))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var image = Resize(source, edge);
+            var image = BicubicResize.Fit(source, edge, cancellationToken);
             foreach (var quality in Qualities)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using var output = new MemoryStream();
-                image.SaveAsJpeg(output, new JpegEncoder { Quality = quality });
+                BaselineJpeg.Write(output, image, quality, cancellationToken);
                 if (output.Length is <= 0 or > BundleLimitsV6.MaxScreenshotBytes)
                     continue;
                 return new BundleScreenshotBuildInputV6
@@ -90,16 +84,4 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
                 yield return edge;
         }
     }
-
-    private static Image Resize(Image source, int edge) =>
-        source.Clone(context =>
-            context.Resize(
-                new ResizeOptions
-                {
-                    Size = new Size(edge, edge),
-                    Mode = ResizeMode.Max,
-                    Sampler = KnownResamplers.Bicubic,
-                }
-            )
-        );
 }

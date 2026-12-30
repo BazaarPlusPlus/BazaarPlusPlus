@@ -131,7 +131,6 @@
     <PackageReference Include="BepInEx.Core" />
     <PackageReference Include="BepInEx.PluginInfoProps" />
     <PackageReference Include="Krafs.Publicizer" PrivateAssets="all" />
-    <PackageReference Include="SixLabors.ImageSharp" />
     <PackageReference Include="UnityEngine.Modules" IncludeAssets="compile" />
     <PackageReference Include="NETStandard.Library" />
     <PackageReference
@@ -140,7 +139,6 @@
       ExcludeAssets="runtime"
     />
     <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="SourceGear.sqlite3" GeneratePathProperty="true" />
   </ItemGroup>
 
@@ -250,7 +248,6 @@
     <DoNotPublicize Include="BazaarPlusPlus.ModApi" />
     <DoNotPublicize Include="BazaarPlusPlus.Core" />
     <DoNotPublicize Include="spine-csharp;spine-unity" />
-    <DoNotPublicize Include="System.Text.Encoding.CodePages" />
   </ItemGroup>
   <Target
     Name="CopyToBepInExPlugins"
