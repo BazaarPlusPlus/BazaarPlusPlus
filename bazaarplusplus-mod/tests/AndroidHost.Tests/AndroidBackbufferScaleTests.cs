@@ -140,11 +140,64 @@ public sealed class AndroidBackbufferScaleTests
         Assert.False(quickUnfold.ShouldApply);
         Assert.Equal(0.8f, quickUnfold.ScaleRatio, 2);
 
-        // Late C arrives on unfolded display N -> must NOT adopt C as native; re-applies T!
-        var lateCover = state.Evaluate(2480, 1116, 2480, 2248);
+        // Late C arrives on the 3rd tick after quickUnfold -> still corrected to T (full 3-tick window).
+        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply); // tick 1
+        Assert.False(state.Evaluate(1984, 1798, 2480, 2248).ShouldApply); // tick 2
+        var lateCover = state.Evaluate(2480, 1116, 2480, 2248); // tick 3
         Assert.True(lateCover.ShouldApply);
         Assert.Equal((1984, 1798), (lateCover.TargetWidth, lateCover.TargetHeight));
         Assert.Equal((2480, 2248), (lateCover.NativeWidth, lateCover.NativeHeight));
+
+        // After the 3-tick window expires, a real split-screen window matching C is accepted without interference.
+        var splitState = new AndroidBackbufferState();
+        Assert.True(splitState.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
+        Assert.False(splitState.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
+        Assert.True(splitState.Evaluate(1984, 1798, 2480, 1116).ShouldApply);
+        Assert.False(splitState.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
+        Assert.False(splitState.Evaluate(1984, 1798, 2480, 2248).ShouldApply); // tick 1
+        Assert.False(splitState.Evaluate(1984, 1798, 2480, 2248).ShouldApply); // tick 2
+        Assert.False(splitState.Evaluate(1984, 1798, 2480, 2248).ShouldApply); // tick 3 (window expires)
+        var realWindow = splitState.Evaluate(2480, 1116, 2480, 2248); // tick 4
+        Assert.False(realWindow.ShouldApply);
+        Assert.Equal((2480, 1116), (realWindow.NativeWidth, realWindow.NativeHeight));
+    }
+
+    [Fact]
+    public void Platform_resized_display_switch_still_corrects_late_unconfirmed_request()
+    {
+        // Forward: N/N (requests T) -> C/C (platform already resized) -> T/C (late T arrives!) -> C/C.
+        var fwd = new AndroidBackbufferState();
+        Assert.True(fwd.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
+        var folded = fwd.Evaluate(2480, 1116, 2480, 1116);
+        Assert.False(folded.ShouldApply);
+        Assert.Equal((2480, 1116), (folded.NativeWidth, folded.NativeHeight));
+
+        var lateT = fwd.Evaluate(1984, 1798, 2480, 1116);
+        Assert.True(lateT.ShouldApply);
+        Assert.Equal((2480, 1116), (lateT.TargetWidth, lateT.TargetHeight));
+        Assert.Equal((2480, 1116), (lateT.NativeWidth, lateT.NativeHeight));
+
+        var settledC = fwd.Evaluate(2480, 1116, 2480, 1116);
+        Assert.False(settledC.ShouldApply);
+        Assert.Equal(1f, settledC.ScaleRatio);
+
+        // Reverse: N/N -> T/N -> T/C (requests C) -> N/N (platform already resized back to N) -> C/N (late C!) -> T/N.
+        var rev = new AndroidBackbufferState();
+        Assert.True(rev.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
+        Assert.False(rev.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
+        Assert.True(rev.Evaluate(1984, 1798, 2480, 1116).ShouldApply);
+        // Platform resized back to N/N -> requests T (attempt 1 on N) while preserving unconfirmed C.
+        var backToN = rev.Evaluate(2480, 2248, 2480, 2248);
+        Assert.True(backToN.ShouldApply);
+        Assert.Equal((1984, 1798), (backToN.TargetWidth, backToN.TargetHeight));
+        // Late C arrives before T -> corrected back to T, keeping N native!
+        var lateC = rev.Evaluate(2480, 1116, 2480, 2248);
+        Assert.True(lateC.ShouldApply);
+        Assert.Equal((1984, 1798), (lateC.TargetWidth, lateC.TargetHeight));
+        Assert.Equal((2480, 2248), (lateC.NativeWidth, lateC.NativeHeight));
+        var settledT = rev.Evaluate(1984, 1798, 2480, 2248);
+        Assert.False(settledT.ShouldApply);
+        Assert.Equal(0.8f, settledT.ScaleRatio, 2);
     }
 
     [Fact]
@@ -168,17 +221,20 @@ public sealed class AndroidBackbufferScaleTests
     [Fact]
     public void Invalid_display_at_startup_or_during_rotation_preserves_baselines_and_refuses_restore()
     {
-        // Startup with unavailable Display defers scaling and refuses Dispose restore.
+        // Startup with unavailable Display defers scaling and refuses Dispose restore even after T/0.
         var bootState = new AndroidBackbufferState();
         Assert.False(bootState.Evaluate(2480, 2248, 0, 0).ShouldApply);
+        Assert.False(bootState.Evaluate(1984, 1798, 0, 0).ShouldApply);
         Assert.False(bootState.TryGetRestoreSize(1984, 1798, 2480, 1116, out _, out _));
         Assert.False(bootState.TryGetRestoreSize(1984, 1798, 0, 0, out _, out _));
 
-        // Rotation while Display is transiently 0/0, then recovers on next tick: N/N -> T/N -> T^T/0 -> T^T/N^T.
+        // Rotation while Display is transiently 0/0 keeps exact 0.80 ratio on the 0/0 tick too!
         var rotState = new AndroidBackbufferState();
         Assert.True(rotState.Evaluate(2480, 2248, 2480, 2248).ShouldApply);
         Assert.False(rotState.Evaluate(1984, 1798, 2480, 2248).ShouldApply);
-        Assert.False(rotState.Evaluate(1798, 1984, 0, 0).ShouldApply);
+        var transientMissing = rotState.Evaluate(1798, 1984, 0, 0);
+        Assert.False(transientMissing.ShouldApply);
+        Assert.Equal(0.8f, transientMissing.ScaleRatio, 2);
         var recovered = rotState.Evaluate(1798, 1984, 2248, 2480);
         Assert.False(recovered.ShouldApply);
         Assert.Equal(0.8f, recovered.ScaleRatio, 2);

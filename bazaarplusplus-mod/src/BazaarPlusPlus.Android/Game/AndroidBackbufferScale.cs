@@ -162,17 +162,16 @@ internal sealed class AndroidBackbufferState(
         // Never mutate geometry baselines or issue SetResolution while Display is unavailable.
         if (!alignedDisplay.IsValid)
         {
-            _scaleRatio = _native.IsValid
-                ? AndroidBackbufferPolicy.ComputeScaleRatio(current, _native)
+            var ratioBase =
+                _native.IsValid
+                && _requested.IsValid
+                && current.MatchesApprox(_requested.Transposed)
+                    ? _native.Transposed
+                    : _native;
+            _scaleRatio = ratioBase.IsValid
+                ? AndroidBackbufferPolicy.ComputeScaleRatio(current, ratioBase)
                 : 1f;
             return new(false, 0, 0, _native.Width, _native.Height, _scaleRatio);
-        }
-
-        if (_supersededTicksLeft > 0)
-        {
-            _supersededTicksLeft--;
-            if (_supersededTicksLeft == 0)
-                _supersededRequest = PixelSize.Invalid;
         }
 
         var matchesRequested = _requested.IsValid && current.MatchesApprox(_requested);
@@ -180,7 +179,16 @@ internal sealed class AndroidBackbufferState(
             _requested.IsValid && current.MatchesApprox(_requested.Transposed);
         var matchesPrior = _priorSurface.IsValid && current.MatchesApprox(_priorSurface);
         var matchesSuperseded =
-            _supersededRequest.IsValid && current.MatchesApprox(_supersededRequest);
+            _supersededTicksLeft > 0
+            && _supersededRequest.IsValid
+            && current.MatchesApprox(_supersededRequest);
+
+        if (_supersededTicksLeft > 0)
+        {
+            _supersededTicksLeft--;
+            if (_supersededTicksLeft == 0)
+                _supersededRequest = PixelSize.Invalid;
+        }
 
         var supersededHit = false;
 
@@ -190,6 +198,13 @@ internal sealed class AndroidBackbufferState(
         }
         else if (alignedDisplay != _display)
         {
+            var unconfirmedRequest =
+                _requested.IsValid
+                && !_observed.IsValid
+                && !matchesRequested
+                && !matchesRequestedRotated
+                    ? _requested
+                    : PixelSize.Invalid;
             var isPureRotation = alignedDisplay == _display.Transposed;
             if (isPureRotation && matchesRequestedRotated)
             {
@@ -209,8 +224,6 @@ internal sealed class AndroidBackbufferState(
             )
             {
                 // Physical display changed (fold/unfold) while SurfaceHolder remained pinned to our fixed size.
-                var unconfirmedRequest =
-                    _requested.IsValid && !_observed.IsValid ? _requested : PixelSize.Invalid;
                 _native = alignedDisplay;
                 _display = alignedDisplay;
                 _priorSurface = current;
@@ -226,6 +239,11 @@ internal sealed class AndroidBackbufferState(
             else
             {
                 AdoptFreshNative(current, alignedDisplay, clearFixed: true);
+                if (unconfirmedRequest.IsValid)
+                {
+                    _supersededRequest = unconfirmedRequest;
+                    _supersededTicksLeft = SupersededRequestWindowTicks;
+                }
             }
         }
         else if (matchesRequested)
