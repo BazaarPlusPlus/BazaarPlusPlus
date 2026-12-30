@@ -468,6 +468,7 @@ internal sealed class AndroidBackbufferScale : IDisposable
 
         if (decision.ShouldApply)
         {
+            var applied = false;
             try
             {
                 Screen.SetResolution(
@@ -475,6 +476,26 @@ internal sealed class AndroidBackbufferScale : IDisposable
                     decision.TargetHeight,
                     Screen.fullScreenMode
                 );
+                applied = true;
+            }
+            catch (Exception ex)
+            {
+                _rapidConfirmRemaining = 0;
+                _state.MarkApplyFailed(curW, curH);
+                _scaleRatio = _state.ScaleRatio;
+                BppLog.WarnEvent(
+                    new BppLogEvent(
+                        BppLogFeatureScope.Android,
+                        "android.graphics.backbuffer_scale"
+                    ),
+                    ("action", "set_resolution_failed"),
+                    ("target_w", decision.TargetWidth),
+                    ("target_h", decision.TargetHeight),
+                    ("error", ex.Message)
+                );
+            }
+            if (applied)
+            {
                 _rapidConfirmRemaining = RapidConfirmFrames;
                 _loggedSettled = false;
                 BppLog.InfoEvent(
@@ -493,22 +514,6 @@ internal sealed class AndroidBackbufferScale : IDisposable
                     ("target_h", decision.TargetHeight),
                     ("ratio", Math.Round(decision.ScaleRatio, 4)),
                     ("dpi", Math.Round(Screen.dpi, 1))
-                );
-            }
-            catch (Exception ex)
-            {
-                _rapidConfirmRemaining = 0;
-                _state.MarkApplyFailed(curW, curH);
-                _scaleRatio = _state.ScaleRatio;
-                BppLog.WarnEvent(
-                    new BppLogEvent(
-                        BppLogFeatureScope.Android,
-                        "android.graphics.backbuffer_scale"
-                    ),
-                    ("action", "set_resolution_failed"),
-                    ("target_w", decision.TargetWidth),
-                    ("target_h", decision.TargetHeight),
-                    ("error", ex.Message)
                 );
             }
         }
