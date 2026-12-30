@@ -476,10 +476,12 @@ export default function DownloadPage({
   });
   const { data: gameStatus } = useQuery({
     queryKey: ['game-status'],
+    retry: false,
     queryFn: ({ signal }) => loadGameStatus(signal)
   });
   const { data: androidGameStatus } = useQuery({
     queryKey: ['android-game-status'],
+    retry: false,
     queryFn: ({ signal }) => loadAndroidGameStatus(signal)
   });
 

@@ -260,7 +260,24 @@ public class ReleaseCacheTest {
     public void timeoutWithoutValidFallbackStillUsesTheOriginalRequest() throws Exception {
         com.bazaarplusplus.android.io.AtomicFiles.writeUtf8(new java.io.File(tmp.getRoot(), "manifest.json"), "{}");
         served.put(ReleaseOrigin.PUBLIC.manifestUrl(), PlatformManifestTest.fixture());
-        ReleaseCache.ManifestState result = cache().launchManifest(0, manifest -> true);
+        CountDownLatch fallbackRead = new CountDownLatch(1);
+        ReleaseCache cache = new ReleaseCache(tmp.getRoot(), ReleaseOrigin.PUBLIC, url -> () -> {
+            try {
+                fallbackRead.await();
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return network.apply(url).open();
+        }, () -> {
+            fallbackRead.countDown();
+            return null;
+        });
+        ReleaseCache.ManifestState result;
+        try {
+            result = cache.launchManifest(0, manifest -> true);
+        } finally {
+            fallbackRead.countDown();
+        }
         assertFalse(result.fromCache);
         assertNotNull(result.manifest.app);
     }

@@ -426,8 +426,8 @@ mod tests {
         OverlaySettingsStore, StreamRuntime,
     };
     use super::{
-        lookup_badge, CINZEL_FONT, CINZEL_FONT_ROUTE, CROP_CONFIG_ROUTE, LATEST_RECORD_ROUTE,
-        OVERLAY_CSS, RECORD_LIST_ROUTE,
+        lookup_badge, CINZEL_FONT, CINZEL_FONT_ROUTE, LATEST_RECORD_ROUTE, OVERLAY_CSS,
+        RECORD_LIST_ROUTE,
     };
 
     #[tokio::test]
@@ -642,6 +642,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn crop_config_requests_leave_the_async_runtime_free_while_the_settings_file_blocks() {
+        use super::CROP_CONFIG_ROUTE;
         use std::io::{Read, Write};
         let temp = tempfile::tempdir().unwrap();
         let settings_path = temp.path().join("settings.json");
