@@ -377,18 +377,20 @@ public sealed class CardRentalCoreTests
 
         // 1. Live lease stays untouched.
         var live = RentReady(rental, backend, new(Small, CardTier.Bronze));
-        // 2. Released while Instantiate is still in flight.
-        var inInstantiate = rental.Rent(new(Medium, CardTier.Silver), "grid");
-        rental.Return(inInstantiate);
-        // 3. Released while SetUp is still in flight.
+        // 2. Advance inSetUp past Instantiate into SetUp, then release while SetUp is still in flight.
         var inSetUp = rental.Rent(new(Small, CardTier.Gold), "grid");
         backend.CompleteAll();
         rental.Tick();
         Assert.Equal(CardRentalLeaseState.Pending, inSetUp.State);
         rental.Return(inSetUp);
+        // 3. Start inInstantiate AFTER inSetUp settled Instantiate, then release while Instantiate is still in flight.
+        var inInstantiate = rental.Rent(new(Medium, CardTier.Silver), "grid");
+        rental.Return(inInstantiate);
 
+        Assert.Equal(0, rental.Pooled);
+        Assert.Equal(3, rental.ActiveLeases);
         Assert.True(rental.HasLiveLeases);
-        rental.ReleaseIdlePool();
+        Assert.Equal(0, rental.ReleaseIdlePool());
 
         // Settle both in-flight operations: neither should park back into _pool.
         backend.CompleteAll();
@@ -404,10 +406,17 @@ public sealed class CardRentalCoreTests
         Assert.Equal(2, rental.Destroyed);
         Assert.True(rental.IsBalanced);
 
-        // Once live lease is returned and pool trimmed, HasLiveLeases becomes false.
+        // With only an in-flight Released lease remaining, ActiveLeases > 0 but HasLiveLeases is false.
         rental.Return(live);
-        Assert.False(rental.HasLiveLeases);
         Assert.Equal(1, rental.ReleaseIdlePool());
+        var releasedOnly = rental.Rent(new(Medium, CardTier.Bronze), "grid");
+        rental.Return(releasedOnly);
+        Assert.Equal(1, rental.ActiveLeases);
+        Assert.False(rental.HasLiveLeases);
+        Assert.Equal(0, rental.ReleaseIdlePool());
+        backend.CompleteAll();
+        rental.Tick();
+        Assert.Equal(0, rental.ActiveLeases);
         Assert.Equal(0, rental.Pooled);
         Assert.Equal(0, backend.Alive);
         Assert.True(rental.IsBalanced);

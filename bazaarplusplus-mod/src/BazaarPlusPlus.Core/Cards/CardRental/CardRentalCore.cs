@@ -483,9 +483,10 @@ public sealed class CardRentalCore<TCard, TParent>
 
     private void DestroyPool()
     {
-        if (_pool.Count == 0)
+        var count = Pooled;
+        if (count == 0)
             return;
-        var parked = new List<TCard>();
+        var parked = new List<TCard>(count);
         foreach (var queue in _pool.Values)
         {
             while (queue.Count > 0)

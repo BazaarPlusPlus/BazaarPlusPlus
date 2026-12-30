@@ -241,6 +241,28 @@ internal sealed class AndroidPowerGovernor(
         Application.lowMemory += _callback;
     }
 
+    internal static bool TryBeginLowMemoryUnload(
+        AndroidPowerPolicy policy,
+        float now,
+        bool signal,
+        bool playback,
+        bool end,
+        bool panel,
+        Action releaseCatalog,
+        Action? releaseIdleCards,
+        out AndroidPowerPolicy.UnloadScope scope
+    )
+    {
+        if (!policy.PrepareUnload(now, signal, playback, end, panel, releaseCatalog))
+        {
+            scope = default;
+            return false;
+        }
+        scope = policy.BeginUnload(now);
+        TryLowMemoryStep("release_idle_cards", releaseIdleCards);
+        return true;
+    }
+
     internal static void TryLowMemoryStep(string step, Action? action)
     {
         if (action == null)
@@ -405,27 +427,34 @@ internal sealed class AndroidPowerGovernor(
         ApplyWakeInterval(_desiredInterval, currentInterval);
 
         if (
-            _policy.PrepareUnload(
+            TryBeginLowMemoryUnload(
+                _policy,
                 now,
                 Interlocked.Exchange(ref _lowMemory, 0) != 0,
                 playback,
                 end,
                 panel,
-                releaseCatalog
+                releaseCatalog,
+                releaseIdleCards,
+                out var unloadScope
             )
         )
         {
-            using var _ = _policy.BeginUnload(now);
-            TryLowMemoryStep("release_idle_cards", releaseIdleCards);
-            try
+            using (unloadScope)
             {
-                Resources.UnloadUnusedAssets();
+                try
+                {
+                    Resources.UnloadUnusedAssets();
+                }
+                catch (Exception exception)
+                {
+                    LogLowMemoryStepFailure("unload_unused_assets", exception);
+                }
+                TryLowMemoryStep(
+                    "compact_managed_heap",
+                    static () => CompactManagedHeap("low_memory")
+                );
             }
-            catch (Exception exception)
-            {
-                LogLowMemoryStepFailure("unload_unused_assets", exception);
-            }
-            TryLowMemoryStep("compact_managed_heap", static () => CompactManagedHeap("low_memory"));
         }
 
         var awake = _policy.StayAwake(now, BatterySaver, playback, Downloading, keepAwake());

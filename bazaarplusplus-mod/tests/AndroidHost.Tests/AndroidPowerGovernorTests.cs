@@ -465,12 +465,25 @@ public sealed class AndroidPowerGovernorTests
 
         void Step(float now, bool signal, bool p, bool e, bool pan)
         {
-            if (policy.PrepareUnload(now, signal, p, e, pan, () => catalogReleases++))
+            if (
+                AndroidPowerGovernor.TryBeginLowMemoryUnload(
+                    policy,
+                    now,
+                    signal,
+                    p,
+                    e,
+                    pan,
+                    () => catalogReleases++,
+                    () => poolTrims++,
+                    out var scope
+                )
+            )
             {
-                using var _ = policy.BeginUnload(now);
-                AndroidPowerGovernor.TryLowMemoryStep("release_idle_cards", () => poolTrims++);
-                AndroidPowerGovernor.TryLowMemoryStep("unload_unused_assets", () => unloads++);
-                AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
+                using (scope)
+                {
+                    AndroidPowerGovernor.TryLowMemoryStep("unload_unused_assets", () => unloads++);
+                    AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
+                }
             }
         }
 
