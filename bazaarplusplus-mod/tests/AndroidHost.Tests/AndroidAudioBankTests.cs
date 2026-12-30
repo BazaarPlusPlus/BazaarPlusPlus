@@ -39,4 +39,43 @@ public sealed class AndroidAudioBankTests
             )
         );
     }
+
+    [Fact]
+    public void SoundtrackControllerStateTracksPerPointerSessionsAndCancelsOnReplacementOrReset()
+    {
+        AndroidSoundtrackWindowController.Reset();
+        try
+        {
+            var first = AndroidSoundtrackWindowController.GetOrCreateState(new nint(0x1000));
+            Assert.Same(
+                first,
+                AndroidSoundtrackWindowController.GetOrCreateState(new nint(0x1000))
+            );
+
+            var firstToken = first.BeginSessionCts();
+            Assert.False(firstToken.IsCancellationRequested);
+            Assert.Equal(firstToken, first.CurrentSessionToken);
+
+            var secondToken = first.BeginSessionCts();
+            Assert.True(firstToken.IsCancellationRequested);
+            Assert.False(secondToken.IsCancellationRequested);
+
+            var replaced = AndroidSoundtrackWindowController.GetOrCreateState(new nint(0x2000));
+            Assert.NotSame(first, replaced);
+            Assert.True(secondToken.IsCancellationRequested);
+
+            var replacedToken = replaced.BeginSessionCts();
+            Assert.False(replacedToken.IsCancellationRequested);
+
+            AndroidSoundtrackWindowController.Reset();
+            Assert.True(replacedToken.IsCancellationRequested);
+            Assert.Empty(
+                AndroidSoundtrackWindowController.SnapshotPendingMusicBanks(new nint(0x2000))
+            );
+        }
+        finally
+        {
+            AndroidSoundtrackWindowController.Reset();
+        }
+    }
 }
