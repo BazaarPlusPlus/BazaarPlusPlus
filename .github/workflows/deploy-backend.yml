@@ -9,6 +9,11 @@ on:
         type: choice
         default: all
         options: [all, server, bot]
+      apply_migrations:
+        description: Apply pending remote D1 migrations before deploy
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,10 +41,22 @@ jobs:
       - name: Check remote D1 migrations before server deploy
         if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
         working-directory: bazaarplusplus-server
+        env:
+          APPLY_MIGRATIONS: ${{ inputs.apply_migrations }}
         run: |
           bun install --frozen-lockfile
-          bun run wrangler d1 migrations list bazaarplusplus-mod-api-v6-db --remote
-          bun run wrangler d1 migrations list bazaarplusplus-run-reviews-db --remote
+          if [ "$APPLY_MIGRATIONS" = "true" ]; then
+            bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote
+            bun run wrangler d1 migrations apply bazaarplusplus-run-reviews-db --remote
+          fi
+          for db in bazaarplusplus-mod-api-v6-db bazaarplusplus-run-reviews-db; do
+            output=$(bun run wrangler d1 migrations list "$db" --remote 2>&1)
+            printf '%s\n' "$output"
+            if [[ "$output" != *"No migrations to apply!"* ]]; then
+              echo "::error::Remote D1 database $db has unapplied migrations; apply them first or dispatch with apply_migrations=true." >&2
+              exit 1
+            fi
+          done
       - name: Deploy server
         if: ${{ inputs.target == 'all' || inputs.target == 'server' }}
         working-directory: bazaarplusplus-server
@@ -50,9 +67,19 @@ jobs:
       - name: Check remote D1 migrations before bot deploy
         if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
         working-directory: bazaarplusplus-bot
+        env:
+          APPLY_MIGRATIONS: ${{ inputs.apply_migrations }}
         run: |
           bun install --frozen-lockfile
-          bun run wrangler d1 migrations list bazaarplusplus-bot-db --remote -c wrangler.consumer.toml
+          if [ "$APPLY_MIGRATIONS" = "true" ]; then
+            bun run wrangler d1 migrations apply bazaarplusplus-bot-db --remote -c wrangler.consumer.toml
+          fi
+          output=$(bun run wrangler d1 migrations list bazaarplusplus-bot-db --remote -c wrangler.consumer.toml 2>&1)
+          printf '%s\n' "$output"
+          if [[ "$output" != *"No migrations to apply!"* ]]; then
+            echo "::error::Remote D1 database bazaarplusplus-bot-db has unapplied migrations; apply them first or dispatch with apply_migrations=true." >&2
+            exit 1
+          fi
       - name: Deploy bot
         if: ${{ inputs.target == 'all' || inputs.target == 'bot' }}
         working-directory: bazaarplusplus-bot
