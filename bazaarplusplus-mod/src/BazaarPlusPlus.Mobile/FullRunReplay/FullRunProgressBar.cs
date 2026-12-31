@@ -17,6 +17,7 @@ internal sealed class FullRunProgressBar
     public FullRunProgressBar(
         RectTransform track,
         float unit,
+        float hitPadding,
         FullRunReplayHudSnapshot snapshot,
         FullRunReplayTransport transport,
         Action<RectTransform, Action<float, bool>> bind
@@ -35,8 +36,8 @@ internal sealed class FullRunProgressBar
             track,
             Vector2.zero,
             Vector2.one,
-            new(0, -20 * unit),
-            new(0, 20 * unit)
+            new(0, -hitPadding * unit),
+            new(0, hitPadding * unit)
         );
         UiKit.HitArea(hit);
         bind(hit, transport.Scrub);

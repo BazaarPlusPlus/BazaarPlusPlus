@@ -103,6 +103,12 @@ public static class FullRunReplayHudText
     public static string Tab(int? day) =>
         $"◀\nD{day?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}";
 
+    public static string Replay(bool zh) => zh ? "回放" : "Replay";
+
+    public static string Quiz(bool zh) => zh ? "跟打" : "Quiz";
+
+    public static string Reveal(bool zh) => zh ? "揭晓" : "Reveal";
+
     public static string Auto(bool playing, bool zh) =>
         playing
             ? zh

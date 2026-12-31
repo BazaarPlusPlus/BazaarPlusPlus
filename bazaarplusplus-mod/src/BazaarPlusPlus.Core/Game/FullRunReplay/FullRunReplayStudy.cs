@@ -53,7 +53,6 @@ public sealed record StudyFeedback(
     string Headline,
     string Score,
     string Details = "",
-    bool Reveal = false,
     bool Leave = false,
     bool Reroll = false,
     string? Confirm = null
@@ -128,6 +127,7 @@ public sealed class FullRunReplayStudyController(
 
     private string? BoardState =>
         snapshot().UpcomingStep?.StateBefore ?? snapshot().CurrentStep?.StateName;
+    public bool CanReveal => AwaitingGuess;
     public bool CanLeave => AwaitingGuess && BoardState != "Choice";
     public bool CanReroll => AwaitingGuess && BoardState is "Encounter" or null;
 
@@ -154,10 +154,14 @@ public sealed class FullRunReplayStudyController(
         return s.TargetHint(chinese, visible);
     }
 
-    public void Toggle()
+    public void Toggle() => SetEnabled(!Enabled);
+
+    public void SetEnabled(bool enabled)
     {
+        if (enabled == Enabled)
+            return;
         CancelPending();
-        auto.StudyActive = !Enabled;
+        auto.StudyActive = enabled;
         auto.Pause();
     }
 
@@ -344,7 +348,13 @@ public sealed class FullRunReplayStudyController(
                                 ?? (pick.TargetInstanceId is { } id ? resolve(id) ?? id : null)
                             )
                     );
-                return new(prompt, Score, Reveal: true, Leave: CanLeave, Reroll: CanReroll);
+                var leave = CanLeave;
+                var reroll = CanReroll;
+                var hint =
+                    leave || reroll ? ""
+                    : zh ? "也可以点下方「揭晓」"
+                    : "Or use Reveal below";
+                return new(prompt, Score, hint, Leave: leave, Reroll: reroll);
         }
         var s = snapshot();
         var answer = answers[s.CurrentIndex];
