@@ -295,8 +295,8 @@ public sealed partial class FullRunReplayTests
 
     [Theory]
     [InlineData(SelectItem, "买", "BUY")]
-    [InlineData(SelectSkill, "选", "PICK")]
-    [InlineData(SelectEncounter, "选", "PICK")]
+    [InlineData(SelectSkill, "选择", "PICK")]
+    [InlineData(SelectEncounter, "选择", "PICK")]
     [InlineData(SellCard, "卖", "SELL")]
     [InlineData(MoveItem, "移", "MOVE")]
     [InlineData(CommitToPedestal, "强化", "UPGRADE")]

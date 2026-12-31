@@ -51,7 +51,7 @@ public sealed record FullRunReplayHudSnapshot(
         CombatStepIndices.Where(i => i > CurrentIndex).Cast<int?>().FirstOrDefault();
     public int? PreviousCombatStepIndex =>
         CombatStepIndices.Where(i => i < CurrentIndex).Cast<int?>().LastOrDefault();
-    private bool CanNavigate => Phase is Ready or Faulted || Phase.IsPlayingCombat();
+    public bool CanNavigate => Phase is Ready or Faulted || Phase.IsPlayingCombat();
     public bool CanJumpToNextCombat => CanNavigate && NextCombatStepIndex.HasValue;
     public bool CanJumpToPreviousCombat => CanNavigate && PreviousCombatStepIndex.HasValue;
     public bool CanPlayPve => Phase == Ready && IsCurrentStepPlayablePve;
@@ -96,6 +96,8 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
     private int? interruptTarget;
     private volatile FullRunReplayHudSnapshot snapshot = new(Idle, -1, 0, null, null, null);
     public FullRunReplayHudSnapshot Snapshot => snapshot;
+
+    internal FullRunReplayStep? StepAt(int i) => timeline?.Steps[i];
 
     // canEnter is asked again once the timeline is built, because the player can leave the lobby
     // while a worker builds it.

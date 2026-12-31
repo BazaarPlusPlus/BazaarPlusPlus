@@ -2,7 +2,6 @@ using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Ui;
 using BazaarPlusPlus.Localization;
-using BazaarPlusPlus.Mobile.History;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine;
@@ -15,7 +14,7 @@ internal sealed class TouchFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
     Func<string, string?> resolveCardName,
-    Func<FullRunReplayTargetHint, Vector3?> tryGetTargetWorldPosition,
+    Func<FullRunReplayTargetHint, bool> isVisible,
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
     Func<TouchRect?> clockPanel
 ) : IDisposable
@@ -26,9 +25,22 @@ internal sealed class TouchFullRunReplayHud(
     private const float AnchorRetryInterval = 0.5f;
     private const float SkinRetryInterval = 0.5f;
 
-    private readonly List<(int Day, Button Button, Image Plate)> _days = new();
-    private readonly FullRunReplayDrawerState _drawerState = new();
-
+    private readonly FullRunReplayTransport transport = new(session, exit);
+    private readonly FullRunLoading loading = new();
+    private FullRunUpperRow upper = null!;
+    private readonly List<Image> frames = new();
+    private readonly List<Image> ring = new();
+    private readonly List<(Image Plate, bool Selected)> plates = new();
+    private RectTransform plaque = null!,
+        action = null!,
+        drawer = null!,
+        exitRect = null!,
+        track = null!,
+        firstRule = null!,
+        secondRule = null!;
+    private Image exitPlate = null!,
+        exitIcon = null!;
+    private bool expanded;
     private GameObject? _root;
     private FullRunReplayHudKey? _layoutKey;
     private TouchRect? _clock;
@@ -37,7 +49,7 @@ internal sealed class TouchFullRunReplayHud(
     private bool _chinese;
 
     private TouchPlates? _plates;
-    private TouchHistoryBadges? _badges;
+
     private TouchCloseIcon? _closeIcon;
     private NativeSkin? _skin;
     private NativeSkinArt? _builtArt;
@@ -53,68 +65,75 @@ internal sealed class TouchFullRunReplayHud(
     private Button _dayToggle = null!;
     private TextMeshProUGUI _dayToggleLabel = null!;
     private FullRunProgressBar _progress = null!;
-    private GameObject _actionRoot = null!;
-    private TextMeshProUGUI _preview = null!;
+
     private TextMeshProUGUI _count = null!;
     private Button _prev = null!;
     private Button _next = null!;
     private TextMeshProUGUI _nextLabel = null!;
-    private GameObject _drawerRoot = null!;
-    private ScrollRect _strip = null!;
-    private RectTransform _badge = null!;
-    private TextMeshProUGUI _actionLabel = null!;
-    private Image _actionBackground = null!;
-    private FullRunReplayStepKind? _actionKind;
+
+    public bool TryCollapseDrawer() => transport.Drawer.TryCollapse();
 
     public void Tick()
     {
         var snapshot = session.Snapshot;
+        var port = MobilePlatform.Port;
+        if (snapshot.Phase == Starting)
+        {
+            if (port.GameFont() is { } font)
+                loading.Show(snapshot, font, port.CoverText);
+            return;
+        }
+        loading.Dispose();
         if (snapshot.CurrentStep == null || snapshot.Phase is Idle or Exiting)
         {
             Dispose();
             return;
         }
-
-        var port = MobilePlatform.Port;
-        var rootAlive = port.IsAlive(_root);
-        var gearBounds = ReadGearBounds(port);
-        var vaultBounds = ReadVaultBounds(port, !rootAlive);
-        var key = BuildLayoutKey(gearBounds, vaultBounds);
+        var alive = port.IsAlive(_root);
+        var gear = ReadGearBounds(port);
+        var vault = ReadVaultBounds(port, !alive);
+        var key = BuildLayoutKey(gear, vault);
         var clock = clockPanel();
-        var needsBuild = !rootAlive || key != _layoutKey || clock != _clock;
-        NativeSkinArt? nextArt = null;
-        if (needsBuild)
-            nextArt = port.ReadNativeSkinArt();
-        else if (TryReadChangedSkinArt(port, out var updatedArt))
-        {
-            needsBuild = true;
-            nextArt = updatedArt;
-        }
-        if (needsBuild)
+        var build = !alive || key.Screen != _layoutKey?.Screen;
+        var relayout = build || key != _layoutKey || clock != _clock;
+        if (build)
         {
             DestroyCanvas();
             if (port.GameFont() is not { } font)
                 return;
-            try
-            {
-                _clock = clock;
-                Build(snapshot, font, gearBounds, vaultBounds, nextArt!);
-                _layoutKey = key;
-                _shown = null;
-            }
-            catch
-            {
-                DestroyCanvas();
-                throw;
-            }
+            _metrics = TouchScreen.Read();
+            _plates ??= TouchPlates.TryLoad();
+            _closeIcon ??= new TouchCloseIcon();
+            SetSkin(port, port.ReadNativeSkinArt());
+            Build(snapshot, font, _metrics);
+        }
+        else if (TryReadChangedSkinArt(port, out var art))
+        {
+            SetSkin(port, art);
+            relayout = true;
+        }
+        if (relayout)
+        {
+            Place(TouchHudLayout.FullRunReplay(_metrics, gear, clock, vault), gear);
+            _layoutKey = key;
+            _clock = clock;
         }
         if (!ReferenceEquals(_shown, snapshot))
+            transport.UpdateDrawer(snapshot);
+        if (!ReferenceEquals(_shown, snapshot) || expanded != transport.Drawer.IsExpanded)
         {
             Bind(snapshot);
+            expanded = transport.Drawer.IsExpanded;
             _shown = snapshot;
         }
+        var hint = snapshot.TargetHint(_chinese, isVisible);
+        updateNativeHighlight(hint);
+        upper.Tick(snapshot, hint);
+        _progress.Set(
+            ReplayTrack.Position(transport.ScrubIndex ?? snapshot.CurrentIndex, snapshot.TotalSteps)
+        );
         _progress.Tick();
-        Highlight(snapshot.TargetHint(_chinese, hint => tryGetTargetWorldPosition(hint).HasValue));
+        transport.Tick(Time.unscaledDeltaTime);
     }
 
     private TouchRect? ReadGearBounds(IMobilePlatformPort port)
@@ -161,16 +180,13 @@ internal sealed class TouchFullRunReplayHud(
             return true;
         }
         var lostBuilt = NativeSkinArtChange.HasLostBuiltSprite(_builtArt, port);
-        var allPresent =
-            port.IsAlive(_builtArt.Button)
-            && port.IsAlive(_builtArt.Selected)
-            && port.IsAlive(_builtArt.Frame)
-            && port.IsAlive(_builtArt.TagFrame);
-        if (!lostBuilt && (allPresent || Time.unscaledTime < _nextSkinCheck))
+        if (!lostBuilt && Time.unscaledTime < _nextSkinCheck)
             return false;
 
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
         var latest = port.ReadNativeSkinArt();
+        if (!lostBuilt && !port.IsAlive(latest.Frame) && port.IsAlive(_builtArt.Frame))
+            return false;
         if (!NativeSkinArtChange.NeedsRebuild(_builtArt, latest, port))
             return false;
 
@@ -178,21 +194,8 @@ internal sealed class TouchFullRunReplayHud(
         return true;
     }
 
-    private void Build(
-        FullRunReplayHudSnapshot snapshot,
-        TMP_FontAsset font,
-        TouchRect? gear,
-        TouchRect? vault,
-        NativeSkinArt rawArt
-    )
+    private void SetSkin(IMobilePlatformPort port, NativeSkinArt rawArt)
     {
-        _chinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
-        _root = UiKit.CreateOverlayCanvas("BPP.FullRunReplay", SortingOrder);
-        var m = _metrics = TouchScreen.Read();
-        var port = MobilePlatform.Port;
-        _plates ??= TouchPlates.TryLoad();
-        _badges ??= TouchHistoryBadges.TryLoad();
-        _closeIcon ??= new TouchCloseIcon();
         _builtArt = new NativeSkinArt(
             port.IsAlive(rawArt.Button) ? rawArt.Button : null,
             port.IsAlive(rawArt.Selected) ? rawArt.Selected : null,
@@ -200,21 +203,86 @@ internal sealed class TouchFullRunReplayHud(
             port.IsAlive(rawArt.TagFrame) ? rawArt.TagFrame : null
         );
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
-        _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(m));
+        _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(_metrics));
+        foreach (var frame in frames)
+        {
+            frame.sprite = _builtArt.Frame;
+            frame.enabled = port.IsAlive(_builtArt.Frame);
+        }
+        foreach (var entry in plates)
+            _skin.Select(entry.Plate, entry.Selected);
+        if (port.IsAlive(_dayToggle))
+            _dayToggle.targetGraphic.GetComponent<Image>().sprite = _builtArt.TagFrame;
+        upper?.Shape(_builtArt.TagFrame);
+        upper?.RefreshSelection();
+    }
 
-        var layout = TouchHudLayout.FullRunReplay(m, gear, _clock, vault);
-        BuildBottomPlaque(font, m, layout.Plaque);
-        BuildActionBar(font, m, layout.Action);
-        BuildDayDrawer(snapshot, font, m, layout.Drawer);
-        BuildTopRightExitButton(m, layout, gear);
-        BuildTargetBadge(font, m);
+    private void Build(FullRunReplayHudSnapshot snapshot, TMP_FontAsset font, TouchMetrics m)
+    {
+        _chinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
+        _root = UiKit.CreateOverlayCanvas("BPP.FullRunReplay", SortingOrder);
+        plaque = Surface("Plaque");
+        action = Surface("Action");
+        drawer = Surface("DayDrawer");
+        BuildBottomPlaque(font, m, new(0, 0, m.Dp(620), m.MinTarget));
+        FullRunUpperRow.Control Button(RectTransform box, string text, Action tap)
+        {
+            var control = _skin!.Button(
+                box,
+                font,
+                Localize(text),
+                m.Sp(11),
+                m.Dp(1),
+                () => UiActions.Run("full_run.transport", tap)
+            );
+            control.Button.navigation = new Navigation { mode = Navigation.Mode.None };
+            StyleHudText(control.Label, m);
+            MobilePlatform.Port.CoverText(control.Label);
+            plates.Add((control.Background, false));
+            return new(control.Button, control.Label, on => _skin.Select(control.Background, on));
+        }
+        TextMeshProUGUI Text(RectTransform box)
+        {
+            var text = Label(box, font, m.Sp(12), InGameTheme.Ink);
+            MobilePlatform.Port.SetWordWrapping(text, false);
+            text.maxVisibleLines = 1;
+            return text;
+        }
+        upper = new(
+            action,
+            drawer,
+            transport,
+            snapshot,
+            _chinese,
+            m.Dp(1),
+            true,
+            Button,
+            Text,
+            MobilePlatform.Port.CoverText,
+            resolveCardName
+        );
+        upper.Shape(_builtArt!.TagFrame);
+        BuildExit();
+    }
+
+    private RectTransform Surface(string name)
+    {
+        var rect = TouchScreen.Child(name, _root!.transform, default);
+        UiKit.Fill(rect, InGameTheme.Panel, false);
+        var frame = UiKit.Fill(
+            UiKit.Rect("Frame", rect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero),
+            Color.white,
+            false
+        );
+        frame.type = Image.Type.Sliced;
+        frame.sprite = _builtArt!.Frame;
+        frame.enabled = MobilePlatform.Port.IsAlive(frame.sprite);
+        frames.Add(frame);
+        return rect;
     }
 
     private void BuildBottomPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
     {
-        var plaque = TouchScreen.Child("Plaque", _root!.transform, area);
-        DrawBronzeSurface(plaque, m);
-
         var row = TouchHudLayout.FullRunRow(m, area);
         var toggleRect = TouchScreen.Child("DayToggle", plaque, row.Toggle);
         var toggleVisual = UiKit.Rect(
@@ -230,14 +298,24 @@ internal sealed class TouchFullRunReplayHud(
         _dayToggle = toggleRect.gameObject.AddComponent<Button>();
         _dayToggle.targetGraphic = togglePlate;
         _dayToggle.navigation = new Navigation { mode = Navigation.Mode.None };
-        UiActions.OnTap(_dayToggle, "full_run.days_toggle", ToggleDayDrawer);
+        UiActions.OnTap(
+            _dayToggle,
+            "full_run.days_toggle",
+            () => transport.Drawer.Toggle(session.Snapshot.DaySegments.Count)
+        );
         _dayToggleLabel = Label(toggleVisual, font, m.Sp(13), InGameTheme.AccentBright);
         _dayToggleLabel.text = "D1 · 0h ▲";
 
-        Divider(plaque, row.LeftDivider);
-        Divider(plaque, row.RightDivider);
-        var track = TouchScreen.Child("Progress", plaque, row.Progress);
-        _progress = new FullRunProgressBar(track, m.Dp(1));
+        firstRule = Divider(plaque, row.LeftDivider);
+        secondRule = Divider(plaque, row.RightDivider);
+        track = TouchScreen.Child("Progress", plaque, row.Progress);
+        _progress = new FullRunProgressBar(
+            track,
+            m.Dp(1),
+            session.Snapshot,
+            transport,
+            MobilePlatform.Port.BindScrub
+        );
         var countRect = TouchScreen.Child("Count", plaque, row.Count);
         _count = Label(countRect, font, m.Sp(12), InGameTheme.InkMuted, TextAlignmentOptions.Right);
 
@@ -245,250 +323,125 @@ internal sealed class TouchFullRunReplayHud(
         var prevControl = _skin.Button(
             prevRect,
             font,
-            "◀",
-            m.Sp(14),
+            _chinese ? L.ResolveChinese("◀ 上一步") : "◀ Prev",
+            m.Sp(12),
             m.Dp(4),
-            () =>
-                UiActions.Run(
-                    "full_run.previous",
-                    () => _ = ObserveAsync(session.StepPreviousAsync())
-                )
+            () => UiActions.Run("full_run.previous", transport.Previous)
         );
         prevControl.Button.navigation = new Navigation { mode = Navigation.Mode.None };
         StyleHudText(prevControl.Label, m);
         MobilePlatform.Port.CoverText(prevControl.Label);
+        plates.Add((prevControl.Background, false));
         _prev = prevControl.Button;
 
         var nextRect = TouchScreen.Child("Next", plaque, row.Next);
         var nextControl = _skin.Button(
             nextRect,
             font,
-            _chinese ? L.ResolveChinese("▶ 下一步") : "▶ Next",
-            m.Sp(14),
+            _chinese ? L.ResolveChinese("下一步 ▶") : "Next ▶",
+            m.Sp(12),
             m.Dp(4),
-            () => UiActions.Run("full_run.next", () => _ = ObserveAsync(session.StepNextAsync()))
+            () => UiActions.Run("full_run.next", transport.Next)
         );
         nextControl.Button.navigation = new Navigation { mode = Navigation.Mode.None };
         _skin.Select(nextControl.Background, selected: true);
         nextControl.Label.color = InGameTheme.InkBright;
         StyleHudText(nextControl.Label, m);
         MobilePlatform.Port.CoverText(nextControl.Label);
+        plates.Add((nextControl.Background, true));
         _next = nextControl.Button;
         _nextLabel = nextControl.Label;
     }
 
-    private void BuildActionBar(TMP_FontAsset font, TouchMetrics m, TouchRect area)
+    private void BuildExit()
     {
-        var action = TouchScreen.Child("Action", _root!.transform, area);
-        _actionRoot = action.gameObject;
-        DrawBronzeSurface(action, m);
-        // The read-only strip must not intercept taps on the board.
-        action.GetComponent<Image>().raycastTarget = false;
-        _preview = Label(action, font, m.Sp(13), InGameTheme.Ink);
-        UiKit.InsetLabel(_preview.rectTransform, m.Dp(12));
-        MobilePlatform.Port.SetWordWrapping(_preview, false);
-        _preview.maxVisibleLines = 1;
-    }
-
-    private void BuildDayDrawer(
-        FullRunReplayHudSnapshot snapshot,
-        TMP_FontAsset font,
-        TouchMetrics m,
-        TouchRect area
-    )
-    {
-        var drawer = TouchScreen.Child("DayDrawer", _root!.transform, area);
-        _drawerRoot = drawer.gameObject;
-        DrawBronzeSurface(drawer, m);
-
-        var pad = m.Dp(4);
-        var innerW = Math.Max(m.MinTarget, area.Width - 2 * pad);
-        var innerH = area.Height;
-        var (scroll, content) = TouchHistoryUi.Scroll(
-            drawer,
-            "Days",
-            new(pad, 0, innerW, innerH),
-            horizontal: true
+        exitRect = TouchScreen.Child("Exit", _root!.transform, default);
+        UiKit.HitArea(exitRect);
+        exitPlate = UiKit.Fill(
+            UiKit.Rect("Fallback", exitRect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero),
+            Color.white,
+            false
         );
-        _strip = scroll;
-
-        var count = snapshot.DaySegments.Count;
-        var dayWidth = Math.Max(m.MinTarget, innerW / Math.Max(1, count));
-        var gap = m.Dp(2);
-        content.sizeDelta = new(dayWidth * count, innerH);
-        foreach (var segment in snapshot.DaySegments)
-        {
-            var day = segment.Day;
-            var cell = TouchScreen.Child(
-                "Day" + day,
-                content,
-                new(_days.Count * dayWidth, 0, dayWidth, innerH)
-            );
-            var hit = UiKit.HitArea(cell);
-            var button = cell.gameObject.AddComponent<Button>();
-            button.targetGraphic = hit;
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
-            UiActions.OnTap(
-                button,
-                "full_run.day",
-                () =>
-                {
-                    _drawerState.OnDaySelected();
-                    ApplyDrawerVisibility();
-                    _ = ObserveAsync(session.JumpToDayAsync(day));
-                }
-            );
-            var plateRect = TouchScreen.Child(
-                "Segment",
-                cell,
-                new(0, m.Dp(6), Math.Max(m.Dp(24), dayWidth - gap), innerH - m.Dp(12))
-            );
-            var plate = UiKit.Fill(plateRect, UiKit.ButtonColor, false);
-            _skin!.Select(plate, selected: false);
-            _days.Add((day, button, plate));
-
-            var hasOutcome = segment.PvpResult?.ToLowerInvariant() is "win" or "loss";
-            var textRect = hasOutcome
-                ? UiKit.Rect(
-                    "LabelBox",
-                    plateRect,
-                    Vector2.zero,
-                    Vector2.one,
-                    new(m.Dp(4), 0),
-                    new(-m.Dp(16), 0)
-                )
-                : UiKit.Rect(
-                    "LabelBox",
-                    plateRect,
-                    Vector2.zero,
-                    Vector2.one,
-                    Vector2.zero,
-                    Vector2.zero
-                );
-            var text = Label(textRect, font, m.Sp(12), InGameTheme.Ink);
-            text.text = "D" + day;
-
-            if (hasOutcome)
-            {
-                var won = string.Equals(
-                    segment.PvpResult,
-                    "win",
-                    StringComparison.OrdinalIgnoreCase
-                );
-                var badgeSprite = won ? _badges?.Win : _badges?.Loss;
-                if (badgeSprite != null)
-                {
-                    var iconRect = UiKit.Fixed(
-                        "Result",
-                        plateRect,
-                        new(1f, 0.5f),
-                        new(-m.Dp(4), 0f),
-                        new(m.Dp(14), m.Dp(14))
-                    );
-                    var icon = UiKit.Fill(iconRect, Color.white, false);
-                    icon.sprite = badgeSprite;
-                    icon.preserveAspect = true;
-                }
-                else
-                {
-                    var dotRect = UiKit.Fixed(
-                        "Result",
-                        plateRect,
-                        new(1f, 0.5f),
-                        new(-m.Dp(4), 0f),
-                        new(m.Dp(12), m.Dp(16))
-                    );
-                    Label(
-                        dotRect,
-                        font,
-                        m.Sp(12),
-                        won ? InGameTheme.Success : InGameTheme.Failure
-                    ).text = "●";
-                }
-            }
-        }
-
-        ApplyDrawerVisibility();
+        _skin!.Select(exitPlate, false);
+        plates.Add((exitPlate, false));
+        exitIcon = UiKit.Fill(
+            UiKit.Fixed("Close", exitRect, new(.5f, .5f), Vector2.zero, Vector2.zero),
+            Color.white,
+            false
+        );
+        exitIcon.sprite = _closeIcon!.Sprite;
+        exitIcon.preserveAspect = true;
+        AddShadow(exitIcon.gameObject, _metrics);
+        var button = exitRect.gameObject.AddComponent<Button>();
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.targetGraphic = exitIcon;
+        UiActions.OnTap(button, "full_run.exit", transport.Exit);
     }
 
-    private void BuildTopRightExitButton(
-        TouchMetrics m,
-        FullRunReplayHudLayout layout,
-        TouchRect? gear
-    )
+    private void Place(FullRunReplayHudLayout layout, TouchRect? gear)
     {
+        TouchScreen.Place(plaque, layout.Plaque);
+        TouchScreen.Place(action, layout.Action);
+        TouchScreen.Place(drawer, layout.Drawer);
+        TouchScreen.Place(exitRect, layout.ExitButton);
+        var row = TouchHudLayout.FullRunRow(_metrics, layout.Plaque);
+        TouchScreen.Place(_dayToggle.GetComponent<RectTransform>(), row.Toggle);
+        TouchScreen.Place(firstRule, row.LeftDivider);
+        TouchScreen.Place(secondRule, row.RightDivider);
+        TouchScreen.Place(track, row.Progress);
+        TouchScreen.Place(_count.transform.parent.GetComponent<RectTransform>(), row.Count);
+        TouchScreen.Place(_prev.GetComponent<RectTransform>(), row.Previous);
+        TouchScreen.Place(_next.GetComponent<RectTransform>(), row.Next);
         var port = MobilePlatform.Port;
-        var exitRect = TouchScreen.Child("ExitButton", _root!.transform, layout.ExitButton);
+        var used = 0;
+        var size = layout.ExitButton.Width;
         if (
-            layout.ExitAnchoredToGear
-            && gear is { } g
+            gear is { } g
+            && layout.ExitAnchoredToGear
             && port.IsAlive(_gearAnchor)
             && port.IsAlive(_gearRect)
             && port.IsAlive(_gearCanvas)
         )
         {
             var art = port.ReadRoundArt(_gearAnchor, _gearRect, _gearCanvas);
-            if (art.Layers.Count > 0)
+            size = Math.Min(g.Width, g.Height);
+            foreach (var layer in art.Layers)
             {
-                TouchRoundControl.Create(
-                    exitRect,
-                    art,
-                    _closeIcon!.Sprite,
-                    new(g.Width, g.Height),
-                    "full_run.exit",
-                    () => _ = ObserveAsync(exit())
+                if (used == ring.Count)
+                    ring.Add(
+                        UiKit.Fill(TouchScreen.Child("Ring", exitRect, default), Color.white, false)
+                    );
+                var image = ring[used++];
+                var b = layer.Bounds;
+                TouchScreen.Place(
+                    image.rectTransform,
+                    new(
+                        (layout.ExitButton.Width - g.Width) / 2 + b.Left * g.Width,
+                        (layout.ExitButton.Height - g.Height) / 2 + b.Top * g.Height,
+                        b.Width * g.Width,
+                        b.Height * g.Height
+                    )
                 );
-                return;
+                image.color = layer.Color;
+                image.sprite = layer.Sprite;
+                image.enabled = true;
             }
         }
-
-        // Resilient fallback: always keep a clickable native bronze Exit button at top-right.
-        UiKit.HitArea(exitRect);
-        var bgRect = UiKit.Rect(
-            "FallbackPlate",
-            exitRect,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.one * m.Dp(2),
-            -Vector2.one * m.Dp(2)
-        );
-        var bg = UiKit.Fill(bgRect, UiKit.ButtonColor, false);
-        _skin!.Select(bg, selected: false);
-        var iconSide = Math.Min(layout.ExitButton.Width, layout.ExitButton.Height) * 0.46f;
-        var iconRect = UiKit.Fixed(
-            "Icon",
-            exitRect,
-            new(0.5f, 0.5f),
-            Vector2.zero,
-            new(iconSide, iconSide)
-        );
-        var icon = UiKit.Fill(iconRect, Color.white, false);
-        icon.sprite = _closeIcon!.Sprite;
-        icon.preserveAspect = true;
-        AddShadow(iconRect.gameObject, m);
-        var button = exitRect.gameObject.AddComponent<Button>();
-        button.targetGraphic = bg;
-        button.navigation = new Navigation { mode = Navigation.Mode.None };
-        UiActions.OnTap(button, "full_run.exit", () => _ = ObserveAsync(exit()));
+        for (var i = used; i < ring.Count; i++)
+            ring[i].enabled = false;
+        exitPlate.enabled = used == 0;
+        exitIcon.rectTransform.sizeDelta = Vector2.one * (size * .48f);
+        exitIcon.transform.SetAsLastSibling();
     }
 
-    private void BuildTargetBadge(TMP_FontAsset font, TouchMetrics m)
-    {
-        _badge = TouchScreen.Child("Target", _root!.transform, new(0, 0, m.Dp(72), m.Dp(25)));
-        _actionBackground = _skin!.Tag(_badge);
-        _actionLabel = Label(_badge, font, m.Sp(13), InGameTheme.Outline);
-        _actionLabel.richText = false;
-        _actionLabel.raycastTarget = false;
-        _actionKind = null;
-        _badge.gameObject.SetActive(false);
-    }
-
-    private void Divider(Transform parent, TouchRect area) =>
-        UiKit.Fill(
-            TouchScreen.Child("Divider", parent, area),
-            InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.65f),
-            false
-        );
+    private static RectTransform Divider(Transform parent, TouchRect area) =>
+        UiKit
+            .Fill(
+                TouchScreen.Child("Divider", parent, area),
+                InGameTheme.WithAlpha(InGameTheme.RuleStrong, .65f),
+                false
+            )
+            .rectTransform;
 
     private TextMeshProUGUI Label(
         Transform parent,
@@ -526,56 +479,19 @@ internal sealed class TouchFullRunReplayHud(
         shadow.effectDistance = new Vector2(m.Dp(1), -m.Dp(1));
     }
 
-    private void ToggleDayDrawer()
-    {
-        _drawerState.Toggle(_days.Count);
-        ApplyDrawerVisibility();
-        if (_shown?.CurrentStep is { } step)
-            UpdateDayToggleLabel(step);
-    }
-
-    private void ApplyDrawerVisibility()
-    {
-        var port = MobilePlatform.Port;
-        if (port.IsAlive(_actionRoot))
-            _actionRoot.SetActive(_drawerState.ShowAction);
-        if (port.IsAlive(_drawerRoot))
-            _drawerRoot.SetActive(_drawerState.IsExpanded);
-    }
-
     private void UpdateDayToggleLabel(FullRunReplayStep step)
     {
         _dayToggleLabel.text = FullRunReplayHudText.FormatDayToggle(
             step,
-            _days.Count > 0,
-            _drawerState.IsExpanded
+            session.Snapshot.DaySegments.Count > 0,
+            transport.Drawer.IsExpanded
         );
         MobilePlatform.Port.CoverText(_dayToggleLabel);
     }
 
-    private static async Task ObserveAsync(Task action)
-    {
-        try
-        {
-            await action;
-        }
-        catch (Exception)
-        {
-            // The session publishes navigation failures in its Faulted snapshot.
-        }
-    }
-
     private void Bind(FullRunReplayHudSnapshot s)
     {
-        _drawerState.OnPhaseChanged(s.Phase);
-        ApplyDrawerVisibility();
-
-        var step = s.CurrentStep!;
-        UpdateDayToggleLabel(step);
-
-        _preview.text = Localize(FullRunReplayHudText.FormatPreview(s, _chinese, resolveCardName));
-        MobilePlatform.Port.CoverText(_preview);
-        _progress.Set(s.StepProgress);
+        UpdateDayToggleLabel(s.CurrentStep!);
         _count.text = $"{s.StepNumber}/{Math.Max(0, s.TotalSteps)}";
 
         _nextLabel.text = Localize(FullRunReplayHudText.FormatNextButton(s, _chinese));
@@ -583,114 +499,11 @@ internal sealed class TouchFullRunReplayHud(
 
         _prev.interactable = s.CanStepPrev;
         _next.interactable = s.CanStepNext || s.Phase.IsPlayingCombat();
-        _dayToggle.interactable = _days.Count > 0 && s.Phase is Ready or Faulted;
-
-        for (var i = 0; i < _days.Count; i++)
-        {
-            var (day, button, plate) = _days[i];
-            var current = day == step.Day;
-            button.interactable = s.Phase is Ready or Faulted;
-            _skin!.Select(plate, current);
-            if (current && _shown?.CurrentStep?.Day != day && _days.Count > 1)
-                _strip.horizontalNormalizedPosition = (float)i / (_days.Count - 1);
-        }
+        _dayToggle.interactable =
+            session.Snapshot.DaySegments.Count > 0 && s.Phase is Ready or Faulted;
     }
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
-
-    private void Highlight(FullRunReplayTargetHint? hint)
-    {
-        updateNativeHighlight(hint);
-        if (hint is not { } action)
-        {
-            _badge.gameObject.SetActive(false);
-            return;
-        }
-        if (_actionKind != action.Kind)
-        {
-            _actionKind = action.Kind;
-            _actionLabel.text = Localize(action.Label);
-            var tint = action.Kind switch
-            {
-                FullRunReplayStepKind.SelectItem => InGameTheme.Success,
-                FullRunReplayStepKind.SellCard => InGameTheme.Failure,
-                FullRunReplayStepKind.MoveItem => InGameTheme.Pending,
-                FullRunReplayStepKind.CommitToPedestal => InGameTheme.HeroJules,
-                FullRunReplayStepKind.Reroll => InGameTheme.AccentBright,
-                _ => InGameTheme.TierGold,
-            };
-            _actionBackground.color = tint;
-            MobilePlatform.Port.CoverText(_actionLabel);
-            _badge.sizeDelta = new Vector2(_metrics.Dp(_chinese ? 45 : 78), _badge.sizeDelta.y);
-        }
-        if (
-            tryGetTargetWorldPosition(action) is { } world
-            && Camera.main is { } camera
-            && MobilePlatform.Port.IsAlive(camera)
-        )
-        {
-            var point = camera.WorldToScreenPoint(world);
-            var scale = _metrics.CanvasHeight / Screen.height;
-            var x = point.x * scale;
-            var y = _metrics.CanvasHeight - point.y * scale;
-            var safe = _metrics.SafeArea;
-            if (
-                point.z > 0
-                && x >= safe.Left
-                && x <= safe.Right
-                && y >= safe.Top
-                && y <= safe.Bottom
-            )
-            {
-                var width = _badge.sizeDelta.x;
-                _badge.anchoredPosition = new(
-                    Math.Clamp(x - width / 2, safe.Left, safe.Right - width),
-                    -Math.Max(
-                        safe.Top,
-                        y - _metrics.Dp(action.Kind == FullRunReplayStepKind.Reroll ? 38 : 62)
-                    )
-                );
-                _badge.gameObject.SetActive(true);
-                return;
-            }
-        }
-        _badge.gameObject.SetActive(false);
-    }
-
-    private void DrawBronzeSurface(RectTransform rect, TouchMetrics m)
-    {
-        if (_builtArt?.Frame is { } frame && MobilePlatform.Port.IsAlive(frame))
-        {
-            UiKit.HitArea(rect);
-            var inset = m.Dp(4);
-            var backing = UiKit.Rect(
-                "Backing",
-                rect,
-                Vector2.zero,
-                Vector2.one,
-                new Vector2(inset, inset),
-                new Vector2(-inset, -inset)
-            );
-            var fill = InGameTheme.Panel;
-            fill.a = 0.96f;
-            UiKit.Fill(backing, fill, false);
-
-            var frameRect = UiKit.Rect(
-                "FrameArt",
-                rect,
-                Vector2.zero,
-                Vector2.one,
-                Vector2.zero,
-                Vector2.zero
-            );
-            var image = UiKit.Fill(frameRect, Color.white, false);
-            image.sprite = frame;
-            image.type = Image.Type.Sliced;
-            image.fillCenter = true;
-            return;
-        }
-        _skin!.Frame(rect, InGameTheme.Panel);
-    }
 
     private void DestroyCanvas()
     {
@@ -700,18 +513,22 @@ internal sealed class TouchFullRunReplayHud(
         _layoutKey = null;
         _builtArt = null;
         _shown = null;
-        _days.Clear();
+        frames.Clear();
+        plates.Clear();
+        ring.Clear();
+        upper = null!;
+        _dayToggle = null!;
     }
 
     public void Dispose()
     {
         updateNativeHighlight(null);
-        _drawerState.Collapse();
+        loading.Dispose();
+        transport.Reset();
         DestroyCanvas();
         _plates?.Dispose();
         _plates = null;
-        _badges?.Dispose();
-        _badges = null;
+
         _closeIcon?.Dispose();
         _closeIcon = null;
         _skin = null;

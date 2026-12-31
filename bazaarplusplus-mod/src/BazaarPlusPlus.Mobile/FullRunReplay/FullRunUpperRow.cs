@@ -1,0 +1,343 @@
+using BazaarPlusPlus.Game.FullRunReplay;
+using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Mobile.Ui;
+using UnityEngine;
+using UnityEngine.UI;
+using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayPhase;
+
+namespace BazaarPlusPlus.Mobile.FullRunReplay;
+
+// Both hosts supply native buttons and font coverage. All coordinates are local to the plaque.
+internal sealed class FullRunUpperRow
+{
+    internal sealed record Control(Button Button, TextMeshProUGUI Label, Action<bool> Select);
+
+    private readonly FullRunReplayTransport transport;
+    private readonly bool chinese;
+    private readonly float unit;
+    private readonly RectTransform action,
+        drawer,
+        pill;
+    private readonly Image rim,
+        well;
+    private readonly TextMeshProUGUI preview,
+        ink;
+    private readonly Control previous,
+        next,
+        auto,
+        speed,
+        left,
+        right;
+    private readonly ScrollRect scroll;
+    private readonly List<(int Day, RectTransform Box, Control Cell)> cells = new();
+    private readonly Action<TextMeshProUGUI> cover;
+    private readonly Func<string, string?> resolve;
+    private ReplayDayLayout layout;
+    private float? destination;
+    private int? revealed;
+    private FullRunReplayHudSnapshot? shown;
+    private FullRunReplayActionBadge? badge;
+    private int? scrub;
+    private bool expanded;
+    private readonly float cue,
+        side;
+    private readonly bool touch;
+
+    public FullRunUpperRow(
+        RectTransform action,
+        RectTransform drawer,
+        FullRunReplayTransport transport,
+        FullRunReplayHudSnapshot snapshot,
+        bool chinese,
+        float unit,
+        bool touch,
+        Func<RectTransform, string, Action, Control> button,
+        Func<RectTransform, TextMeshProUGUI> label,
+        Action<TextMeshProUGUI> cover,
+        Func<string, string?> resolve
+    )
+    {
+        this.action = action;
+        this.drawer = drawer;
+        this.transport = transport;
+        this.chinese = chinese;
+        this.unit = unit;
+        this.touch = touch;
+        this.cover = cover;
+        this.resolve = resolve;
+        cue = (touch ? 48 : 28) * unit;
+        var fight = (touch ? 55 : 60) * unit;
+        side = 2 * fight + 4 * unit;
+        RectTransform Box(string name, RectTransform parent, bool end, float x, float width)
+        {
+            var edge = end ? 1f : 0f;
+            var pad = touch ? 0 : 2;
+            return UiKit.Rect(
+                name,
+                parent,
+                new(edge, 0),
+                new(edge, 1),
+                new(end ? -x - width : x, pad),
+                new(end ? -x : x + width, -pad)
+            );
+        }
+        previous = button(
+            Box("PreviousCombat", action, false, 2 * unit, fight),
+            chinese ? "◀ 战" : "◀ Fight",
+            transport.PreviousCombat
+        );
+        next = button(
+            Box("NextCombat", action, false, 2 * unit + fight, fight),
+            chinese ? "战 ▶" : "Fight ▶",
+            transport.NextCombat
+        );
+        var rate = 48 * unit;
+        speed = button(
+            Box("Speed", action, true, 2 * unit, rate),
+            "1×",
+            transport.Auto.ToggleSpeed
+        );
+        auto = button(
+            Box("Auto", action, true, 2 * unit + rate, 2 * fight - rate),
+            chinese ? "▶ 自动" : "▶ Auto",
+            transport.Auto.Toggle
+        );
+
+        preview = label(action);
+        preview.rectTransform.offsetMax = new(-side, 0);
+        pill = Box("ActionBadge", action, false, side, 60 * unit);
+        pill.offsetMin = new(side, (touch ? 12 : 3) * unit);
+        pill.offsetMax = new(side + 60 * unit, -(touch ? 12 : 3) * unit);
+        (rim, well) = Bronze(pill, unit);
+        ink = label(pill);
+        pill.gameObject.SetActive(false);
+
+        left = button(Box("EarlierDays", drawer, false, 0, cue), "◀", () => Page(-1));
+        right = button(Box("LaterDays", drawer, true, 0, cue), "▶", () => Page(1));
+        var viewport = UiKit.Rect(
+            "Viewport",
+            drawer,
+            Vector2.zero,
+            Vector2.one,
+            Vector2.zero,
+            Vector2.zero
+        );
+        UiKit.HitArea(viewport);
+        viewport.gameObject.AddComponent<RectMask2D>();
+        var content = UiKit.Rect(
+            "Days",
+            viewport,
+            Vector2.zero,
+            new(0, 1),
+            Vector2.zero,
+            Vector2.zero
+        );
+        content.pivot = new(0, .5f);
+        scroll = drawer.gameObject.AddComponent<ScrollRect>();
+        scroll.viewport = viewport;
+        scroll.content = content;
+        scroll.horizontal = true;
+        scroll.vertical = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 0;
+        foreach (var segment in snapshot.DaySegments)
+        {
+            var day = segment.Day;
+            var box = Box("Day" + day, content, false, 0, 50 * unit);
+            var cell = button(box, "D" + day, () => transport.Day(day));
+            if (segment.PvpResult?.ToLowerInvariant() is "win" or "loss")
+            {
+                var won = segment.PvpResult.Equals("win", StringComparison.OrdinalIgnoreCase);
+                var mark = label(Box("Outcome", box, true, unit, 12 * unit));
+                mark.text = "●";
+                mark.color = won ? InGameTheme.Success * 1.23f : InGameTheme.Failure * 1.15f;
+                mark.outlineColor = Color.black;
+                mark.outlineWidth = .32f;
+                cover(mark);
+            }
+            cells.Add((day, box, cell));
+        }
+        drawer.gameObject.SetActive(false);
+    }
+
+    internal static (Image Rim, Image Well) Bronze(RectTransform rect, float unit)
+    {
+        var edge = UiKit.Fill(rect, InGameTheme.WithAlpha(InGameTheme.RuleStrong, .92f), false);
+        var pad = Vector2.one * unit;
+        var center = UiKit.Fill(
+            UiKit.Rect("Bronze", rect, Vector2.zero, Vector2.one, pad, -pad),
+            InGameTheme.WithAlpha(InGameTheme.Input, .94f),
+            false
+        );
+        return (edge, center);
+    }
+
+    public void Shape(Sprite? sprite)
+    {
+        rim.sprite = well.sprite = sprite;
+        rim.type = well.type = Image.Type.Sliced;
+    }
+
+    public void RefreshSelection()
+    {
+        foreach (var cell in cells)
+            cell.Cell.Select(cell.Day == shown?.CurrentStep?.Day);
+    }
+
+    public void Wheel(float delta) =>
+        ScrollTo(-scroll.content.anchoredPosition.x - delta * layout.Pitch);
+
+    private void Page(int direction) =>
+        ScrollTo(layout.Page(destination ?? -scroll.content.anchoredPosition.x, direction));
+
+    private void ScrollTo(float x)
+    {
+        scroll.StopMovement();
+        destination = Math.Clamp(x, 0, layout.Overflow);
+    }
+
+    private void DrawDays(int? day)
+    {
+        var width = drawer.rect.width;
+        var gap = 2 * unit;
+        var minimum = (touch ? 54 : 60) * unit;
+        var margin = width - 2 * gap < minimum * cells.Count ? cue : gap;
+        var measured = ReplayDayLayout.Measure(
+            Math.Max(1, width - 2 * margin),
+            minimum,
+            cells.Count
+        );
+        var resize = layout != measured;
+        if (resize)
+        {
+            layout = measured;
+            scroll.viewport.offsetMin = new(margin, 0);
+            scroll.viewport.offsetMax = new(-margin, 0);
+            scroll.content.sizeDelta = new(layout.Pitch * cells.Count, 0);
+            for (var i = 0; i < cells.Count; i++)
+            {
+                var box = cells[i].Box;
+                box.offsetMin = new(i * layout.Pitch + gap, touch ? 0 : 4);
+                box.offsetMax = new((i + 1) * layout.Pitch - gap, touch ? 0 : -4);
+            }
+        }
+        var offset = -scroll.content.anchoredPosition.x;
+        if (resize || revealed != day || !expanded)
+        {
+            Canvas.ForceUpdateCanvases();
+            scroll.StopMovement();
+            destination = null;
+            var index = revealed != day || !expanded ? cells.FindIndex(c => c.Day == day) : -1;
+            offset =
+                index >= 0 ? layout.Reveal(offset, index) : Math.Clamp(offset, 0, layout.Overflow);
+            revealed = day;
+            scroll.content.anchoredPosition = new(-offset, 0);
+        }
+        if (destination is float end)
+        {
+            offset = Mathf.MoveTowards(offset, end, layout.Pitch * 16 * Time.unscaledDeltaTime);
+            scroll.content.anchoredPosition = new(-offset, 0);
+            if (offset == end)
+                destination = null;
+        }
+        left.Button.gameObject.SetActive(layout.CanLeft(offset));
+        right.Button.gameObject.SetActive(layout.CanRight(offset));
+    }
+
+    public void Tick(FullRunReplayHudSnapshot s, FullRunReplayTargetHint? hint)
+    {
+        var open = transport.Drawer.IsExpanded;
+        if (open != expanded)
+        {
+            action.gameObject.SetActive(!open);
+            drawer.gameObject.SetActive(open);
+        }
+        if (open)
+            DrawDays(s.CurrentStep?.Day);
+        if (open && (!expanded || shown != s))
+            foreach (var cell in cells)
+            {
+                cell.Cell.Button.interactable = s.Phase is Ready or Faulted;
+                cell.Cell.Select(cell.Day == s.CurrentStep?.Day);
+            }
+        expanded = open;
+        Set(
+            auto.Label,
+            transport.Auto.Playing
+                ? chinese
+                    ? "⏸ 暂停"
+                    : "⏸ Pause"
+                : chinese
+                    ? "▶ 自动"
+                    : "▶ Auto"
+        );
+        Set(speed.Label, transport.Auto.Speed == 1 ? "1×" : "2×");
+        var current =
+            transport.ScrubIndex == null ? FullRunReplayHudText.StripBadge(s, hint) : null;
+        if (ReferenceEquals(shown, s) && badge == current && scrub == transport.ScrubIndex)
+            return;
+        shown = s;
+        badge = current;
+        scrub = transport.ScrubIndex;
+        previous.Button.interactable = s.CanJumpToPreviousCombat;
+        next.Button.interactable = s.CanJumpToNextCombat;
+        auto.Button.interactable = s.CanStepNext || transport.Auto.Playing;
+        var fault = s.Phase == Faulted && scrub == null;
+        // Give the recovery message the entire row. Navigation stays available below.
+        previous.Button.gameObject.SetActive(!fault);
+        next.Button.gameObject.SetActive(!fault);
+        auto.Button.gameObject.SetActive(!fault);
+        speed.Button.gameObject.SetActive(!fault);
+        preview.rectTransform.offsetMax = new(fault ? -4 * unit : -side, 0);
+        preview.enableAutoSizing = fault;
+        preview.fontSizeMin = (touch ? 10 : 12) * unit;
+        preview.fontSizeMax = (touch ? 12 : 15) * unit;
+        preview.color = fault ? InGameTheme.Failure * 1.2f : InGameTheme.Ink;
+        var text = transport.Preview is { } target
+            ? FullRunReplayHudText.FormatScrub(target, s.TotalSteps, chinese, resolve)
+            : FullRunReplayHudText.FormatPreview(s, chinese, resolve);
+        Set(preview, text);
+        pill.gameObject.SetActive(current.HasValue);
+        var start = fault ? 4 * unit : side;
+        if (current is { } value)
+        {
+            ink.color = Ink(value.Tag);
+            Set(ink, value.Label);
+            var width = ink.preferredWidth + 16 * unit;
+            pill.sizeDelta = new(width, pill.sizeDelta.y);
+            pill.anchoredPosition = new(side + width / 2, 0);
+            start += width + 5 * unit;
+        }
+        preview.rectTransform.offsetMin = new(start, 0);
+    }
+
+    private void Set(TextMeshProUGUI label, string text)
+    {
+        if (chinese)
+            text = L.ResolveChinese(text);
+        if (label.text == text)
+            return;
+        label.text = text;
+        cover(label);
+    }
+
+    private static Color Ink(FullRunReplayActionTag tag) =>
+        tag switch
+        {
+            FullRunReplayActionTag.Buy => Color.Lerp(
+                InGameTheme.Success,
+                InGameTheme.HeroDragons,
+                .42f
+            ) * 1.12f,
+            FullRunReplayActionTag.Loot => InGameTheme.Accent,
+            FullRunReplayActionTag.Sell => InGameTheme.Failure * 1.2f,
+            FullRunReplayActionTag.Move => InGameTheme.Pending * 1.1f,
+            FullRunReplayActionTag.Upgrade => Color.Lerp(
+                InGameTheme.HeroJules,
+                InGameTheme.Supporter3,
+                .7f
+            ),
+            FullRunReplayActionTag.Reroll => InGameTheme.AccentBright,
+            _ => InGameTheme.ArtSelectedTint,
+        };
+}

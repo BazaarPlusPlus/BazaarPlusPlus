@@ -916,8 +916,8 @@ public sealed partial class FullRunReplayTests
         Assert.False(
             (playable with { CurrentStep = step with { Kind = SelectEncounter } }).CanPlayPvp
         );
-        Assert.Equal("▶ 下一步", FullRunReplayHudText.FormatNextButton(ready, true));
-        Assert.Equal("▶ Next", FullRunReplayHudText.FormatNextButton(ready, false));
+        Assert.Equal("下一步 ▶", FullRunReplayHudText.FormatNextButton(ready, true));
+        Assert.Equal("Next ▶", FullRunReplayHudText.FormatNextButton(ready, false));
 
         Assert.Equal("播放 ▶", FullRunReplayHudText.FormatNextButton(playable, true));
         Assert.Equal("Play ▶", FullRunReplayHudText.FormatNextButton(playable, false));

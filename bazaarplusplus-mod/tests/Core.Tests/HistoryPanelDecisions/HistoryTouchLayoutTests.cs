@@ -36,6 +36,20 @@ public sealed class HistoryTouchLayoutTests
     [MemberData(nameof(ScreenNames))]
     public void ScreenFits(string name) => Check(Screens.Single(screen => screen.Name == name));
 
+    [Theory]
+    [InlineData(320)]
+    [InlineData(342)]
+    [InlineData(375)]
+    public void NarrowFullRunEntryKeepsItsTouchArea(int width)
+    {
+        var metrics = TouchMetrics.From(width, 240, 160, 240, 0, 0, width, 240);
+        var layout = HistoryTouchLayout.For(metrics);
+        Assert.True(layout.FullReplay.Width >= 48);
+        Assert.True(layout.FullReplay.Height >= 48);
+        Assert.True(layout.FullReplay.Left >= layout.Delete.Right);
+        Assert.True(layout.FullReplay.Right <= layout.Favorite.Left);
+    }
+
     [Fact]
     public void NarrowHeaderFits() => CheckNarrowHeader();
 

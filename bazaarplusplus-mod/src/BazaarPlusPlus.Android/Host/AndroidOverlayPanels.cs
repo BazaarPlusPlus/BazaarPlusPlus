@@ -39,6 +39,8 @@ internal sealed class AndroidOverlayPanels
         _host.ObserveScene(_sceneToken);
     }
 
+    public Func<bool>? NativeBackOpen { get; set; }
+    public Func<bool>? CollapseReplayDrawer { get; set; }
     public Func<bool>? ExitFullRunReplay { get; set; }
 
     public string? OpenPanelId => _host.OpenPanelId;
@@ -82,16 +84,22 @@ internal sealed class AndroidOverlayPanels
         var frame = _frameCount();
         if (frame == _consumedFrame)
             return true;
-        var firstSighting = frame != _seenFrame;
+        if (frame == _seenFrame)
+            return false;
         _seenFrame = frame;
-        if (firstSighting)
-            _presses++;
+        _presses++;
 
         if (
             _host.OpenPanelId == null
             && (
                 _closeTooltipPreview?.Invoke("back_key") == true
-                || ExitFullRunReplay?.Invoke() == true
+                || (
+                    NativeBackOpen?.Invoke() != true
+                    && (
+                        CollapseReplayDrawer?.Invoke() == true
+                        || ExitFullRunReplay?.Invoke() == true
+                    )
+                )
             )
         )
         {
@@ -117,7 +125,7 @@ internal sealed class AndroidOverlayPanels
             );
             return true;
         }
-        if (firstSighting && ++_passed <= LoggedPasses)
+        if (++_passed <= LoggedPasses)
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Android, "android.back_key.passed"),
                 ("source", source)

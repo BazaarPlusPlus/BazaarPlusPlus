@@ -12,6 +12,9 @@ internal static class BppPatchHost
 
     internal static bool FullRunReplayActive => Game.FullRunReplay.FullRunReplayGuard.IsActive;
 
+    internal static bool FullRunDrawerExpanded =>
+        Game.CombatReplay.CombatReplayRuntime.Instance?.FullRunReplays?.DrawerExpanded == true;
+
     internal static bool FullRunReplayPlayingStep =>
         FullRunReplayActive && Game.FullRunReplay.FullRunReplayGuard.IsPlayingLiveStep;
 

@@ -41,7 +41,8 @@ public sealed record HistoryArchiveRow(
     HistoryOutcomeTone Outcome,
     string OutcomeText,
     int? PlayerPeakRating = null,
-    bool IsNewPeak = false
+    bool IsNewPeak = false,
+    bool HasFullRunReplay = false
 )
 {
     public string FormatRating(
@@ -136,7 +137,8 @@ public static class HistoryPanelRows
             HistoryOutcomeTone.None,
             string.Empty,
             run.PlayerPeakRating,
-            run.IsNewPeak
+            run.IsNewPeak,
+            run.HasFullRunReplay
         );
     }
 

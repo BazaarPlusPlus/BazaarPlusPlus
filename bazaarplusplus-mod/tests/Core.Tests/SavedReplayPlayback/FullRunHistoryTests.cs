@@ -46,6 +46,10 @@ public sealed class FullRunHistoryTests
         {
             HasFullRunReplay = recorded,
         };
+        Assert.Equal(
+            recorded,
+            HistoryPanelRows.Run(run, _ => "Vanessa", DateTimeOffset.UnixEpoch).HasFullRunReplay
+        );
         var state = new HistoryPanelState { RunPage = new([run], default, default, 1, 1) };
         var calls = new List<string>();
         var launch = new TaskCompletionSource<bool>();

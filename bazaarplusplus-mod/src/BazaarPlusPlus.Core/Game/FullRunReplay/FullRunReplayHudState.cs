@@ -10,6 +10,15 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 public sealed class FullRunReplayDrawerState
 {
     public bool IsExpanded { get; private set; }
+
+    public bool TryCollapse()
+    {
+        if (!IsExpanded)
+            return false;
+        Collapse();
+        return true;
+    }
+
     public bool ShowAction => !IsExpanded;
 
     public bool Toggle(int daySegmentCount)
@@ -93,8 +102,21 @@ public static class FullRunReplayHudText
             return isChinese ? "跳过 ▶" : "Skip ▶";
         if (snapshot.IsCurrentStepPlayableCombat)
             return isChinese ? "播放 ▶" : "Play ▶";
-        return isChinese ? "▶ 下一步" : "▶ Next";
+        return isChinese ? "下一步 ▶" : "Next ▶";
     }
+
+    public static FullRunReplayActionBadge? StripBadge(
+        FullRunReplayHudSnapshot s,
+        FullRunReplayTargetHint? hint
+    ) => s.Phase == Ready && !s.IsCurrentStepPlayableCombat ? hint?.Badge : null;
+
+    public static string FormatScrub(
+        FullRunReplayStep target,
+        int total,
+        bool chinese,
+        Func<string, string?>? resolve = null
+    ) =>
+        $"D{target.Day?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"} · {target.Index + 1}/{total}  {target.FormatUpcomingAction(chinese, resolve)}";
 
     public static string FormatPreview(
         FullRunReplayHudSnapshot snapshot,
@@ -102,6 +124,20 @@ public static class FullRunReplayHudText
         Func<string, string?>? resolveCardName = null
     )
     {
+        if (snapshot.Phase == Starting)
+            return isChinese ? "正在加载整局回放..." : "Loading full-run replay...";
+        if (snapshot.Phase == Stepping)
+            return isChinese ? "跳转中..." : "Seeking...";
+        if (snapshot.Phase == Faulted)
+        {
+            var failure = snapshot.Status ?? new(FullRunReplayStatusCode.Failed);
+            return FormatStatus(failure with { Detail = null }, isChinese)
+                + (
+                    isChinese
+                        ? " · 点击上一步或选择天数恢复"
+                        : " Step back or pick a day to recover"
+                );
+        }
         if (snapshot.Status is { } status)
             return FormatStatus(status, isChinese);
         if (snapshot.CurrentStep is not { } step)

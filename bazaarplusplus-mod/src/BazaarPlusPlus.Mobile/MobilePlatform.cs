@@ -23,6 +23,8 @@ internal interface IMobilePlatformPort
 
     void SetWordWrapping(TMP_Text label, bool wrap);
 
+    void BindScrub(RectTransform track, Action<float, bool> scrub);
+
     void OnClick(Button button, Action onTap);
 
     void OnValueChanged(Toggle toggle, Action<bool> onChanged);

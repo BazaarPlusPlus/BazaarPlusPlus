@@ -45,6 +45,9 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
     public void SetWordWrapping(TMP_Text label, bool wrap) =>
         label.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
 
+    public void BindScrub(RectTransform track, Action<float, bool> scrub) =>
+        Game.FullRunReplay.DesktopScrub.Bind(track, scrub);
+
     public void OnClick(Button button, Action onTap) =>
         button.onClick.AddListener(new UnityAction(onTap));
 

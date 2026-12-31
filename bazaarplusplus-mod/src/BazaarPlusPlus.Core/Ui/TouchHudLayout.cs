@@ -270,9 +270,8 @@ public static class TouchHudLayout
 
         var plaque = new TouchRect(left, bottom - height, width, height);
         var drawer = new TouchRect(left, plaque.Top - gutter - height, width, height);
-        var actionHeight = metrics.Dp(30);
-        var action = drawer with { Top = drawer.Bottom - actionHeight, Height = actionHeight };
-        return new FullRunReplayHudLayout(plaque, action, drawer, exitButton, anchored);
+        // Combat navigation, auto and speed use the same touch band as the open drawer.
+        return new FullRunReplayHudLayout(plaque, drawer, drawer, exitButton, anchored);
     }
 
     // Local to the plaque. Only the visuals are inset, never the button hit areas.
@@ -289,7 +288,8 @@ public static class TouchHudLayout
         );
         var nextWidth = Math.Clamp(plaque.Width * .19f, m.Dp(88), m.Dp(108));
         var next = new TouchRect(plaque.Width - pad - nextWidth, 0, nextWidth, height);
-        var previous = new TouchRect(next.Left - gap - m.MinTarget, 0, m.MinTarget, height);
+        var prevWidth = Math.Max(m.MinTarget, m.Dp(68));
+        var previous = new TouchRect(next.Left - gap - prevWidth, 0, prevWidth, height);
         var left = new TouchRect(toggle.Right + gap, m.Dp(8), m.Dp(1), height - m.Dp(16));
         var right = left with { Left = previous.Left - gap - left.Width };
         var count = new TouchRect(right.Left - gap - m.Dp(54), 0, m.Dp(54), height);

@@ -1,6 +1,7 @@
 #nullable enable
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CollectionPanel;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.GameInterop.Scenes;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -303,7 +304,8 @@ internal sealed class BppPanelDockButtonsController
             endOfRun,
             _screenshotSuppressionCount > 0,
             config.ShowCollectionButtonConfig.Value,
-            _hasAvailableDockLayout
+            _hasAvailableDockLayout,
+            FullRunReplayGuard.IsActive
         );
         if (_dockButtonRect != null && _dockButtonRect.gameObject.activeSelf != shouldBeVisible)
             _dockButtonRect.gameObject.SetActive(shouldBeVisible);
@@ -311,7 +313,8 @@ internal sealed class BppPanelDockButtonsController
             endOfRun,
             _screenshotSuppressionCount > 0,
             config.ShowTenWinBuildsButtonConfig.Value,
-            _hasAvailableLiveBuildLayout
+            _hasAvailableLiveBuildLayout,
+            FullRunReplayGuard.IsActive
         );
         if (
             _liveBuildButtonRect != null

@@ -233,17 +233,16 @@ public sealed class HistoryTouchLayout
         Delete = new TouchRect(Footer.Left, Footer.Top, ActionWidth(64), target);
         TouchRect Before(TouchRect next, float width) =>
             new(next.Left - Gap - width, Footer.Top, width, target);
-        Replay = new TouchRect(
-            Footer.Right - ActionWidth(120),
-            Footer.Top,
-            ActionWidth(120),
-            target
-        );
-        Skills = Before(Replay, ActionWidth(64));
-        Favorite = Before(Skills, ActionWidth(104));
+        // Reserve the full-run target before sharing spare width between the two long labels.
+        var skillsWidth = ActionWidth(64);
+        var extra = Math.Max(0, actionSpace - Delete.Width - skillsWidth - 3 * target);
+        var replayWidth = Math.Min(ActionWidth(120), target + extra * .56f);
+        Replay = new TouchRect(Footer.Right - replayWidth, Footer.Top, replayWidth, target);
+        Skills = Before(Replay, skillsWidth);
+        Favorite = Before(Skills, Math.Min(ActionWidth(104), target + extra * .44f));
         FullReplay = Before(
             Favorite,
-            Math.Min(ActionWidth(96), Favorite.Left - Delete.Right - 2 * Gap)
+            Math.Max(target, Math.Min(ActionWidth(96), Favorite.Left - Delete.Right - 2 * Gap))
         );
         if (!Compact)
             Status = new TouchRect(

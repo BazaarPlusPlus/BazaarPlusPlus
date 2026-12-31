@@ -55,7 +55,7 @@ public readonly record struct FullRunReplayTargetHint(
             SelectEncounter or SelectSkill or PveCombat or PvpCombat => new(
                 step.Kind,
                 id,
-                chinese ? "选" : "PICK"
+                chinese ? "选择" : "PICK"
             ),
             _ => null,
         };
