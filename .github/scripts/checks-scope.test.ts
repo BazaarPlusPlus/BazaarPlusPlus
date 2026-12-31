@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vite-plus/test';
-import { productOf } from '../../scripts/workspace-topology.ts';
+import { productOf } from '../../scripts/workspace/workspace-topology.ts';
 import { runFixtureGit } from '../../scripts/test-support/git-fixture.ts';
 import {
   classifyChanges,
@@ -56,6 +56,8 @@ test('root documents, each project and global inputs select their daily gates', 
     ['packages/runs/decisions.ts'],
     ['release', 'installer-frontend', 'site', 'ui-docs']
   );
+  for (const file of ['.github/CODE_OF_CONDUCT.md', '.github/SECURITY.md'])
+    expectScopes([file], ['release']);
   expectScopes(['README.md', 'AGENTS.md', 'docs/development.md'], ['release']);
   expectScopes(['bazaarplusplus-server/bun.lock'], ['server']);
   expectScopes(['bazaarplusplus-bot/src/consumer.ts'], ['bot']);
@@ -104,14 +106,14 @@ test('root documents, each project and global inputs select their daily gates', 
       [project, 'release']
     );
   expectScopes(
-    ['tsconfig.web.json'],
+    ['scripts/web/tsconfig.web.json'],
     ['ui', 'site', 'ui-docs', 'installer-frontend', 'release']
   );
   expectScopes(
-    ['scripts/web-vite.ts'],
+    ['scripts/web/web-vite.ts'],
     ['ui', 'site', 'ui-docs', 'installer', 'release']
   );
-  expectScopes(['scripts/card-art-dev.ts'], ['site', 'ui-docs', 'release']);
+  expectScopes(['scripts/web/card-art-dev.ts'], ['site', 'ui-docs', 'release']);
   expectScopes(
     ['bun.lock'],
     ['ui', 'site', 'ui-docs', 'installer-frontend', 'release']
@@ -123,7 +125,7 @@ test('root documents, each project and global inputs select their daily gates', 
     'bunfig.toml',
     '.github/workflows/checks.yml',
     '.github/scripts/checks-scope.ts',
-    'scripts/git-command.ts',
+    'scripts/workspace/git-command.ts',
     'release/unknown-future-module.ts',
     'scripts/unknown-future-script.ts',
     'new-input'
@@ -681,6 +683,8 @@ test('every executable or data reference from projects into shared tooling and t
     // Dev/local-only just recipes (dev, cli, stage-runtime, etc.) are not run in project CI.
     if (file.endsWith('.just')) return [];
     if (project === 'installer') {
+      if (file === 'bazaarplusplus-installer/tsconfig.json')
+        return ['installer-frontend'];
       return file.startsWith('bazaarplusplus-installer/src/') &&
         !file.startsWith('bazaarplusplus-installer/src/types/generated/')
         ? ['installer-frontend']

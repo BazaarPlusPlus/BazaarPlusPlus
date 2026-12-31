@@ -6,13 +6,13 @@ import { createRequire } from 'node:module';
 import {
   SIGNING_STAGE_CONFIG_FILES,
   loadGithubSecrets
-} from '../release/github-secrets.ts';
+} from '../../release/github-secrets.ts';
 
 // Load after setup installs root dependencies; --help works on a fresh clone.
 const require = createRequire(import.meta.url);
 const toml = (): typeof import('smol-toml') => require('smol-toml');
 
-export const root = path.resolve(import.meta.dirname, '..');
+export const root = path.resolve(import.meta.dirname, '../..');
 export const CONFIG = 'config.toml';
 const KEYS = 'keys';
 const STAGING = '.signing-';

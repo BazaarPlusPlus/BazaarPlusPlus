@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
-import { classifyChanges, SCOPES } from '../.github/scripts/checks-scope.ts';
-import rootConfig from '../vite.config.ts';
+import { classifyChanges, SCOPES } from '../../.github/scripts/checks-scope.ts';
+import rootConfig from '../../vite.config.ts';
 import { runGit } from './git-command.ts';
-import { webFmt } from './web-vite.ts';
+import { webFmt } from '../web/web-vite.ts';
 import {
   LOCAL_PROJECTS,
   PROJECTS,
@@ -21,7 +21,7 @@ import {
   REVIEW_BADGES,
   REVIEW_TAGS,
   REVIEW_TITLES
-} from '../bazaarplusplus-site/src/features/runs/review-ids.ts';
+} from '../../bazaarplusplus-site/src/features/runs/review-ids.ts';
 
 // bunfig.toml runs the root suite under Bun. Use its YAML and glob support
 // without adding a separate parser to the toolchain.
@@ -30,7 +30,7 @@ declare const Bun: {
   Glob: new (pattern: string) => { match(file: string): boolean };
 };
 
-const root = path.resolve(import.meta.dirname, '..');
+const root = path.resolve(import.meta.dirname, '../..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 const tracked = runGit(['ls-files', '-z'], { cwd: root })
   .split('\0')

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { runGit } from '../../scripts/git-command.ts';
+import { runGit } from '../../scripts/workspace/git-command.ts';
 import {
   PRODUCTS,
   SHARED_INPUTS,
@@ -8,7 +8,7 @@ import {
   covers,
   isDesignOutput,
   productOf
-} from '../../scripts/workspace-topology.ts';
+} from '../../scripts/workspace/workspace-topology.ts';
 
 export type ChecksPlan = Record<string, string[]>;
 
@@ -357,13 +357,17 @@ const SCRIPT_INPUTS: [string, string[]][] = [
   ['scripts/qqbot/', ['release']],
   ['scripts/android/', ['release']],
   ['scripts/workspace.ts', ['release']],
-  ['scripts/local-config.ts', ['release']],
-  ['scripts/secrets.ts', ['release']],
-  ['scripts/vite-plus.ts', ['release']],
+  ['scripts/workspace/local-config.ts', ['release']],
+  ['scripts/workspace/secrets.ts', ['release']],
+  ['scripts/workspace/vite-plus.ts', ['release']],
   ['scripts/install-hooks.ts', ['release']],
+  ['scripts/web/tsconfig.web.json', ROOT_WORKSPACE_SCOPES],
   // The installer builds its bundled frontend with this config.
-  ['scripts/web-vite.ts', ['ui', 'site', 'ui-docs', 'installer', 'release']],
-  ['scripts/card-art-dev.ts', ['site', 'ui-docs', 'release']]
+  [
+    'scripts/web/web-vite.ts',
+    ['ui', 'site', 'ui-docs', 'installer', 'release']
+  ],
+  ['scripts/web/card-art-dev.ts', ['site', 'ui-docs', 'release']]
 ];
 
 const GITHUB_SCRIPT_RELEASE_ONLY = new Set([
@@ -545,9 +549,6 @@ export function classifyChanges(
     ) {
       for (const consumer of ROOT_WORKSPACE_SCOPES)
         select(consumer, `Root workspace manifest dependencies: ${file}`);
-    } else if (file === 'tsconfig.web.json') {
-      for (const consumer of [...UI_CONSUMERS, 'release'])
-        select(consumer, `Web TypeScript base: ${file}`);
     } else if (file.startsWith('.agents/') || file.startsWith('.claude/')) {
       select('release', `Agent configuration: ${file}`);
     } else if (file.startsWith('docs/') || /^[^/]+\.md$/.test(file)) {
@@ -561,6 +562,8 @@ export function classifyChanges(
         select('release', `Root documentation: ${file}`);
       }
     } else if (
+      file === '.github/CODE_OF_CONDUCT.md' ||
+      file === '.github/SECURITY.md' ||
       ['.gitignore', '.gitattributes', '.github/dependabot.yml'].includes(
         file
       ) ||

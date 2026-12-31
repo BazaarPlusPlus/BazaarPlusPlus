@@ -27,7 +27,6 @@
     "governance/**/*.ts",
     ".agents/skills/*/scripts/*.ts",
     "bazaarplusplus-mod/scripts/**/*.ts",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "vite.config.ts"
   ]
 }

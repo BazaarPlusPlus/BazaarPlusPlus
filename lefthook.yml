@@ -8,7 +8,7 @@ pre-commit:
   jobs:
     - name: workspace
       glob:
-        - '{justfile,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
+        - '{justfile,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,vite.config.ts,lefthook.yml,VERSION}'
         - '{release/**,scripts/**,.github/scripts/**,.github/workflows/**,.agents/skills/**,design/**,governance/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
         - 'bazaarplusplus-ios/**'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
@@ -40,7 +40,7 @@ pre-commit:
     - name: ui
       glob:
         - '{packages/ui/**,justfile}'
-        - &webconfig '{tsconfig.web.json,scripts/web-vite.ts}'
+        - &webconfig '{scripts/web/tsconfig.web.json,scripts/web/web-vite.ts}'
         - &design 'design/{build.ts,*.test.ts,*.json,*.just,assets/Logos/*.svg}'
         - *catalog
       run: just ui::check-fast
@@ -78,7 +78,7 @@ pre-commit:
         - '{bazaarplusplus-ui-docs/**,justfile}'
         - *web
         - *webconfig
-        - &cardart 'scripts/card-art-dev.ts'
+        - &cardart 'scripts/web/card-art-dev.ts'
         - *catalog
       run: just ui-docs::check
 

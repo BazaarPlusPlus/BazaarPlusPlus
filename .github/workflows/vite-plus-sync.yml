@@ -52,7 +52,7 @@ jobs:
       # Resolves the lockfiles only: no package is installed and no script runs.
       - id: sync
         run: |
-          bun scripts/vite-plus.ts head --lockfile-only --ignore-scripts
+          bun scripts/workspace/vite-plus.ts head --lockfile-only --ignore-scripts
           if [ -n "$(git -C head status --porcelain)" ]; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi

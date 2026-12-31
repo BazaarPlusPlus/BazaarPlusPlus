@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { VITE_PLUS_PROJECTS } from './workspace-topology.ts';
 
-const repository = path.resolve(import.meta.dirname, '..');
+const repository = path.resolve(import.meta.dirname, '../..');
 
 const CORE = 'npm:@voidzero-dev/vite-plus-core@';
 

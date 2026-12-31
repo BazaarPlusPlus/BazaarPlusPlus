@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite-plus';
-import { isCatalogFile } from '../packages/ui/catalog.ts';
+import { isCatalogFile } from '../../packages/ui/catalog.ts';
 
 // Serves catalog files from `dir` at /__card-art in dev. No dir, no route.
 export function cardArtDev(dir: string | undefined): Plugin {

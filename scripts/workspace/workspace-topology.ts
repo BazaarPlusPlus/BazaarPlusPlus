@@ -122,7 +122,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs',
     ['release']
   ],
-  // scripts/workspace-topology.test.ts pins Bun-running projects to the root
+  // scripts/workspace/workspace-topology.test.ts pins Bun-running projects to the root
   // Bun and bunfig.toml, and the Workers to each other's tool configs.
   ...[...WEB_PRODUCTS, ...STANDALONE_BUN].flatMap(({ dir }) =>
     ['package.json', 'bunfig.toml'].map((file): [string, string[]] => [

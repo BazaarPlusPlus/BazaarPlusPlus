@@ -18,9 +18,9 @@ import {
   refreshProjections,
   projectionChanges,
   withProfileEnvironment
-} from './local-config.ts';
-import { STANDALONE_BUN } from './workspace-topology.ts';
-import { formatInventory, inventory, push } from './secrets.ts';
+} from './workspace/local-config.ts';
+import { STANDALONE_BUN } from './workspace/workspace-topology.ts';
+import { formatInventory, inventory, push } from './workspace/secrets.ts';
 
 export interface DoctorRow {
   scope: string;

@@ -25,7 +25,7 @@
 ### 两个包互不依赖
 
 - ui 不依赖 runs。`DecisionReplay` 只依赖 ui 自己的结构化类型（`packages/ui/src/game/replay-types.ts`）。产品把 runs 的输出传给 ui。外部项目不装内部解析包也能用回放组件。
-- runs 也不依赖 ui。`scripts/workspace-boundaries.test.ts` 检查两个方向。
+- runs 也不依赖 ui。`scripts/workspace/workspace-boundaries.test.ts` 检查两个方向。
 
 ### `design/` 和产品
 
@@ -35,7 +35,7 @@
 ### 根 Bun workspace
 
 - 根 `package.json` 的 `workspaces` 是白名单：`packages/*`、site、installer 和 ui-docs。它们共用根 `bun.lock` 和 `overrides`，不再需要路径别名和 React 去重。
-- server 和 bot 不加入。它们的测试依赖 `@cloudflare/vitest-pool-workers`，这个包只支持 Vitest 4，而根工具链用 Vite+ 自带的 Vitest 5（[ADR 0017](0017-vite-plus.md)）。它们各自保留 `bun.lock`。`scripts/workspace-topology.test.ts` 检查成员和锁文件。
+- server 和 bot 不加入。它们的测试依赖 `@cloudflare/vitest-pool-workers`，这个包只支持 Vitest 4，而根工具链用 Vite+ 自带的 Vitest 5（[ADR 0017](0017-vite-plus.md)）。它们各自保留 `bun.lock`。`scripts/workspace/workspace-topology.test.ts` 检查成员和锁文件。
 
 ## 否决的方案
 

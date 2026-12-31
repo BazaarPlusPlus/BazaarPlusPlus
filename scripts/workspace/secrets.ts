@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { loadGithubSecrets, localSource } from '../release/github-secrets.ts';
-import type { GithubSecretItem } from '../release/github-secrets.ts';
+import {
+  loadGithubSecrets,
+  localSource
+} from '../../release/github-secrets.ts';
+import type { GithubSecretItem } from '../../release/github-secrets.ts';
 import { readConfig, resolveSigning, root } from './local-config.ts';
 import type { ParsedConfig } from './local-config.ts';
 

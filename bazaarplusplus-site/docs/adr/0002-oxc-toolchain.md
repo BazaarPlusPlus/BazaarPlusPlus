@@ -22,7 +22,7 @@ typescript-eslint does not support TS 7.0.
 
 oxlint 的类型感知后端（现在是 `tsrs`）不依赖 TS 的 JS 编译器 API，因此类型感知 lint 与 TypeScript 7 可以共存，ESLint 路线做不到这一点。
 
-lint 配置写在 `scripts/web-vite.ts` 的 `webLint`，site 的 `vite.config.ts` 只调用它。`webLint` 的 `options.typeAware` 固定开启类型感知；不开只跑语法级规则，会漏掉一整类检查。
+lint 配置写在 `scripts/web/web-vite.ts` 的 `webLint`，site 的 `vite.config.ts` 只调用它。`webLint` 的 `options.typeAware` 固定开启类型感知；不开只跑语法级规则，会漏掉一整类检查。
 
 `webLint` 启用 `correctness` / `suspicious` / `perf` 三个 category 为 error。`pedantic` 不启用：在本仓库产出 238 条几乎全为噪音的告警（`require-unicode-regexp`、`max-lines-per-function` 等）。`webLint` 和同文件的 `APP_LINT_RULES` 单独关闭以下规则，因为它们对本仓库的既有写法系统性误报：
 

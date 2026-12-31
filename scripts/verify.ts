@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { runGit } from './git-command.ts';
+import { runGit } from './workspace/git-command.ts';
 
 export type VerificationStatus = 'running' | 'passed' | 'failed';
 

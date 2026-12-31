@@ -82,7 +82,7 @@ test('classifies JS/TS, HTML, manifests and Python separately while skipping unr
     '.github/workflows/codeql.yml',
     '.github/codeql/codeql-config.yml',
     '.github/scripts/codeql-scope.ts',
-    'scripts/git-command.ts'
+    'scripts/workspace/git-command.ts'
   ]) {
     assert.deepEqual(
       selected(classifyCodeQLChanges(changed(file))),

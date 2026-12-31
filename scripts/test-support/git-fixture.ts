@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { runGit } from '../git-command.ts';
-import type { RunGitOptions } from '../git-command.ts';
+import { runGit } from '../workspace/git-command.ts';
+import type { RunGitOptions } from '../workspace/git-command.ts';
 
 // Isolate fixture Git config from the developer's identity, hooks, signing and templates.
 let sharedEmptyGlobalConfig: string | null = null;

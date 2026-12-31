@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
-import { runGit } from '../../../scripts/git-command.ts';
+import { runGit } from '../../../scripts/workspace/git-command.ts';
 import {
   defaultTargetBuildPlatforms,
   resolveBuildPlatform

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { registeredCdnPolicies, resolveCdnPolicy } from './cdn-policy.ts';
-import { runGit } from '../scripts/git-command.ts';
+import { runGit } from '../scripts/workspace/git-command.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const readJson = <T>(file: string): T =>

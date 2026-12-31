@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'vite-plus/test';
-import { gitEnvironment } from '../../scripts/git-command.ts';
+import { gitEnvironment } from '../../scripts/workspace/git-command.ts';
 import type { TestContext } from 'vite-plus/test';
 import {
   CENTRAL_PACKAGES,

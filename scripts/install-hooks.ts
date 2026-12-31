@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { gitEnvironment, runGit } from './git-command.ts';
+import { gitEnvironment, runGit } from './workspace/git-command.ts';
 
 interface CommandError extends Error {
   status?: number | null;
