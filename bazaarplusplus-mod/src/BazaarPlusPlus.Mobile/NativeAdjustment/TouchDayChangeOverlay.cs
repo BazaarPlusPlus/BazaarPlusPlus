@@ -20,6 +20,8 @@ internal sealed class TouchDayChangeOverlay
 
     public TouchDayChangeOverlay(IScreenFillHost host) => _host = host;
 
+    public void ResetSearch() => _searchCooldown = 0;
+
     public void Place(Camera camera, Vector3 lift, float stretch)
     {
         if (lift == Vector3.zero && stretch == 1f)

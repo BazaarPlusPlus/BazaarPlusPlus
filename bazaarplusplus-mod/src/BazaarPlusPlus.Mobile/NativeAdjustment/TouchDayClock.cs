@@ -44,6 +44,8 @@ internal sealed class TouchDayClock
 
     public TouchDayClock(IScreenFillHost host) => _host = host;
 
+    public void ResetSearch() => _searchCooldown = 0;
+
     public void Place(Camera camera, Vector2? board)
     {
         if (board is not { } corner)

@@ -87,7 +87,13 @@ internal sealed class TouchHud : IDisposable
         var avoid = _clock?.VisibleFootprint;
         var screen = TouchScreen.ReadSnapshot();
         var wallClock = _networkLatencyEnabled?.Invoke() == true ? ReadWallClock(screen.Key) : null;
-        Shortcuts.Tick(panelOpen, wallClock, avoid, screen);
+        Shortcuts.Tick(
+            panelOpen,
+            wallClock,
+            avoid,
+            screen,
+            deferFirstLayout: _screenFill?.CanvasChangedThisFrame == true
+        );
         _networkLatency?.Tick(panelOpen, avoid, wallClock, screen.Key);
         AfterTick?.Invoke(this);
     }
@@ -125,6 +131,8 @@ internal sealed class TouchHud : IDisposable
         _cachedWallClock = null;
         _cachedWallClockScreen = null;
         _wallClockRetryAt = 0f;
+        _screenFill?.OnSceneChanged();
+        Shortcuts.SceneChanged();
         _clock?.Dispose();
         _networkLatency?.SceneChanged();
         _previews?.Clear("scene_changed");

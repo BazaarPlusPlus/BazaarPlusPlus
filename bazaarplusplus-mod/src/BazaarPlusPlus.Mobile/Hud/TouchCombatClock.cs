@@ -390,6 +390,13 @@ internal sealed class TouchCombatClock : IDisposable
         _icons?.Dispose();
         _icons = null;
         _hiddenFrames = 0;
+        _missedFrames = 0;
+        _shownFrames = 0;
+        _layoutKey = null;
+        _keyScreen = null;
+        _keyVault = null;
+        _boardTop = null;
+        _keyBoardTop = null;
         _relayout = null;
     }
 

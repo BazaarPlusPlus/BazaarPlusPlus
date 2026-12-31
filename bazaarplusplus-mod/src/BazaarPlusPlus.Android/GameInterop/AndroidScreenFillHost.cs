@@ -25,6 +25,8 @@ internal sealed class AndroidScreenFillHost : IScreenFillHost
     private int _width;
     private int _height;
 
+    public void ResetCanvasScan() => _scan.Reset();
+
     public IEnumerable<CanvasScaler> CanvasScalers()
     {
         var width = Screen.width;
@@ -36,7 +38,10 @@ internal sealed class AndroidScreenFillHost : IScreenFillHost
             _scan.Reset();
         }
         return _scan.TryStart(AndroidNativeHud.Scene, Time.unscaledTime)
-            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None)
+            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None
+            )
             : Array.Empty<CanvasScaler>();
     }
 
