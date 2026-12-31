@@ -29,4 +29,4 @@ This decision replaces ADR-0008's producer boundary, which said the producer sta
 - Vocabulary and timeline: `src/BazaarPlusPlus.Core/Combat/`
 - Producer: `src/BazaarPlusPlus.Core/Game/PostCombatImpact/Data/`
 - Desktop adapters: `src/BazaarPlusPlus/GameInterop/CombatSimulation/DesktopCombatTimeline.cs`, `src/BazaarPlusPlus/GameInterop/CombatSimulation/DesktopCombatFacets.cs`
-- Tests: `tests/Core.Tests/PostCombatImpact/` (no host), `tests/RuntimeIntegration.Tests/CombatImpactAdapter/`, `tests/AndroidHost.Tests/AndroidCombatFacetVocabularyTests.cs`, the Core-lane corpus runner `tests/CombatImpact.Corpus/`, and the export golden in `tests/ScenarioRunner.Tests/CombatImpactCorpusTests.cs`
+- Tests: `tests/Core.Tests/PostCombatImpact/` (no host), `tests/RuntimeIntegration.Tests/CombatImpactAdapter/`, `tests/AndroidHost.Tests/GameInterop/AndroidCombatFacetVocabularyTests.cs`, the Core-lane corpus runner `tests/CombatImpact.Corpus/`, and the export golden in `tests/ScenarioRunner.Tests/CombatImpactCorpusTests.cs`

@@ -94,12 +94,15 @@
        IL index and apply its event id and in-game colour rules, so each stays single-owner. -->
   <ItemGroup>
     <Compile
-      Include="../Architecture.Tests/CompiledArtifacts.cs"
+      Include="../Architecture.Tests/TestSupport/CompiledArtifacts.cs"
       Link="Linked/CompiledArtifacts.cs"
     />
-    <Compile Include="../Architecture.Tests/LogEventIdRule.cs" Link="Linked/LogEventIdRule.cs" />
     <Compile
-      Include="../Architecture.Tests/InGameColourRule.cs"
+      Include="../Architecture.Tests/TestSupport/LogEventIdRule.cs"
+      Link="Linked/LogEventIdRule.cs"
+    />
+    <Compile
+      Include="../Architecture.Tests/TestSupport/InGameColourRule.cs"
       Link="Linked/InGameColourRule.cs"
     />
   </ItemGroup>
