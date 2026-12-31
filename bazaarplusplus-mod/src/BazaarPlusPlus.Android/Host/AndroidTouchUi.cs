@@ -103,6 +103,7 @@ internal sealed class AndroidTouchUi
     public void OnAppPaused()
     {
         Guarded("touch_ui:pause_collection", _collection.FlushHeroPreference);
+        Guarded("touch_ui:pause_release_collection", ReleaseHiddenCollection);
         Guarded("touch_ui:pause_network_latency", _hud.NotifyAppSuspended);
     }
 
@@ -180,12 +181,15 @@ internal sealed class AndroidTouchUi
 
     private bool CollectionOpen => _panels.OpenPanelId == TouchCollectionEntry.PanelId;
 
-    public void LowMemory()
+    private void ReleaseHiddenCollection()
     {
         if (CollectionOpen)
             return;
         _collectionCatalog.ReleaseForLowMemory();
+        _collection.ReleaseHiddenState();
     }
+
+    public void LowMemory() => ReleaseHiddenCollection();
 
     public void Tick()
     {

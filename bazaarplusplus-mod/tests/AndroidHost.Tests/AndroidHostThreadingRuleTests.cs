@@ -32,8 +32,19 @@ public sealed class AndroidHostThreadingRuleTests
             op => op.OpCode.StartsWith("call", StringComparison.Ordinal)
         );
         Assert.True(call.Targets("System.Threading.Interlocked", "Exchange"));
+        var tick = methods.Single(method => method.Name == "Tick").Instructions;
         Assert.Contains(
-            methods.Single(method => method.Name == "Tick").Instructions,
+            tick,
+            op =>
+                op.Targets("BazaarPlusPlus.Android.Game.AndroidPowerGovernor", "TryHandleLowMemory")
+        );
+        Assert.Contains(
+            tick,
+            op =>
+                op.Targets("BazaarPlusPlus.Android.Game.AndroidPowerGovernor", "UnloadUnusedAssets")
+        );
+        Assert.Contains(
+            methods.Single(method => method.Name == "UnloadUnusedAssets").Instructions,
             op => op.Targets("UnityEngine.Resources", "UnloadUnusedAssets")
         );
     }

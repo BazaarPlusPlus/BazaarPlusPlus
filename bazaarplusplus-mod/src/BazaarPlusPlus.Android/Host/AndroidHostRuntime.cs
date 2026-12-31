@@ -163,6 +163,10 @@ internal sealed class AndroidHostRuntime
                 {
                     _touchUi?.OnAppPaused();
                     _haptics?.OnAppSuspended();
+                    Guarded(
+                        "app_lifecycle:pause_release_cards",
+                        static () => AndroidCardRental.ReleaseIdlePool("app_paused")
+                    );
                 },
                 PauseRecord = () => _composition?.Pause(),
                 ResumeRecord = () => _composition?.Resume(),
@@ -438,7 +442,9 @@ internal sealed class AndroidHostRuntime
                 var power = new Game.AndroidPowerGovernor(
                     () => android.KeepScreenAwake.Value,
                     () => _touchUi?.LowMemory(),
-                    () => android.FrameRateMode.Value
+                    () => android.FrameRateMode.Value,
+                    () => AndroidCardRental.ReleaseIdlePool("low_memory"),
+                    static () => AndroidNativeHud.HasPopup
                 );
                 _power = power;
                 Guarded("power_start", power.Start);

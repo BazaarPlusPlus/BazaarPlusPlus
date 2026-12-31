@@ -150,6 +150,8 @@ public sealed class CardRentalCore<TCard, TParent>
 
     public int ActiveLeases => _active.Count;
 
+    public bool HasLiveLeases => _active.Any(lease => lease.State != CardRentalLeaseState.Released);
+
     public int Pooled => _pool.Values.Sum(queue => queue.Count);
 
     public int Held => _active.Count(lease => lease.Card != null);
@@ -218,6 +220,16 @@ public sealed class CardRentalCore<TCard, TParent>
         }
         DestroyPool();
         return released;
+    }
+
+    public int ReleaseIdlePool()
+    {
+        foreach (var lease in _active)
+            if (lease.State == CardRentalLeaseState.Released)
+                lease.DestroyOnArrival = true;
+        var destroyedBefore = Destroyed;
+        DestroyPool();
+        return (int)(Destroyed - destroyedBefore);
     }
 
     public void Tick()
@@ -471,12 +483,18 @@ public sealed class CardRentalCore<TCard, TParent>
 
     private void DestroyPool()
     {
+        var count = Pooled;
+        if (count == 0)
+            return;
+        var parked = new List<TCard>(count);
         foreach (var queue in _pool.Values)
         {
             while (queue.Count > 0)
-                DestroyInstance(queue.Dequeue());
+                parked.Add(queue.Dequeue());
         }
         _pool.Clear();
+        foreach (var card in parked)
+            DestroyInstance(card);
     }
 
     private void DestroyInstance(TCard card)

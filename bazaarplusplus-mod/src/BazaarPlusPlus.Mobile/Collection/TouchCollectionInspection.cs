@@ -259,6 +259,8 @@ internal sealed class TouchCollectionInspection
         MobilePlatform.Port.CardRental.Return(_lease);
         _lease = null;
         _card = null;
+        _enchantmentEffects = null;
+        _preview = default;
     }
 
     private CardRentalSubject Subject() => new(_card!.Id, _card.StartingTier);

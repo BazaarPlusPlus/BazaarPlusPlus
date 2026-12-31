@@ -21,6 +21,8 @@ internal sealed class AndroidCardRentalBackend : ICardRentalBackend<CardPreviewB
 
     public void Remember(Guid templateId, TCardBase template) => _templates[templateId] = template;
 
+    public void ClearTemplates() => _templates.Clear();
+
     public string? ResolveKind(CardRentalSubject subject, out string? failureReason)
     {
         var template = Template(subject.TemplateId);

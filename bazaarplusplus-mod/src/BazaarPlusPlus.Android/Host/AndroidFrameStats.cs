@@ -14,6 +14,11 @@ namespace BazaarPlusPlus.Android.Host;
 internal sealed class AndroidFrameStats
 {
     private readonly FrameTimeWindow _window = new();
+    private int _gc0 = GC.CollectionCount(0);
+    private int _gc1 = GC.CollectionCount(1);
+    private int _gc2 = GC.CollectionCount(2);
+    private TimeSpan _gcPause = GC.GetTotalPauseDuration();
+    private long _allocBytes = GC.GetTotalAllocatedBytes(false);
 
     public static AndroidFrameStats? Create(IBppSettingsStore? store) =>
         store != null && Bind(store).Value ? new AndroidFrameStats() : null;
@@ -33,6 +38,22 @@ internal sealed class AndroidFrameStats
         var rendered = Time.frameCount % interval == 0;
         if (!_window.Add(Time.unscaledDeltaTime, rendered, out var stats))
             return;
+        var gc0 = GC.CollectionCount(0);
+        var gc1 = GC.CollectionCount(1);
+        var gc2 = GC.CollectionCount(2);
+        var gcPause = GC.GetTotalPauseDuration();
+        var allocBytes = GC.GetTotalAllocatedBytes(false);
+        var dGc0 = gc0 - _gc0;
+        var dGc1 = gc1 - _gc1;
+        var dGc2 = gc2 - _gc2;
+        var dPauseMs = Math.Round((gcPause - _gcPause).TotalMilliseconds, 2);
+        var dAllocMb = Math.Round((allocBytes - _allocBytes) / (1024.0 * 1024.0), 2);
+        var heapMb = Math.Round(GC.GetTotalMemory(false) / (1024.0 * 1024.0), 1);
+        _gc0 = gc0;
+        _gc1 = gc1;
+        _gc2 = gc2;
+        _gcPause = gcPause;
+        _allocBytes = allocBytes;
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Android, "android.frame.stats"),
             ("fps", Math.Round(stats.Fps, 1)),
@@ -45,9 +66,23 @@ internal sealed class AndroidFrameStats
             ("worst_ms", Math.Round(stats.WorstMs, 1)),
             ("slow_frames", stats.SlowFrames),
             ("hitches", stats.Hitches),
-            ("frames", stats.Frames)
+            ("frames", stats.Frames),
+            ("gc0", dGc0),
+            ("gc1", dGc1),
+            ("gc2", dGc2),
+            ("gc_pause_ms", dPauseMs),
+            ("alloc_mb", dAllocMb),
+            ("heap_mb", heapMb)
         );
     }
 
-    public void Discard() => _window.Discard();
+    public void Discard()
+    {
+        _window.Discard();
+        _gc0 = GC.CollectionCount(0);
+        _gc1 = GC.CollectionCount(1);
+        _gc2 = GC.CollectionCount(2);
+        _gcPause = GC.GetTotalPauseDuration();
+        _allocBytes = GC.GetTotalAllocatedBytes(false);
+    }
 }

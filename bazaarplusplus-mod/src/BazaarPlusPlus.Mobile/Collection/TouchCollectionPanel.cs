@@ -186,6 +186,27 @@ internal sealed class TouchCollectionPanel
 
     public void FlushHeroPreference() => _data.HeroPreference.Flush();
 
+    public void ReleaseHiddenState()
+    {
+        if (IsOpen)
+            return;
+        var catalogCards = _state.CatalogCardCount;
+        var visibleCards = _port.Visible.Count;
+        _loading = false;
+        _railModel = null;
+        _headerSupporters = Array.Empty<BPPSupporterSample>();
+        ClearRailContent();
+        _state.ReleaseHiddenCatalog();
+        if (catalogCards > 0 || visibleCards > 0)
+        {
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Touch, "touch.collection.hidden_state_released"),
+                ("catalog_cards", catalogCards),
+                ("visible_cards", visibleCards)
+            );
+        }
+    }
+
     public bool HasModalBackStep =>
         IsOpen
         && (_inspection.IsOpen || (_expandedPicker != RailPicker.None && _railModel != null));
@@ -516,15 +537,22 @@ internal sealed class TouchCollectionPanel
         _skin.Select(tab.Background, active);
     }
 
-    private void RenderRail(CollectionPanelViewModel model)
+    private void ClearRailContent()
     {
-        _railModel = model;
+        if (_railContent == null)
+            return;
         for (var index = _railContent.childCount - 1; index >= 0; index--)
         {
             var child = _railContent.GetChild(index).gameObject;
             child.SetActive(false);
             UnityEngine.Object.Destroy(child);
         }
+    }
+
+    private void RenderRail(CollectionPanelViewModel model)
+    {
+        _railModel = model;
+        ClearRailContent();
         var flow = new ChipFlow(
             _railContent,
             _font,

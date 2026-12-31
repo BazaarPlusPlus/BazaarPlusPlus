@@ -4,6 +4,7 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Game.CollectionPanel.Sources;
+using BazaarPlusPlus.Game.CollectionPanel.Ui;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Localization;
 using Xunit;
@@ -1033,6 +1034,88 @@ public sealed class CollectionViewStateTests
             inRun.EncounteredMerchantSourceKeys.Contains(valpak.SourceKey),
             "A source encountered in the run remains marked by its own key."
         );
+    }
+
+    [Fact]
+    public void ReleaseHiddenCatalog_ClearsCatalogGridAndSupportersAndReloadsCleanly()
+    {
+        var port = new TouchCollectionGridPort { ViewportWidth = 1200f };
+        var valpakId = Guid.NewGuid();
+        var valpak = Source(
+            "merchant:valpak",
+            CollectionSourceKind.Merchant,
+            sourceTemplateIds: new[] { valpakId }
+        );
+        var sourceCatalog = new DictionarySourceCatalog(valpak);
+        var initialCards = new[]
+        {
+            Card("Anchor", CardTier.Bronze, heroes: new[] { CardHero.Vanessa }),
+            Card("Cutlass", CardTier.Silver, heroes: new[] { CardHero.Vanessa }),
+        };
+        var reloadedCards = new[]
+        {
+            Card("Crow's Nest", CardTier.Gold, heroes: new[] { CardHero.Vanessa }),
+            Card("Harpoon", CardTier.Bronze, heroes: new[] { CardHero.Vanessa }),
+            Card("Trebuchet", CardTier.Silver, heroes: new[] { CardHero.Vanessa }),
+        };
+        var supporter = new BPPSupporterSample { Name = "Tester", Tier = 1 };
+        var state = new CollectionViewState(port, sourceCatalog, dayTiers, prefs);
+
+        state.Open(
+            CollectionOpenFacts.InRun(
+                CardHero.Vanessa,
+                2,
+                Encounter(choices: new[] { valpakId }),
+                initialCards,
+                new[] { supporter }
+            )
+        );
+        var beforeModel = state.AcceptCatalog(initialCards).Model;
+        AssertEqual(2, state.CatalogCardCount, "Catalog is populated before release.");
+        AssertEqual(2, port.Visible.Count, "Grid port holds visible cards before release.");
+        AssertEqual(2, port.Layout.Count, "Grid layout holds card slots before release.");
+        AssertEqual(1, beforeModel.Supporters.Count, "Supporters are populated before release.");
+        AssertEqual(
+            1,
+            beforeModel.EncounteredMerchantSourceKeys.Count,
+            "Encountered merchant keys are populated before release."
+        );
+
+        state.Close();
+        state.ReleaseHiddenCatalog();
+
+        AssertEqual(
+            0,
+            state.CatalogCardCount,
+            "ReleaseHiddenCatalog drops retained catalog cards."
+        );
+        AssertEqual(
+            CollectionCatalogReadiness.Loading,
+            state.CatalogReadiness,
+            "ReleaseHiddenCatalog resets readiness to Loading."
+        );
+        AssertEqual(0, port.Visible.Count, "ReleaseHiddenCatalog clears grid port visible cards.");
+        AssertEqual(0, port.Layout.Count, "ReleaseHiddenCatalog clears grid layout slots.");
+        var clearedModel = state.Rebuild().Model;
+        AssertEqual(0, clearedModel.Supporters.Count, "ReleaseHiddenCatalog drops supporters.");
+        AssertEqual(
+            0,
+            clearedModel.EncounteredMerchantSourceKeys.Count,
+            "ReleaseHiddenCatalog clears encountered merchant keys."
+        );
+
+        var reopened = state.Open(
+            CollectionOpenFacts.OutOfRun(cachedCatalog: null, Array.Empty<BPPSupporterSample>())
+        );
+        AssertEqual(0, reopened.Render.Model.VisibleCount, "Reopen starts empty while reloading.");
+        var reloaded = state.AcceptCatalog(reloadedCards).Model;
+        AssertEqual(
+            3,
+            state.CatalogCardCount,
+            "Reopen accepts fresh catalog cleanly after release."
+        );
+        AssertEqual(3, port.Visible.Count, "Grid port repopulates fresh cards after reload.");
+        AssertEqual(3, reloaded.VisibleCount, "Reopen renders fresh visible count.");
     }
 
     private static CollectionCardVm Card(
