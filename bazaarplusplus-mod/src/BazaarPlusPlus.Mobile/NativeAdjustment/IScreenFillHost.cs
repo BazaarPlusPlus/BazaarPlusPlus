@@ -11,6 +11,8 @@ internal interface IScreenFillHost
 
     IEnumerable<CanvasScaler> CanvasScalers();
 
+    void ResetCanvasScan();
+
     Transform? BoardCenter();
 
     Transform? FindDayClock();

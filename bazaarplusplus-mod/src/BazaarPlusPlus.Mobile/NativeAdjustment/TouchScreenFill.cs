@@ -8,12 +8,12 @@ namespace BazaarPlusPlus.Mobile.NativeAdjustment;
 // Reapply the letterbox floor each frame because the game's static initializer can overwrite it.
 internal sealed class TouchScreenFill
 {
-    private const int CanvasEvery = 30;
     private const int LoggedFailures = 5;
 
     private static readonly Vector2Int Floor = new(ScreenFill.FloorWidth, ScreenFill.FloorHeight);
 
     private readonly IScreenFillHost _host;
+    private readonly ScreenFillCanvasCadence _canvasCadence = new();
     private readonly TouchScreenFillCanvases _canvases;
     private readonly TouchDayClock _clock;
     private readonly TouchDayChangeOverlay _dayChange;
@@ -61,7 +61,8 @@ internal sealed class TouchScreenFill
         TouchRect Vault
     );
 
-    private int _frame;
+    private bool _hasLastNativeHud;
+    private NativeHudState _lastNativeHud;
     private bool _logged;
     private int _tickFailures;
     private int _cameraFailures;
@@ -77,19 +78,66 @@ internal sealed class TouchScreenFill
     // Screen pixels measured down from the top, for the HUD band above the board.
     public float? BoardTop { get; private set; }
 
+    public bool CanvasChangedThisFrame { get; private set; }
+
+    public void OnSceneChanged()
+    {
+        _hasLastNativeHud = false;
+        _canvasCadence.NotifyTransition(Time.unscaledTime);
+        _clock.ResetSearch();
+        _dayChange.ResetSearch();
+    }
+
     public void Tick()
     {
+        CanvasChangedThisFrame = false;
         try
         {
-            if (++_frame % CanvasEvery == 0)
-                _canvases.Apply(ScreenFill.Aspect(Screen.width, Screen.height));
-            if (!_host.LowerLetterBox(Floor, out var previous) || _logged)
+            var width = Screen.width;
+            var height = Screen.height;
+            var aspect = ScreenFill.Aspect(width, height);
+            var now = Time.unscaledTime;
+            if (ScreenFill.Fills(aspect))
+            {
+                var native = MobilePlatform.Port.ReadNativeHud();
+                if (_hasLastNativeHud)
+                {
+                    var sceneRevealed = _lastNativeHud.IsChangingScene && !native.IsChangingScene;
+                    var modalEntered =
+                        (!_lastNativeHud.HasPopup && native.HasPopup)
+                        || (!_lastNativeHud.IsEndOfRun && native.IsEndOfRun);
+                    if (sceneRevealed || modalEntered)
+                        _canvasCadence.NotifyTransition(now);
+                    if (sceneRevealed)
+                    {
+                        _clock.ResetSearch();
+                        _dayChange.ResetSearch();
+                    }
+                }
+                _lastNativeHud = native;
+                _hasLastNativeHud = true;
+            }
+            else
+            {
+                _hasLastNativeHud = false;
+            }
+
+            if (_canvasCadence.ShouldApply(width, height, now, out var resetHostProbe))
+            {
+                if (resetHostProbe)
+                    _host.ResetCanvasScan();
+                CanvasChangedThisFrame = _canvases.Apply(aspect);
+            }
+            if (!_host.LowerLetterBox(Floor, out var previous))
+                return;
+            _canvasCadence.NotifyTransition(now);
+            if (_logged)
                 return;
             _logged = true;
             BppLog.InfoEvent(
                 new BppLogEvent(BppLogFeatureScope.Touch, "touch.screen_fill.applied"),
                 ("previous_floor", $"{previous.x}:{previous.y}"),
-                ("screen", $"{Screen.width}x{Screen.height}")
+                ("screen", $"{width}x{height}")
             );
         }
         catch (Exception exception)

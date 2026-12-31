@@ -12,6 +12,7 @@ namespace BazaarPlusPlus.Mobile.Hud;
 internal sealed class TouchShortcuts : IDisposable
 {
     private const string Source = "touch_icon";
+    private const int MaxDeferredLayoutFrames = 2;
 
     private readonly Func<string, OverlayRequestOutcome> _openCollection;
     private readonly Func<string, OverlayRequestOutcome>? _openLiveBuild;
@@ -25,6 +26,7 @@ internal sealed class TouchShortcuts : IDisposable
     private Canvas? _anchorCanvas;
     private bool _inRun;
     private float _nextAnchorCheck;
+    private int _deferredLayoutFrames;
     private string? _laidOutScreen;
     private TouchRect? _laidOutAnchor;
     private int _laidOutRowRightEdge = int.MinValue;
@@ -64,16 +66,24 @@ internal sealed class TouchShortcuts : IDisposable
 
     public void Hide() => SetActive(_shortcuts?.gameObject, false);
 
+    public void SceneChanged()
+    {
+        _nextAnchorCheck = 0f;
+        _deferredLayoutFrames = 0;
+    }
+
     public void Tick(
         bool panelOpen,
         TouchWallClockAnchor? wallClock = null,
         TouchRect? avoid = null,
-        TouchScreenSnapshot? sharedScreen = null
+        TouchScreenSnapshot? sharedScreen = null,
+        bool deferFirstLayout = false
     )
     {
         var fullRunReplay = FullRunReplayGuard.IsActive;
         if (fullRunReplay)
         {
+            _deferredLayoutFrames = 0;
             Hide();
             return;
         }
@@ -93,6 +103,7 @@ internal sealed class TouchShortcuts : IDisposable
             _laidOutAnchor = null;
             _laidOutRowRightEdge = int.MinValue;
             _laidOutAvoid = null;
+            _deferredLayoutFrames = 0;
         }
         var anchorAvailable = _anchor != null && _anchor.gameObject.activeInHierarchy;
         var visible = HudVisibility.TouchShortcuts(
@@ -110,6 +121,20 @@ internal sealed class TouchShortcuts : IDisposable
                 anchorAvailable,
                 fullRunReplay
             );
+        // Wait for Unity's willRenderCanvases when Screen Fill just adjusted an active game canvas,
+        // so the first shortcut layout reads settled gear bounds instead of snapping next frame.
+        if (
+            visible
+            && deferFirstLayout
+            && _laidOutAnchor == null
+            && _deferredLayoutFrames < MaxDeferredLayoutFrames
+        )
+        {
+            _deferredLayoutFrames++;
+            Hide();
+            return;
+        }
+        _deferredLayoutFrames = 0;
         SetActive(_shortcuts?.gameObject, visible);
         if (!visible)
             return;
@@ -249,5 +274,10 @@ internal sealed class TouchShortcuts : IDisposable
         _entries.Clear();
         _icons?.Dispose();
         _icons = null;
+        _deferredLayoutFrames = 0;
+        _laidOutScreen = null;
+        _laidOutAnchor = null;
+        _laidOutRowRightEdge = int.MinValue;
+        _laidOutAvoid = null;
     }
 }

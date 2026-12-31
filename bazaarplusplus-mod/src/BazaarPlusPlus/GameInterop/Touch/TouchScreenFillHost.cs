@@ -33,6 +33,8 @@ internal sealed class TouchScreenFillHost : IScreenFillHost
     private int _width;
     private int _height;
 
+    public void ResetCanvasScan() => _scan.Reset();
+
     public IEnumerable<CanvasScaler> CanvasScalers()
     {
         var width = UnityEngine.Screen.width;
@@ -44,7 +46,10 @@ internal sealed class TouchScreenFillHost : IScreenFillHost
             _scan.Reset();
         }
         return _scan.TryStart(TouchNativeHud.Scene, UnityEngine.Time.unscaledTime)
-            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(FindObjectsSortMode.None)
+            ? UnityEngine.Object.FindObjectsByType<CanvasScaler>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None
+            )
             : Array.Empty<CanvasScaler>();
     }
 

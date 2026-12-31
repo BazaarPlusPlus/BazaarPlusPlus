@@ -169,4 +169,77 @@ public sealed class ScreenFillTests
         string name,
         bool taken
     ) => Assert.Equal(taken, ScreenFill.TakesCanvas(width, height, match, name));
+
+    [Fact]
+    public void Canvas_cadence_applies_on_first_frame_settles_then_returns_to_steady_interval()
+    {
+        var cadence = new ScreenFillCanvasCadence();
+
+        Assert.True(cadence.ShouldApply(2480, 2248, 10f, out var reset));
+        Assert.True(reset);
+
+        Assert.False(cadence.ShouldApply(2480, 2248, 10.05f, out reset));
+        Assert.False(reset);
+
+        Assert.True(cadence.ShouldApply(2480, 2248, 10.15f, out reset));
+        Assert.True(reset);
+
+        // After the 2s settle window expires, steady state keeps the exact 30-frame cadence without
+        // resetting the host probe.
+        var now = 12.1f;
+        for (var i = 1; i < ScreenFillCanvasCadence.SteadyIntervalFrames; i++)
+        {
+            Assert.False(cadence.ShouldApply(2480, 2248, now, out reset));
+            Assert.False(reset);
+            now += 0.016f;
+        }
+        Assert.True(cadence.ShouldApply(2480, 2248, now, out reset));
+        Assert.False(reset);
+    }
+
+    [Fact]
+    public void Canvas_cadence_applies_immediately_on_resize_and_transition()
+    {
+        var cadence = new ScreenFillCanvasCadence();
+        Assert.True(cadence.ShouldApply(2480, 2248, 0f, out _));
+
+        // In steady state, normal frame is skipped.
+        Assert.False(cadence.ShouldApply(2480, 2248, 5f, out _));
+
+        // Viewport resize (e.g. fold/unfold) triggers immediate apply and probe reset.
+        Assert.True(cadence.ShouldApply(1080, 2480, 5.016f, out var reset));
+        Assert.True(reset);
+
+        // Later in steady state, an explicit transition triggers immediate apply and fresh settle.
+        Assert.False(cadence.ShouldApply(1080, 2480, 10f, out _));
+        cadence.NotifyTransition(10.016f);
+        Assert.True(cadence.ShouldApply(1080, 2480, 10.016f, out reset));
+        Assert.True(reset);
+        Assert.True(cadence.ShouldApply(1080, 2480, 10.17f, out reset));
+        Assert.True(reset);
+    }
+
+    [Fact]
+    public void Canvas_cadence_ignores_invalid_sizes_and_recovers_from_clock_reset()
+    {
+        var cadence = new ScreenFillCanvasCadence();
+
+        Assert.False(cadence.ShouldApply(0, 2248, 1f, out var reset));
+        Assert.False(reset);
+        Assert.False(cadence.ShouldApply(2480, -1, 1f, out reset));
+        Assert.False(reset);
+
+        Assert.True(cadence.ShouldApply(2480, 2248, 100f, out reset));
+        Assert.True(reset);
+
+        // A backward clock jump clears stale settle windows instead of trapping them forever.
+        Assert.False(cadence.ShouldApply(2480, 2248, 1f, out reset));
+        Assert.False(reset);
+
+        // Non-finite timestamps do not poison future steady ticks.
+        cadence.NotifyTransition(float.NaN);
+        Assert.True(cadence.ShouldApply(2480, 2248, float.NaN, out reset));
+        Assert.True(reset);
+        Assert.False(cadence.ShouldApply(2480, 2248, 2f, out reset));
+    }
 }
