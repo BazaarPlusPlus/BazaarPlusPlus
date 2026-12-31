@@ -76,12 +76,23 @@ public enum ReplayBackAction
     Exit,
 }
 
+public enum FullRunReplayMode
+{
+    Replay,
+    Quiz,
+}
+
 public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Task> exit)
 {
     public FullRunReplayAutoPlayController Auto { get; } = new();
     private FullRunReplayStudyController? study;
     public FullRunReplayStudyController Study =>
         study ??= new(() => session.Snapshot, session.StepAt, Auto);
+    public FullRunReplayMode Mode =>
+        Study.Enabled ? FullRunReplayMode.Quiz : FullRunReplayMode.Replay;
+
+    public void SetMode(FullRunReplayMode mode) => Study.SetEnabled(mode == FullRunReplayMode.Quiz);
+
     public FullRunReplayDrawerState Drawer { get; } = new();
     public bool Collapsed { get; private set; }
 

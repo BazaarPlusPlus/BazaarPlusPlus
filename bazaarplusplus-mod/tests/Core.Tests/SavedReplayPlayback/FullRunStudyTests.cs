@@ -128,8 +128,9 @@ public sealed partial class FullRunReplayTests
         var q = new Quiz(SelectItem, SellCard);
         Assert.Equal("0/0", q.Study.Score);
         Assert.Null(q.Hint);
+        Assert.True(q.Study.CanReveal);
         Assert.Equal(
-            new StudyFeedback("Click a card", "0/0", Reveal: true, Leave: true, Reroll: true),
+            new StudyFeedback("Click a card", "0/0", Leave: true, Reroll: true),
             q.Feedback
         );
         Assert.Equal(
@@ -201,11 +202,15 @@ public sealed partial class FullRunReplayTests
                     }
             );
             Assert.NotNull(feedback);
+            Assert.False(q.Study.CanReveal);
             var text = feedback.Headline + "\n" + feedback.Details;
             foreach (var open in new[] { true, false })
             {
                 var controls =
                     FullRunReplayHudText.FormatDayToggle(q.Steps[0], true, open)
+                    + FullRunReplayHudText.Replay(zh)
+                    + FullRunReplayHudText.Quiz(zh)
+                    + FullRunReplayHudText.Reveal(zh)
                     + FullRunReplayHudText.Auto(open, zh)
                     + FullRunReplayHudText.Collapse
                     + FullRunReplayHudText.Tab(7)
@@ -303,6 +308,7 @@ public sealed partial class FullRunReplayTests
         q.Study.Tap(first, 1, _ => null);
         q.Study.Tap(first, 1.46f, _ => null);
         Assert.Equal(first, q.Study.PendingCandidate);
+        Assert.True(q.Study.CanReveal);
         Assert.Equal(
             new StudyFeedback("Confirm pick", "0/0", Confirm: "Pick: Lens"),
             q.Study.Feedback(false, true, _ => "Lens")
@@ -418,7 +424,18 @@ public sealed partial class FullRunReplayTests
         Assert.False(q.Study.CanReroll);
         q.Steps[0] = q.Steps[0] with { StateName = "Choice" };
         q.Go(0);
-        Assert.Equal(new StudyFeedback("Click a card", "0/0", Reveal: true), q.Feedback);
+        Assert.True(q.Study.CanReveal);
+        foreach (var zh in new[] { true, false })
+        {
+            var feedback = q.Study.Feedback(zh, false, _ => null)!;
+            Assert.Equal(zh ? "点击卡牌选择" : "Click a card", feedback.Headline);
+            Assert.Equal("0/0", feedback.Score);
+            Assert.False(feedback.Leave);
+            Assert.False(feedback.Reroll);
+            Assert.Null(feedback.Confirm);
+            Assert.Contains(zh ? "揭晓" : "Reveal", feedback.Details);
+            Assert.DoesNotContain(feedback.Details, c => "✓✗≈⏸●▸◂▾▴".Contains(c));
+        }
         Assert.False(q.Study.CanLeave);
         Assert.False(q.Study.CanReroll);
     }
@@ -432,12 +449,21 @@ public sealed partial class FullRunReplayTests
             await session.StartAsync(Run());
             var t = new FullRunReplayTransport(session, () => Task.CompletedTask);
             t.Auto.Toggle();
-            t.Study.Toggle();
+            t.SetMode(FullRunReplayMode.Replay);
+            Assert.True(t.Auto.Playing);
+            t.SetMode(FullRunReplayMode.Quiz);
+            Assert.Equal(FullRunReplayMode.Quiz, t.Mode);
             Assert.False(t.Auto.Playing);
+            t.Study.Tap(new(SelectEncounter, "forge"), 1, _ => null);
+            t.SetMode(FullRunReplayMode.Quiz);
+            Assert.NotNull(t.Study.PendingCandidate);
             t.Auto.Toggle();
             Assert.False(t.Auto.Playing);
             Assert.Null(t.Study.TargetHint(false, _ => true));
-            t.Study.Toggle();
+            t.SetMode(FullRunReplayMode.Replay);
+            Assert.Equal(FullRunReplayMode.Replay, t.Mode);
+            t.Auto.Toggle();
+            Assert.True(t.Auto.Playing);
             Assert.Equal("forge", t.Study.TargetHint(false, _ => true)?.InstanceId);
             t.Study.Toggle();
             t.Study.SubmitGuess(new(SelectEncounter, "forge"));
@@ -450,7 +476,11 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(2, session.Snapshot.CurrentIndex);
             t.Previous();
             Assert.Equal(0, session.Snapshot.CurrentIndex);
+            t.SetMode(FullRunReplayMode.Replay);
+            t.SetMode(FullRunReplayMode.Quiz);
+            Assert.Equal(1, t.Study.Answered);
             t.Reset();
+            Assert.Equal(FullRunReplayMode.Replay, t.Mode);
             Assert.False(t.Study.Enabled);
             Assert.Equal(0, t.Study.Answered);
         }

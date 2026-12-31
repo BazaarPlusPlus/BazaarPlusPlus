@@ -22,7 +22,8 @@ internal sealed class FullRunReplayCard
     private readonly float unit,
         pad,
         target,
-        pitch;
+        pitch,
+        drawerTop;
     private readonly Action<TextMeshProUGUI> cover;
     private readonly Func<string, string?> resolve;
     private readonly RectTransform card,
@@ -35,12 +36,13 @@ internal sealed class FullRunReplayCard
         footer,
         choices;
     private readonly Control dayToggle,
-        study,
+        replayMode,
+        quizMode,
         edge,
         previous,
         auto,
         next,
-        reveal,
+        revealFooter,
         leave,
         reroll,
         pick;
@@ -108,7 +110,7 @@ internal sealed class FullRunReplayCard
         this.touch = touch;
         this.cover = cover;
         this.resolve = resolve;
-        pad = touch ? 8 : 12;
+        pad = touch ? 8 : 10;
         target = touch ? 48 : 42;
         pitch = target + 4;
         body = UiKit.Fixed("Body", card, new(0, 1), Vector2.zero, Vector2.zero);
@@ -129,30 +131,47 @@ internal sealed class FullRunReplayCard
             FitText(control.Label, touch ? 13 : 16);
             return control;
         }
-        var header = Box("Header", body);
-        Row(header, pad, target, pad - 2);
+        var modeRow = Box("Mode", body);
+        var modeHeight = touch ? 40 : 34;
+        Row(modeRow, pad, modeHeight, pad - 2);
+        replayMode = Button(
+            modeRow,
+            "Replay",
+            FullRunReplayHudText.Replay(chinese),
+            () => transport.SetMode(FullRunReplayMode.Replay),
+            0,
+            .41f
+        );
+        quizMode = Button(
+            modeRow,
+            "Quiz",
+            FullRunReplayHudText.Quiz(chinese),
+            () => transport.SetMode(FullRunReplayMode.Quiz),
+            .41f,
+            .82f
+        );
+        Button(modeRow, "Collapse", FullRunReplayHudText.Collapse, transport.ToggleCard, .84f);
+
+        var contextRow = Box("Context", body);
+        var contextTop = pad + modeHeight + 6;
+        var contextHeight = touch ? 40 : 32;
+        Row(contextRow, contextTop, contextHeight, pad - 2);
+        drawerTop = contextTop + contextHeight + 6;
         dayToggle = Button(
-            header,
+            contextRow,
             "DayToggle",
             "D1",
             () => transport.Drawer.Toggle(cells.Count),
             0,
-            .36f
+            .52f
         );
-        var counter = Box("Count", header);
-        Column(counter, .36f, .59f);
+        var counter = Box("Count", contextRow);
+        Column(counter, .54f, 1);
         count = label(counter);
+        count.alignment = TextAlignmentOptions.Right;
+        count.margin = new Vector4(0, 0, 4, 0);
         count.color = InGameTheme.InkMuted;
         FitText(count, touch ? 12 : 15);
-        study = Button(
-            header,
-            "Study",
-            chinese ? "跟打" : "Quiz",
-            transport.Study.Toggle,
-            .59f,
-            .80f
-        );
-        Button(header, "Collapse", FullRunReplayHudText.Collapse, transport.ToggleCard, .80f);
         edge = Button(
             tab,
             "Expand",
@@ -240,12 +259,6 @@ internal sealed class FullRunReplayCard
         ink = label(pill);
         FitText(ink, touch ? 11 : 14);
         choices = Box("Choices", inset);
-        reveal = Button(
-            choices,
-            "Reveal",
-            chinese ? "揭晓" : "Reveal",
-            transport.Study.RevealAnswer
-        );
         leave = Button(
             choices,
             "Leave",
@@ -260,7 +273,7 @@ internal sealed class FullRunReplayCard
         );
         pick = Button(choices, "Confirm", "Pick", () => transport.Study.Confirm(resolve));
         track = Box("Progress", body);
-        progress = new(track, 1, snapshot, transport, bindScrub);
+        progress = new(track, 1, touch ? 16 : 12, snapshot, transport, bindScrub);
         footer = Box("Transport", body);
         previous = Button(
             footer,
@@ -275,6 +288,14 @@ internal sealed class FullRunReplayCard
             "Auto",
             FullRunReplayHudText.Auto(false, chinese),
             transport.Auto.Toggle,
+            1f / 3,
+            2f / 3
+        );
+        revealFooter = Button(
+            footer,
+            "Reveal",
+            FullRunReplayHudText.Reveal(chinese),
+            transport.Study.RevealAnswer,
             1f / 3,
             2f / 3
         );
@@ -319,7 +340,8 @@ internal sealed class FullRunReplayCard
 
     public void RefreshSelection()
     {
-        study.Select(transport.Study.Enabled);
+        replayMode.Select(transport.Mode == FullRunReplayMode.Replay);
+        quizMode.Select(transport.Mode == FullRunReplayMode.Quiz);
         foreach (var cell in cells)
             cell.Cell.Select(cell.Day == shown?.CurrentStep?.Day);
     }
@@ -362,10 +384,13 @@ internal sealed class FullRunReplayCard
         dayToggle.Button.interactable = cells.Count > 0 && s.CanNavigate;
         previous.Button.interactable = s.CanStepPrev;
         next.Button.interactable = s.CanStepNext;
-        auto.Button.interactable = !quiz.Enabled && (playing || s.CanStepNext);
+        auto.Box.gameObject.SetActive(!quiz.Enabled);
+        auto.Button.interactable = playing || s.CanStepNext;
+        revealFooter.Box.gameObject.SetActive(quiz.Enabled);
+        revealFooter.Button.interactable = quiz.CanReveal;
         RefreshSelection();
         drawer.gameObject.SetActive(expanded);
-        var y = pad + target + pad;
+        var y = drawerTop;
         if (expanded)
         {
             Row(drawer, y, grid.VisibleRows * pitch, pad - 2);
@@ -379,7 +404,7 @@ internal sealed class FullRunReplayCard
                     grid.FirstRow(cells.FindIndex(c => c.Day == day)) * pitch
                 );
             }
-            y += grid.VisibleRows * pitch + 4;
+            y += grid.VisibleRows * pitch + 6;
         }
         var feedback = scrub == null ? quiz.Feedback(chinese, touch, resolve) : null;
         var description = transport.Preview is { } step
@@ -396,10 +421,12 @@ internal sealed class FullRunReplayCard
         );
         Row(inset, y, height, pad);
         y += height;
-        Row(track, y + 20, 8, pad);
-        y += 48;
-        Row(footer, y, target, pad - 2);
-        Height = (y + target + pad) * unit;
+        var band = touch ? 40 : 34;
+        Row(track, y + (band - 8) / 2, 8, pad);
+        y += band;
+        var footerHeight = touch ? 46 : 38;
+        Row(footer, y, footerHeight, pad - 2);
+        Height = (y + footerHeight + pad) * unit;
         return true;
     }
 
@@ -421,28 +448,22 @@ internal sealed class FullRunReplayCard
             feedback == null ? 6
             : touch ? 30
             : 36;
-        var buttons = feedback is { Reveal: true } or { Confirm: not null };
+        var buttons = feedback is { Confirm: not null } or { Leave: true } or { Reroll: true };
         choices.gameObject.SetActive(buttons);
-        if (buttons)
+        var choiceHeight = touch ? 40 : 30;
+        if (buttons && feedback != null)
         {
-            Row(choices, top, target, 4);
-            var n = 1 + (feedback!.Leave ? 1 : 0) + (feedback.Reroll ? 1 : 0);
-            var i = 0;
-            void Show(Control c, bool active)
-            {
-                c.Button.gameObject.SetActive(active);
-                if (active)
-                {
-                    Column(c.Box, (float)i / n, (float)(i + 1) / n);
-                    i++;
-                }
-            }
-            Show(reveal, feedback.Reveal);
-            Show(leave, feedback.Leave);
-            Show(reroll, feedback.Reroll);
-            Show(pick, feedback.Confirm != null);
+            Row(choices, top, choiceHeight, 4);
+            pick.Box.gameObject.SetActive(feedback.Confirm != null);
+            leave.Box.gameObject.SetActive(feedback.Leave);
+            reroll.Box.gameObject.SetActive(feedback.Reroll);
             if (feedback.Confirm is { } name)
                 Set(pick.Label, name);
+            else
+            {
+                Column(leave.Box, 0, feedback.Reroll ? .5f : 1);
+                Column(reroll.Box, feedback.Leave ? .5f : 0, 1);
+            }
         }
         pill.gameObject.SetActive(action != null);
         var left = 8f;
@@ -458,7 +479,7 @@ internal sealed class FullRunReplayCard
         }
         preview.gameObject.SetActive(!buttons);
         if (buttons)
-            return top + target + 6;
+            return top + choiceHeight + 6;
         Set(preview, text);
         preview.color =
             shown?.Phase == FullRunReplayPhase.Faulted
@@ -466,7 +487,7 @@ internal sealed class FullRunReplayCard
                 : InGameTheme.InkBright;
         var available = (touch ? 268 : FullRunDock.CardWidth) - 2 * pad - left - 8;
         var height = Math.Max(
-            touch ? 56 : 72,
+            touch ? 52 : 68,
             top + preview.GetPreferredValues(preview.text, available, 0).y + 8
         );
         preview.rectTransform.offsetMin = new(left, 6);
