@@ -308,20 +308,18 @@ public sealed partial class FullRunReplayTests
     }
 
     [Fact]
-    public void IdleDockReclaimsClockButClearsVault()
+    public void ReplayDockUsesFullViewportBesideClockEvenWhenClockIsDisabled()
     {
-        Assert.False(FullRunDock.ShowClock(true, false, false));
-        Assert.True(FullRunDock.ShowClock(false, false, false));
-        Assert.True(FullRunDock.ShowClock(true, true, false));
-        Assert.True(FullRunDock.ShowClock(true, false, true));
-        var idle = FullRunDock.Place(null, 960, 12, 1920, 1, 1440);
-        var active = FullRunDock.Place(new(960, 12, 220, 46), 960, 12, 1920, 1, 1440);
-        Assert.Equal(850, idle.Left);
-        Assert.Equal(1078, active.Left);
-        Assert.Equal(1432, idle.Left + idle.Width);
-        Assert.Equal(1432, active.Left + active.Width);
-        Assert.Equal(1, idle.Scale);
-        Assert.True(active.Scale < 1);
+        var measured = FullRunDock.Place(new(800, 17, 182, 48), 800, 12, 1600, 1);
+        Assert.Equal(new FullRunDock(899, 17, 620, 48, 1), measured);
+
+        var fallback = FullRunDock.Place(null, 960, 12, 1920, 1);
+        Assert.Equal(new FullRunDock(1078, 12, 620, 46, 1), fallback);
+        Assert.Equal(fallback, FullRunDock.Place(new(960, 12, 220, 46), 960, 12, 1920, 1));
+        Assert.Equal(
+            new FullRunDock(539, 7, 310, 23, .5f),
+            FullRunDock.Place(null, 480, 7, 960, .5f)
+        );
     }
 
     [Fact]

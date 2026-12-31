@@ -135,7 +135,7 @@ public sealed partial class FullRunReplayTests
         q.Study.SubmitGuess(new(SelectItem, "id1"));
         Assert.Equal(Match, q.Study.Verdict);
         Assert.Equal("id1", q.Hint);
-        Assert.Equal("✓ Match! Player also chose Buy: Hook", q.Text);
+        Assert.Equal("Match! Buy Hook", q.Text);
         Assert.False(q.Study.Tick(.75f));
         Assert.True(q.Study.Tick(.05f));
         Assert.False(q.Study.Tick(3));
@@ -143,7 +143,7 @@ public sealed partial class FullRunReplayTests
         q.Study.SubmitGuess(new(SelectItem, "id2", "Anchor"));
         Assert.Equal(Mismatch, q.Study.Verdict);
         Assert.Equal("id2", q.Hint);
-        Assert.Equal("✗ You: Buy: Anchor | Actual: Sell: Lens", q.Text);
+        Assert.Equal("Miss · You: Buy Anchor | Actual: Sell Lens", q.Text);
         Assert.Equal(0, q.Study.Streak);
         Assert.False(q.Study.Tick(30));
         q.Go(0);
@@ -175,6 +175,61 @@ public sealed partial class FullRunReplayTests
         Assert.Null(adapter.FocusTarget);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QuizPreviewsKeepBothChoicesAndAvoidMissingGlyphs(bool zh)
+    {
+        var q = new Quiz(SelectEncounter, SelectItem, SellCard, SelectSkill, ExitState, EndRun);
+        string Preview()
+        {
+            var text = q.Study.Preview(
+                zh,
+                false,
+                id =>
+                    id switch
+                    {
+                        "id1" => "Curio",
+                        "id2" => "Hook",
+                        "id3" => "Saw",
+                        "id4" => "Lens",
+                        _ => null,
+                    }
+            );
+            Assert.NotNull(text);
+            Assert.DoesNotContain(text, c => "✓✗≈⏸●".Contains(c));
+            return text;
+        }
+
+        q.Study.SubmitGuess(new(SelectEncounter, "other", "Ande"));
+        Assert.Equal(
+            zh ? "不同 · 你选：Ande ｜ 原局：Curio" : "Miss · You: Ande | Actual: Curio",
+            Preview()
+        );
+        q.Go(1);
+        q.Study.SubmitGuess(new(SellCard, "id3"));
+        Assert.Equal(
+            zh
+                ? "顺序差异 · 原局先买 Hook，稍后也选了卖 Saw"
+                : "Order diff · Actual Buy Hook first, Sell Saw later",
+            Preview()
+        );
+        q.Go(2);
+        q.Study.SubmitGuess(new(SellCard, "id3"));
+        Assert.Equal(zh ? "一致！原局也选了 卖 Saw" : "Match! Sell Saw", Preview());
+        q.Go(3);
+        q.Study.RevealAnswer();
+        Assert.Equal(zh ? "答案：技能 Lens" : "Answer: Skill Lens", Preview());
+        q.Go(4);
+        q.Study.SubmitGuess(new(Reroll, null));
+        Assert.Equal(
+            zh ? "不同 · 你选：刷新 ｜ 原局：离开" : "Miss · You: Reroll | Actual: Leave",
+            Preview()
+        );
+        q.Go(6);
+        Assert.StartsWith(zh ? "跟打完成" : "Quiz complete", Preview());
+    }
+
     [Fact]
     public void StudyRevealDoesNotPenalizeOrAdvance()
     {
@@ -182,7 +237,7 @@ public sealed partial class FullRunReplayTests
         q.Study.RevealAnswer();
         Assert.Equal(Reveal, q.Study.Verdict);
         Assert.Equal("id1", q.Hint);
-        Assert.Equal("Answer: Choose skill: Hook", q.Text);
+        Assert.Equal("Answer: Skill Hook", q.Text);
         Assert.Equal(1, q.Study.Revealed);
         Assert.Equal(0, q.Study.Wrong);
         Assert.Equal(0, q.Study.Answered);
@@ -203,8 +258,8 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(0, q.Study.Wrong);
         Assert.Equal(1, q.Study.Streak);
         Assert.Equal("id2", q.Hint);
-        Assert.Contains("Buy: Lens first", q.Text);
-        Assert.Contains("Saw later this visit", q.Text);
+        Assert.Contains("Buy Lens first", q.Text);
+        Assert.Contains("Saw later", q.Text);
         Assert.False(q.Study.Tick(12));
     }
 

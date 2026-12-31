@@ -75,7 +75,7 @@ internal sealed class FullRunUpperRow
         this.cover = cover;
         this.resolve = resolve;
         cue = (touch ? 48 : 28) * unit;
-        var fight = (touch ? 55 : 60) * unit;
+        var fight = (touch ? 58 : 66) * unit;
         side = 2 * fight + 4 * unit;
         RectTransform Box(string name, RectTransform parent, bool end, float x, float width)
         {
@@ -148,6 +148,13 @@ internal sealed class FullRunUpperRow
             transport.Auto.Toggle
         );
 
+        foreach (var control in new[] { previous, next, auto, speed, study, reveal, leave, reroll })
+        {
+            control.Label.enableAutoSizing = true;
+            control.Label.fontSizeMin = 9 * unit;
+            control.Label.fontSizeMax = (touch ? 11 : 12.5f) * unit;
+        }
+
         preview = label(action);
         preview.overflowMode = TextOverflowModes.Ellipsis;
         preview.rectTransform.offsetMax = new(-side, 0);
@@ -194,12 +201,23 @@ internal sealed class FullRunUpperRow
             if (segment.PvpResult?.ToLowerInvariant() is "win" or "loss")
             {
                 var won = segment.PvpResult.Equals("win", StringComparison.OrdinalIgnoreCase);
-                var mark = label(Box("Outcome", box, true, unit, 12 * unit));
-                mark.text = "●";
-                mark.color = won ? InGameTheme.Success * 1.23f : InGameTheme.Failure * 1.15f;
-                mark.outlineColor = Color.black;
-                mark.outlineWidth = .32f;
-                cover(mark);
+                cell.Label.margin = new Vector4(0, 0, 12 * unit, 0);
+                var pip = UiKit.Rect(
+                    "Outcome",
+                    box,
+                    new(1, .5f),
+                    new(1, .5f),
+                    new(-13 * unit, -4.5f * unit),
+                    new(-4 * unit, 4.5f * unit)
+                );
+                UiKit.Fill(pip, Color.black, false);
+                var inset = Vector2.one * unit;
+                UiKit.Fill(
+                    UiKit.Rect("Result", pip, Vector2.zero, Vector2.one, inset, -inset),
+                    (won ? InGameTheme.Success : InGameTheme.Failure) * 1.25f,
+                    false
+                );
+                pip.SetAsLastSibling();
             }
             cells.Add((day, box, cell));
         }
@@ -312,8 +330,8 @@ internal sealed class FullRunUpperRow
             auto.Label,
             transport.Auto.Playing
                 ? chinese
-                    ? "⏸ 暂停"
-                    : "⏸ Pause"
+                    ? "|| 暂停"
+                    : "|| Pause"
                 : chinese
                     ? "▶ 自动"
                     : "▶ Auto"

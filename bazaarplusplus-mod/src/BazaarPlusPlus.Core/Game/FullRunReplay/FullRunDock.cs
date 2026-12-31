@@ -20,9 +20,6 @@ public readonly record struct FullRunDock(
     public const float ActionHeight = 30;
     public const float DrawerHeight = 40;
 
-    public static bool ShowClock(bool replay, bool playing, bool completed) =>
-        !replay || playing || completed;
-
     public FullRunDock Upper(bool expanded) =>
         this with
         {
@@ -35,17 +32,13 @@ public readonly record struct FullRunDock(
         float center,
         float bottom,
         float right,
-        float scale,
-        float? vaultLeft
-    )
-    {
-        var limit = Math.Min(right, vaultLeft ?? right);
-        if (clock is { } bar)
-            return Place(bar, limit, scale);
-        // Start at the old clock's left edge. Leave the bank and the gap before it clear.
-        var start = center - 110 * scale;
-        return Place(new(start - Gap * scale, bottom, 0, ReplayHeight * scale), limit, scale);
-    }
+        float scale
+    ) =>
+        Place(
+            clock ?? new CombatStatusBarBounds(center, bottom, 220 * scale, ReplayHeight * scale),
+            right,
+            scale
+        );
 
     public static FullRunDock Place(
         CombatStatusBarBounds clock,
