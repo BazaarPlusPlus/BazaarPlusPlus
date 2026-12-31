@@ -51,7 +51,10 @@ pub async fn install_mod(
 ) -> Result<InstallState, SemanticProblem> {
     let _keep_mounted = app
         .state::<crate::main_window::MainWindowState>()
-        .acquire_native_operation();
+        .try_acquire_native_operation()
+        .map_err(|diagnostic| {
+            crate::services::install::install_action_problem("install", anyhow::anyhow!(diagnostic))
+        })?;
     install(app, InstallRequest { game_path }).await
 }
 
@@ -65,7 +68,13 @@ pub async fn reset_bpp_data(
 ) -> Result<ResetBppDataResult, SemanticProblem> {
     let _keep_mounted = app
         .state::<crate::main_window::MainWindowState>()
-        .acquire_native_operation();
+        .try_acquire_native_operation()
+        .map_err(|diagnostic| {
+            crate::services::install::install_action_problem(
+                "reset_data",
+                anyhow::anyhow!(diagnostic),
+            )
+        })?;
     run_reset_bpp_data(app, stream_runtime, game_path, data_root_path).await
 }
 
@@ -77,7 +86,13 @@ pub async fn reset_bepinex(
 ) -> Result<ResetBepinexResult, SemanticProblem> {
     let _keep_mounted = app
         .state::<crate::main_window::MainWindowState>()
-        .acquire_native_operation();
+        .try_acquire_native_operation()
+        .map_err(|diagnostic| {
+            crate::services::install::install_action_problem(
+                "reset_bepinex",
+                anyhow::anyhow!(diagnostic),
+            )
+        })?;
     run_reset_bepinex(app, game_path).await
 }
 
@@ -113,7 +128,13 @@ pub async fn delete_legacy_root(
 ) -> Result<DeleteLegacyRootResult, SemanticProblem> {
     let _keep_mounted = app
         .state::<crate::main_window::MainWindowState>()
-        .acquire_native_operation();
+        .try_acquire_native_operation()
+        .map_err(|diagnostic| {
+            crate::services::install::install_action_problem(
+                "delete_legacy_root",
+                anyhow::anyhow!(diagnostic),
+            )
+        })?;
     run_delete_legacy_root(app, game_path, name).await
 }
 
@@ -125,7 +146,13 @@ pub async fn uninstall_mod(
 ) -> Result<InstallState, SemanticProblem> {
     let _keep_mounted = app
         .state::<crate::main_window::MainWindowState>()
-        .acquire_native_operation();
+        .try_acquire_native_operation()
+        .map_err(|diagnostic| {
+            crate::services::install::install_action_problem(
+                "uninstall",
+                anyhow::anyhow!(diagnostic),
+            )
+        })?;
     run_uninstall(app, game_path).await
 }
 

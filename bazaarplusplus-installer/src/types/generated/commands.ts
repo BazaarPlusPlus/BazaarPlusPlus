@@ -11,15 +11,15 @@ export const commands = {
 	acquireMainWindowKeepMounted: (generation: number, documentId: number) => __TAURI_INVOKE<number>("acquire_main_window_keep_mounted", { generation, documentId }),
 	releaseMainWindowKeepMounted: (leaseId: number) => __TAURI_INVOKE<null>("release_main_window_keep_mounted", { leaseId }),
 	markStartupUpdateCheckSettled: (generation: number, installedVersion: string | null) => __TAURI_INVOKE<null>("mark_startup_update_check_settled", { generation, installedVersion }),
-	checkAppUpdate: () => __TAURI_INVOKE<{
+	checkAppUpdate: (generation: number, documentId: number) => __TAURI_INVOKE<{
 	handleId: number,
 	version: string,
 	body: string | null,
 	rawJson: string,
 	alreadyInstalled: boolean,
-} | null>("check_app_update"),
+} | null>("check_app_update", { generation, documentId }),
 	dismissAppUpdate: (handleId: number) => __TAURI_INVOKE<null>("dismiss_app_update", { handleId }),
-	installAppUpdate: (generation: number, documentId: number, handleId: number) => __TAURI_INVOKE<null>("install_app_update", { generation, documentId, handleId }),
+	installAppUpdate: (generation: number, documentId: number, handleId: number) => __TAURI_INVOKE<InstallAppUpdateOutcome>("install_app_update", { generation, documentId, handleId }),
 	getInstallState: (gamePath: string | null) => __TAURI_INVOKE<InstallState>("get_install_state", { gamePath }),
 	chooseGameDirectory: () => __TAURI_INVOKE<GameDirectorySelection>("choose_game_directory"),
 	installMod: (gamePath: string) => __TAURI_INVOKE<InstallState>("install_mod", { gamePath }),
@@ -409,6 +409,8 @@ export type InstallActions = {
 	can_launch: boolean,
 };
 
+export type InstallAppUpdateOutcome = "installed" | "already_installed";
+
 export type InstallGameState = {
 	path_valid: boolean,
 };
@@ -516,6 +518,7 @@ export type MainWindowBootState = {
 	installedUpdateVersion: string | null,
 	streamReadOnlyOnMount: boolean,
 	updaterInProgress: boolean,
+	updaterInstallingVersion: string | null,
 };
 
 export type ResetBepinexResult = {

@@ -42,7 +42,8 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
       skipStartupUpdateCheck: false,
       installedUpdateVersion: null,
       streamReadOnlyOnMount: false,
-      updaterInProgress: false
+      updaterInProgress: false,
+      updaterInstallingVersion: null
     }),
     syncMainWindowRoute: async () => null,
     acquireMainWindowKeepMounted: async () => 1,
@@ -50,7 +51,7 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
     markStartupUpdateCheckSettled: async () => null,
     checkAppUpdate: async () => null,
     dismissAppUpdate: async () => null,
-    installAppUpdate: async () => null,
+    installAppUpdate: async () => 'installed',
     getInstallState: async () => emptyInstallState,
     chooseGameDirectory: async () => ({ game_path: null }),
     installMod: (...args) => native.installMod(...args),

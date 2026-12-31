@@ -66,8 +66,10 @@ export function useStreamPage() {
     if (hasTauriRuntime()) {
       void awaitMainWindowBootState().then((boot) => {
         if (!active) return;
+        // Fail safe to read-only status when boot state is unknown so an
+        // unavailable registration never restarts a tray-stopped service.
         void workflow.start({
-          ensureOnStart: !(boot?.streamReadOnlyOnMount ?? false)
+          ensureOnStart: boot !== null && !boot.streamReadOnlyOnMount
         });
       });
     } else {

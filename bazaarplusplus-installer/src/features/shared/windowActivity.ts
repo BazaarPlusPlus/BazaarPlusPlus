@@ -8,7 +8,10 @@ import type { MainWindowBootState } from '../../types/generated/commands';
 export const MAIN_WINDOW_HIDDEN_EVENT = 'main-window-hidden';
 
 const RESUME_COALESCE_MS = 100;
+const BOOT_RETRY_DELAYS_MS = [100, 250];
 const LEASE_RELEASE_RETRY_DELAYS_MS = [150, 450];
+const TERMINAL_WINDOW_ERROR =
+  /\b(closing|stale|mismatch|no active document)\b/i;
 
 const noop: () => void = () => undefined;
 
@@ -105,18 +108,49 @@ export function nextRouteSyncSequence(): number {
   return routeSyncSequence;
 }
 
-/** Register this JS document with Rust and fetch live process boot state (survives reloads). */
-export function registerMainWindowDocument(): Promise<MainWindowBootState | null> {
-  if (!hasTauriRuntime()) return Promise.resolve(null);
-  bootStatePromise ??= commandClient
-    .beginMainWindowDocument(currentWindowGeneration())
-    .then((state) => {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function fetchBootStateWithRetry(
+  generation: number
+): Promise<MainWindowBootState | null> {
+  for (let attempt = 0; attempt <= BOOT_RETRY_DELAYS_MS.length; attempt += 1) {
+    try {
+      const state = await commandClient.beginMainWindowDocument(generation);
       cachedBootState = streamReadOnlyCleared
         ? { ...state, streamReadOnlyOnMount: false }
         : state;
       return cachedBootState;
-    })
-    .catch(() => null);
+    } catch (error) {
+      if (TERMINAL_WINDOW_ERROR.test(errorMessage(error))) {
+        return null;
+      }
+      const delayMs = BOOT_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined) {
+        return null;
+      }
+      await new Promise<void>((resolve) => {
+        globalThis.setTimeout(resolve, delayMs);
+      });
+    }
+  }
+  return null;
+}
+
+/** Register this JS document with Rust and fetch live process boot state (survives reloads). */
+export function registerMainWindowDocument(): Promise<MainWindowBootState | null> {
+  if (!hasTauriRuntime()) return Promise.resolve(null);
+  if (cachedBootState !== null) return Promise.resolve(cachedBootState);
+  bootStatePromise ??= fetchBootStateWithRetry(currentWindowGeneration()).then(
+    (state) => {
+      if (state === null) {
+        // Never permanently poison the document after a failed boot registration.
+        bootStatePromise = null;
+      }
+      return state;
+    }
+  );
   return bootStatePromise;
 }
 

@@ -583,6 +583,53 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
     expect(nativeAlready.snapshot().phase).toBe('idle');
     await nativeAlready.machine.checkNow();
     expect(nativeAlready.snapshot().phase).toBe('ready-to-restart');
+
+    // Retry after an in-flight conflict transitions straight to ready-to-restart when the
+    // follow-up check reports alreadyInstalled, without invoking downloadAndInstall again.
+    let checks = 0;
+    const secondDownload = vi.fn(async () => undefined);
+    const retryConflict = harness(
+      fakeImpl({
+        check: async () => {
+          checks += 1;
+          return checks === 1
+            ? fakeUpdate({
+                version: '7.2.0',
+                downloadAndInstall: async () => {
+                  throw new Error(
+                    'An update installation is already in progress.'
+                  );
+                }
+              })
+            : fakeUpdate({
+                version: '7.2.0',
+                alreadyInstalled: true,
+                downloadAndInstall: secondDownload
+              });
+        }
+      })
+    );
+    await retryConflict.machine.checkNow();
+    await retryConflict.machine.install();
+    expect(retryConflict.snapshot().phase).toBe('failed');
+    await retryConflict.machine.install();
+    expect(retryConflict.snapshot().phase).toBe('ready-to-restart');
+    expect(secondDownload).not.toHaveBeenCalled();
+
+    // Adopting an in-flight native install after reload blocks the UI until Rust emits result.
+    const reloaded = harness(fakeImpl());
+    reloaded.machine.adoptNativeInstallInProgress('7.2.0');
+    expect(reloaded.snapshot().phase).toBe('installing');
+    reloaded.machine.onNativeInstallCompleted('7.2.0');
+    expect(reloaded.snapshot().phase).toBe('ready-to-restart');
+
+    const reloadedFail = harness(fakeImpl());
+    reloadedFail.machine.adoptNativeInstallInProgress('7.2.0');
+    reloadedFail.machine.onNativeInstallFailed('7.2.0', 'disk full');
+    expect(reloadedFail.snapshot().phase).toBe('failed');
+    expect(reloadedFail.snapshot().problem?.code).toBe(
+      'updater_install_failed'
+    );
   });
 });
 

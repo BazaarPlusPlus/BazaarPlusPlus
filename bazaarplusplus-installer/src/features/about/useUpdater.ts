@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
-import { awaitMainWindowBootState } from '../shared/windowActivity';
+import {
+  awaitMainWindowBootState,
+  currentWindowGeneration
+} from '../shared/windowActivity';
 import {
   claimStartupCheck,
   createUpdaterMachine,
   initialUpdaterSnapshot,
   tauriUpdaterImpl,
+  UPDATER_PROGRESS_EVENT,
+  type NativeUpdateProgressPayload,
   type UpdaterMachine,
   type UpdaterSnapshot
 } from './updater';
@@ -26,8 +33,48 @@ export function useUpdaterState(): UpdaterController {
   useEffect(() => {
     if (!hasTauriRuntime()) return;
     let active = true;
-    void awaitMainWindowBootState().then((boot) => {
+    let unlisten: (() => void) | undefined;
+    void awaitMainWindowBootState().then(async (boot) => {
       if (!active) return;
+      if (boot?.updaterInProgress) {
+        const version = boot.updaterInstallingVersion ?? '';
+        machine.adoptNativeInstallInProgress(version);
+        const stop = await listen<NativeUpdateProgressPayload>(
+          UPDATER_PROGRESS_EVENT,
+          ({ payload }) => {
+            if (!active) return;
+            if (payload.event.event === 'Completed') {
+              machine.onNativeInstallCompleted(payload.event.data.version);
+            } else if (payload.event.event === 'Failed') {
+              machine.onNativeInstallFailed(
+                payload.event.data.version,
+                payload.event.data.diagnostic
+              );
+            }
+          }
+        );
+        if (!active) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        // Re-check once after subscribing in case the in-flight install finished
+        // between boot-state read and event listener attachment.
+        const latest = await commandClient
+          .beginMainWindowDocument(currentWindowGeneration())
+          .catch(() => null);
+        if (active && latest && !latest.updaterInProgress) {
+          if (latest.installedUpdateVersion) {
+            machine.onNativeInstallCompleted(latest.installedUpdateVersion);
+          } else {
+            machine.onNativeInstallFailed(
+              version,
+              'Update installation ended before completion.'
+            );
+          }
+        }
+        return;
+      }
       const skip =
         boot === null || boot.skipStartupUpdateCheck || boot.updaterInProgress;
       if (!claimStartupCheck(skip)) return;
@@ -35,6 +82,7 @@ export function useUpdaterState(): UpdaterController {
     });
     return () => {
       active = false;
+      unlisten?.();
     };
   }, [machine]);
 

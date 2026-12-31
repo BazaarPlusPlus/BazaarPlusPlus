@@ -143,6 +143,7 @@ pub struct MainWindowBootState {
     pub installed_update_version: Option<String>,
     pub stream_read_only_on_mount: bool,
     pub updater_in_progress: bool,
+    pub updater_installing_version: Option<String>,
 }
 
 pub(crate) fn recreation_init_script(generation: u64, seed: &RecreateRouteSeed) -> String {
@@ -203,6 +204,7 @@ struct MainWindowInner {
     quitting: bool,
     active_native_ops: usize,
     updater_in_progress: bool,
+    updater_installing_version: Option<String>,
     next_lease_id: u64,
     frontend_leases: HashMap<u64, LeaseOwner>,
     last_route: String,
@@ -226,6 +228,7 @@ impl Default for MainWindowInner {
             quitting: false,
             active_native_ops: 0,
             updater_in_progress: false,
+            updater_installing_version: None,
             next_lease_id: 1,
             frontend_leases: HashMap::new(),
             last_route: "/".to_string(),
@@ -310,6 +313,7 @@ impl MainWindowInner {
             installed_update_version: self.installed_update_version.clone(),
             stream_read_only_on_mount: self.stream_read_only_on_mount,
             updater_in_progress: self.updater_in_progress,
+            updater_installing_version: self.updater_installing_version.clone(),
         }
     }
 }
@@ -338,24 +342,44 @@ impl Drop for UpdaterInstallGuard {
     fn drop(&mut self) {
         let mut inner = self.inner.lock().expect("main window state poisoned");
         inner.updater_in_progress = false;
+        inner.updater_installing_version = None;
         inner.active_native_ops = inner.active_native_ops.saturating_sub(1);
     }
 }
 
+pub(crate) enum UpdaterInstallStart {
+    Started(UpdaterInstallGuard),
+    AlreadyInstalled,
+}
+
 impl MainWindowState {
-    pub(crate) fn acquire_native_operation(&self) -> NativeOperationGuard {
+    /// Bidirectional guard: blocks native maintenance/install mutations while an app update is
+    /// actively downloading or installing (on Windows, updater completion exits the process).
+    pub(crate) fn try_acquire_native_operation(&self) -> Result<NativeOperationGuard, String> {
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        inner.active_native_ops += 1;
-        NativeOperationGuard {
-            inner: Arc::clone(&self.inner),
+        if inner.updater_in_progress {
+            return Err("An application update is currently installing.".to_string());
         }
+        inner.active_native_ops += 1;
+        Ok(NativeOperationGuard {
+            inner: Arc::clone(&self.inner),
+        })
+    }
+
+    pub(crate) fn is_active_document(&self, generation: u64, document_id: u64) -> bool {
+        let inner = self.inner.lock().expect("main window state poisoned");
+        !inner.quitting
+            && inner.current_ready_generation() == Some(generation)
+            && inner.active_document == Some((generation, document_id))
     }
 
     pub(crate) fn try_start_updater_install(
         &self,
         generation: u64,
         document_id: u64,
-    ) -> Result<UpdaterInstallGuard, String> {
+        version: &str,
+        maintenance_busy: bool,
+    ) -> Result<UpdaterInstallStart, String> {
         let mut inner = self.inner.lock().expect("main window state poisoned");
         if inner.quitting || inner.current_ready_generation() != Some(generation) {
             return Err("main window is closing or stale".to_string());
@@ -363,14 +387,24 @@ impl MainWindowState {
         if inner.active_document != Some((generation, document_id)) {
             return Err("main window document is stale".to_string());
         }
+        if inner.installed_update_version.as_deref() == Some(version) {
+            return Ok(UpdaterInstallStart::AlreadyInstalled);
+        }
         if inner.updater_in_progress {
             return Err("An update installation is already in progress.".to_string());
         }
+        if inner.active_native_ops > 0 || maintenance_busy {
+            return Err(
+                "Wait for the current maintenance operation to finish before installing an update."
+                    .to_string(),
+            );
+        }
         inner.updater_in_progress = true;
+        inner.updater_installing_version = sanitize_version(Some(version));
         inner.active_native_ops += 1;
-        Ok(UpdaterInstallGuard {
+        Ok(UpdaterInstallStart::Started(UpdaterInstallGuard {
             inner: Arc::clone(&self.inner),
-        })
+        }))
     }
 
     pub(crate) fn record_installed_update(&self, version: &str) {
@@ -425,6 +459,9 @@ impl MainWindowState {
         }
         if inner.active_document != Some((generation, document_id)) {
             return Err("main window document is stale".to_string());
+        }
+        if inner.updater_in_progress {
+            return Err("An application update is currently installing.".to_string());
         }
         let lease_id = inner.next_lease_id;
         inner.next_lease_id += 1;
@@ -591,7 +628,7 @@ impl MainWindowState {
         }
     }
 
-    fn on_destroyed(&self) -> Option<(u64, RecreateRouteSeed)> {
+    pub(crate) fn on_destroyed(&self) -> Option<(u64, RecreateRouteSeed)> {
         let mut inner = self.inner.lock().expect("main window state poisoned");
         match inner.phase.clone() {
             WindowPhase::Closing {
@@ -765,6 +802,9 @@ pub(crate) fn handle_page_load(
         webview
             .state::<MainWindowState>()
             .on_top_level_page_load_started();
+        webview
+            .state::<crate::commands::updater::AppUpdaterState>()
+            .clear_pending();
     }
 }
 
@@ -823,6 +863,9 @@ pub(crate) fn handle_close_requested(window: &tauri::Window, api: &tauri::CloseR
 }
 
 pub(crate) fn handle_destroyed(window: &tauri::Window) {
+    window
+        .state::<crate::commands::updater::AppUpdaterState>()
+        .clear_pending();
     let state = window.state::<MainWindowState>().inner().clone();
     if let Some((generation, seed)) = state.on_destroyed() {
         spawn_recreate_main_window(window.app_handle().clone(), state, generation, seed);

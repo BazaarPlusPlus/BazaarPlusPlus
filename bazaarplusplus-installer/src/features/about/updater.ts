@@ -19,11 +19,16 @@ import {
   type UpdaterProblem
 } from './updaterProblems';
 
-const UPDATER_PROGRESS_EVENT = 'app-updater-progress';
+export const UPDATER_PROGRESS_EVENT = 'app-updater-progress';
 
-type NativeUpdateProgressPayload = {
+export type NativeUpdateProgressEvent =
+  | DownloadEvent
+  | { event: 'Completed'; data: { version: string } }
+  | { event: 'Failed'; data: { version: string; diagnostic: string } };
+
+export type NativeUpdateProgressPayload = {
   handleId: number;
-  event: DownloadEvent;
+  event: NativeUpdateProgressEvent;
 };
 
 /** The native updater requires the same handle returned by `check()`. */
@@ -46,7 +51,12 @@ function parseRawManifest(rawJson: string): Record<string, unknown> {
 }
 
 async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
-  const available = await commandClient.checkAppUpdate();
+  const boot = await awaitMainWindowBootState();
+  if (!boot) return null;
+  const available = await commandClient.checkAppUpdate(
+    currentWindowGeneration(),
+    boot.documentId
+  );
   if (!available) return null;
   const { handleId, version, body, rawJson, alreadyInstalled } = available;
   return {
@@ -55,8 +65,11 @@ async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
     rawJson: parseRawManifest(rawJson),
     alreadyInstalled,
     downloadAndInstall: async (onEvent) => {
-      const boot = await awaitMainWindowBootState();
-      if (!boot) {
+      if (alreadyInstalled || handleId === 0) {
+        return;
+      }
+      const currentBoot = await awaitMainWindowBootState();
+      if (!currentBoot) {
         throw new Error('main window is closing or stale');
       }
       let unlisten: (() => void) | undefined;
@@ -64,8 +77,14 @@ async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
         unlisten = await listen<NativeUpdateProgressPayload>(
           UPDATER_PROGRESS_EVENT,
           ({ payload }) => {
-            if (payload.handleId === handleId) {
-              onEvent(payload.event);
+            if (payload.handleId !== handleId) return;
+            const event = payload.event;
+            if (
+              event.event === 'Started' ||
+              event.event === 'Progress' ||
+              event.event === 'Finished'
+            ) {
+              onEvent(event);
             }
           }
         );
@@ -73,7 +92,7 @@ async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
       try {
         await commandClient.installAppUpdate(
           currentWindowGeneration(),
-          boot.documentId,
+          currentBoot.documentId,
           handleId
         );
       } finally {
@@ -217,6 +236,9 @@ export type UpdaterMachine = {
   install: () => Promise<void>;
   restart: () => Promise<void>;
   dismiss: () => void;
+  adoptNativeInstallInProgress: (version: string) => void;
+  onNativeInstallCompleted: (version: string) => void;
+  onNativeInstallFailed: (version: string, diagnostic: string) => void;
 };
 
 export function createUpdaterMachine(
@@ -233,6 +255,12 @@ export function createUpdaterMachine(
 
   const currentInstalledVersion = () =>
     installedVersionInSession ?? impl.installedUpdateVersion?.() ?? null;
+
+  const isAlreadyInstalledResult = (
+    result: Extract<UpdateCheckResult, { status: 'available' }>
+  ): boolean =>
+    Boolean(result.update.alreadyInstalled) ||
+    currentInstalledVersion() === result.version;
 
   const ensureKeepMounted = async (): Promise<boolean> => {
     if (activeLeaseRelease || !impl.acquireKeepMounted) return true;
@@ -340,10 +368,8 @@ export function createUpdaterMachine(
           notes: result.notes,
           mainlandDownloadUrl: result.mainlandDownloadUrl
         };
-        if (
-          result.update.alreadyInstalled ||
-          currentInstalledVersion() === result.version
-        ) {
+        if (isAlreadyInstalledResult(result)) {
+          installedVersionInSession = result.version;
           void result.update.close().catch(() => undefined);
           replaceHandle(null);
           if (silent) {
@@ -402,9 +428,26 @@ export function createUpdaterMachine(
           notes: result.notes,
           mainlandDownloadUrl: result.mainlandDownloadUrl
         };
+        if (isAlreadyInstalledResult(result)) {
+          installedVersionInSession = result.version;
+          void result.update.close().catch(() => undefined);
+          replaceHandle(null);
+          impl.markStartupCheckSettled?.(result.version);
+          publishKnown('ready-to-restart');
+          return;
+        }
         replaceHandle(result.update);
         update = result.update;
         publishDownloading();
+      } else if (
+        update.alreadyInstalled ||
+        currentInstalledVersion() === knownUpdate.version
+      ) {
+        installedVersionInSession = knownUpdate.version;
+        replaceHandle(null);
+        impl.markStartupCheckSettled?.(knownUpdate.version);
+        publishKnown('ready-to-restart');
+        return;
       }
 
       // The handle is consumed by downloadAndInstall either way. A retry must
@@ -492,12 +535,47 @@ export function createUpdaterMachine(
     publish(initialUpdaterSnapshot);
   };
 
+  const adoptNativeInstallInProgress = (version: string) => {
+    if (snapshot.phase !== 'idle') return;
+    knownUpdate = {
+      version,
+      notes: '',
+      mainlandDownloadUrl: null
+    };
+    replaceHandle(null);
+    publishKnown('installing');
+  };
+
+  const onNativeInstallCompleted = (version: string) => {
+    installedVersionInSession = version;
+    if (snapshot.phase !== 'installing') return;
+    knownUpdate = {
+      version,
+      notes: knownUpdate?.notes ?? '',
+      mainlandDownloadUrl: knownUpdate?.mainlandDownloadUrl ?? null
+    };
+    publishKnown('ready-to-restart');
+  };
+
+  const onNativeInstallFailed = (version: string, diagnostic: string) => {
+    if (snapshot.phase !== 'installing') return;
+    knownUpdate = {
+      version,
+      notes: knownUpdate?.notes ?? '',
+      mainlandDownloadUrl: knownUpdate?.mainlandDownloadUrl ?? null
+    };
+    publishFailure(updaterProblemFromError(diagnostic, 'install', version));
+  };
+
   return {
     getSnapshot: () => snapshot,
     checkNow,
     install,
     restart,
-    dismiss
+    dismiss,
+    adoptNativeInstallInProgress,
+    onNativeInstallCompleted,
+    onNativeInstallFailed
   };
 }
 

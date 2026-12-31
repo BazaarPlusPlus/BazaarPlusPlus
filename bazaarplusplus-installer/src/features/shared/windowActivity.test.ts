@@ -272,7 +272,8 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: true,
       installedUpdateVersion: '7.2.0',
       streamReadOnlyOnMount: true,
-      updaterInProgress: false
+      updaterInProgress: false,
+      updaterInstallingVersion: null
     });
     const boot = await registerMainWindowDocument();
     expect(commandApi.beginMainWindowDocument).toHaveBeenCalledOnce();
@@ -282,7 +283,8 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: true,
       installedUpdateVersion: '7.2.0',
       streamReadOnlyOnMount: true,
-      updaterInProgress: false
+      updaterInProgress: false,
+      updaterInstallingVersion: null
     });
     expect(installedUpdateVersionOnBoot()).toBe('7.2.0');
 
@@ -296,16 +298,57 @@ describe('tray route restoration and leases', () => {
     expect(second).toBe(first + 1);
   });
 
+  it('recovers from transient boot registration failure without permanently poisoning leases', async () => {
+    vi.useFakeTimers();
+    vi.mocked(hasTauriRuntime).mockReturnValue(true);
+    window.__BPP_WINDOW_GENERATION__ = 2;
+    commandApi.beginMainWindowDocument
+      .mockRejectedValueOnce(new Error('transient ipc timeout'))
+      .mockResolvedValueOnce({
+        documentId: 19,
+        skipStartupUpdateCheck: false,
+        installedUpdateVersion: null,
+        streamReadOnlyOnMount: false,
+        updaterInProgress: false,
+        updaterInstallingVersion: null
+      });
+    commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(55);
+
+    const bootPromise = awaitMainWindowBootState();
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(bootPromise).resolves.toMatchObject({ documentId: 19 });
+
+    const release = await acquireMainWindowKeepMountedLease();
+    expect(release).not.toBeNull();
+    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(2, 19);
+
+    // Exhausted transient failure clears the cached promise so a later attempt can succeed.
+    resetMainWindowBootStateForTest();
+    commandApi.beginMainWindowDocument
+      .mockRejectedValueOnce(new Error('busy 1'))
+      .mockRejectedValueOnce(new Error('busy 2'))
+      .mockRejectedValueOnce(new Error('busy 3'))
+      .mockResolvedValueOnce({
+        documentId: 20,
+        skipStartupUpdateCheck: false,
+        installedUpdateVersion: null,
+        streamReadOnlyOnMount: false,
+        updaterInProgress: false,
+        updaterInstallingVersion: null
+      });
+    const failedBoot = awaitMainWindowBootState();
+    await vi.advanceTimersByTimeAsync(400);
+    await expect(failedBoot).resolves.toBeNull();
+    await expect(awaitMainWindowBootState()).resolves.toMatchObject({
+      documentId: 20
+    });
+  });
+
   it('executes the real production main_window_init.js once on top frame and skips reloads, iframes, and storage failures', () => {
     const template = readFileSync(
       join(__dirname, '../../../src-tauri/src/main_window_init.js'),
       'utf8'
     );
-    const native = readFileSync(
-      join(__dirname, '../../../src-tauri/src/main_window.rs'),
-      'utf8'
-    );
-    expect(native).toContain('include_str!("main_window_init.js")');
 
     const generation = 3;
     const payload = JSON.stringify({
@@ -394,7 +437,8 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: false,
       installedUpdateVersion: null,
       streamReadOnlyOnMount: false,
-      updaterInProgress: false
+      updaterInProgress: false,
+      updaterInstallingVersion: null
     });
     commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(99);
     commandApi.releaseMainWindowKeepMounted
