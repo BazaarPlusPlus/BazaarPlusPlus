@@ -153,6 +153,7 @@ function buildStatements(
 ): NamedStatement[] {
   const battles = JSON.stringify(descriptor.battles);
   const run = descriptor.runProjection;
+  const integrity = descriptor.environmentIntegrity;
   const statements: NamedStatement[] = [
     {
       name: 'insert_bundle',
@@ -162,9 +163,10 @@ function buildStatements(
             bundle_id, run_id, uploader_account_id, object_key, bundle_sha256,
             object_bytes, client_created_at_ms, stored_at_ms, available_at_ms, has_screenshot,
             hero, victories, losses, prestige, final_player_rank, final_player_rating,
-            final_player_rating_delta, final_player_peak_rating, ended_at_ms, run_offset, run_length, uploader_verified
+            final_player_rating_delta, final_player_peak_rating, ended_at_ms, run_offset, run_length, uploader_verified,
+            integrity_verdict, integrity_reasons, integrity_minisign
           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-            ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)`
+            ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)`
         )
         .bind(
           descriptor.bundleId,
@@ -190,7 +192,10 @@ function buildStatements(
             descriptor.manifestBytes +
             descriptor.run.offset,
           descriptor.run.length,
-          uploaderVerified ? 1 : 0
+          uploaderVerified ? 1 : 0,
+          integrity?.verdict ?? null,
+          integrity ? JSON.stringify(integrity.findings) : null,
+          integrity ? Number(integrity.has_minisign_verification) : null
         )
     },
     {

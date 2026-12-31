@@ -10,7 +10,12 @@ import {
   MAX_BUNDLE_FUTURE_SKEW_MS,
   R2_RETENTION_MS
 } from '../limits';
-import { contractVersion, logError, logEvent } from '../observability';
+import {
+  contractVersion,
+  integrityHeader,
+  logError,
+  logEvent
+} from '../observability';
 import {
   type CommitOutcome,
   commitBundle,
@@ -258,6 +263,10 @@ export async function ingestBundle(
     bundle_id: descriptor.bundleId,
     run_id: descriptor.runId,
     uploader_verified: session.verified,
+    integrity_header: integrityHeader(request),
+    integrity_verdict: descriptor.environmentIntegrity?.verdict,
+    integrity_minisign:
+      descriptor.environmentIntegrity?.has_minisign_verification,
     bundler_version: contractVersion(
       request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
     )

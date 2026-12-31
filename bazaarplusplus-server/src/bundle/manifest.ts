@@ -1,3 +1,44 @@
+import { z } from 'zod';
+
+const integrityFinding = z
+  .strictObject({
+    code: z.enum([
+      'extra_loader_plugin',
+      'extra_plugin_file',
+      'foreign_harmony_owner',
+      'manifest_missing',
+      'manifest_invalid',
+      'manifest_version_mismatch',
+      'manifest_file_hash_mismatch',
+      'manifest_signature_invalid',
+      'launch_record_untrusted',
+      'dev_build_detected',
+      'probe_error'
+    ]),
+    detail: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,64}$/)
+      .nullish()
+  })
+  .transform(({ code, detail }) =>
+    detail == null ? { code } : { code, detail }
+  );
+
+export const environmentIntegritySchema = z.strictObject({
+  schema_version: z.literal(1),
+  verdict: z.enum(['clean', 'dirty', 'unverified_build', 'dev_build']),
+  stage: z.enum(['startup', 'action']),
+  has_minisign_verification: z.boolean(),
+  findings: z.array(integrityFinding).max(16)
+});
+
+export type ValidatedEnvironmentIntegrityFinding = z.infer<
+  typeof integrityFinding
+>;
+export type ValidatedEnvironmentIntegrity = z.infer<
+  typeof environmentIntegritySchema
+>;
+
 export const BUNDLE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 export const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
@@ -45,6 +86,7 @@ export interface ValidatedBundleDescriptor {
   runId: string;
   uploaderAccountId: string;
   createdAtMs: number;
+  environmentIntegrity: ValidatedEnvironmentIntegrity | null;
   bundlerVersion: string | null;
   manifestBytes: number;
   objectBytes: number;

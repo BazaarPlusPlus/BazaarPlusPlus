@@ -51,6 +51,8 @@ Each output must be 43 characters. The secrets are written in section 4 after th
 
 Apply `0013_bundle_uploader_verified.sql` on the primary D1 before deploying the Worker that records upload verification. Existing rows default to 0 and remain visible.
 
+Apply `0014_bundle_environment_integrity.sql` to the primary D1 after 0013 and before deploying the Worker. The upload INSERT requires all three new columns even for legacy clients. Existing rows keep NULL values. Verify a legacy upload leaves `integrity_verdict`, `integrity_reasons` and `integrity_minisign` NULL, then upload a fresh Bundle reporting `dirty` and confirm `201` with the expected verdict, JSON findings and 0/1 flag in D1. Shadow Mode never gates uploads by verdict. A Worker rollback can leave the nullable columns in place.
+
 Before deploying any release that adds migrations, apply pending migrations on both D1 databases from `bazaarplusplus-server/` (`migrations-v6/` on `bazaarplusplus-mod-api-v6-db` and `migrations-reviews/` on `bazaarplusplus-run-reviews-db`), confirm neither database has pending files, then deploy:
 
 ```sh
