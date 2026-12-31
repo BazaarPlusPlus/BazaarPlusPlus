@@ -1,5 +1,6 @@
 import { validIdentifier } from '../bundle/manifest';
 import { apiError } from '../errors';
+import { readBoundedText } from '../http/bounded-text';
 
 // Hardcoded upstream origins and read-only paths; never accept a client-supplied URL.
 export const OFFICIAL_ACCOUNT_SUMMARY_URL =
@@ -193,6 +194,8 @@ async function fetchOfficialJsonText(
     );
   }
 
+  if (response.status !== 200)
+    await response.body?.cancel().catch(() => undefined);
   if (response.status === 401 || response.status === 403) {
     throw apiError(
       'game_token_rejected',
@@ -207,7 +210,9 @@ async function fetchOfficialJsonText(
   }
 
   try {
-    return await response.text();
+    const raw = await readBoundedText(response, 64 * 1024);
+    if (raw === null) throw new Error('Oversized game API response');
+    return raw;
   } catch {
     throw apiError(
       'game_api_unavailable',

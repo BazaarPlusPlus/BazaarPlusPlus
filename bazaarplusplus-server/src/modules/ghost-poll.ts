@@ -537,32 +537,34 @@ export async function revokePollGrant(
       details: { field: 'revoke_secret' }
     });
   }
+  if (generation === null) {
+    await enforceRateLimit(
+      env.ACCOUNT_RATE_LIMITER,
+      `poll-revoke:${clientRateLimitKey(request)}`
+    );
+  }
   const revokeHash = await sha256Hex(rawSecret);
-  const now = Date.now();
-  const tombstoneExpiresAtMs = now + 10 * 60 * 1000;
-
   try {
-    const tombstoneStmt = env.DB.prepare(
-      `INSERT INTO ghost_poll_revocations (
+    if (generation !== null) {
+      await env.DB.prepare(
+        `DELETE FROM ghost_poll_grants WHERE installation_id = ?1 AND generation = ?2 AND revoke_hash = ?3`
+      )
+        .bind(installationId, generation, revokeHash)
+        .run();
+    } else {
+      const tombstoneExpiresAtMs = Date.now() + 10 * 60 * 1000;
+      const tombstoneStmt = env.DB.prepare(
+        `INSERT INTO ghost_poll_revocations (
          installation_id, revoke_hash, expires_at_ms
        ) VALUES (?1, ?2, ?3)
        ON CONFLICT(installation_id, revoke_hash) DO UPDATE SET
          expires_at_ms = MAX(ghost_poll_revocations.expires_at_ms, excluded.expires_at_ms)`
-    ).bind(installationId, revokeHash, tombstoneExpiresAtMs);
-    const deleteStmt =
-      generation === null
-        ? env.DB.prepare(
-            `DELETE FROM ghost_poll_grants
-             WHERE installation_id = ?1
-               AND revoke_hash = ?2`
-          ).bind(installationId, revokeHash)
-        : env.DB.prepare(
-            `DELETE FROM ghost_poll_grants
-             WHERE installation_id = ?1
-               AND generation = ?2
-               AND revoke_hash = ?3`
-          ).bind(installationId, generation, revokeHash);
-    await env.DB.batch([tombstoneStmt, deleteStmt]);
+      ).bind(installationId, revokeHash, tombstoneExpiresAtMs);
+      const deleteStmt = env.DB.prepare(
+        `DELETE FROM ghost_poll_grants WHERE installation_id = ?1 AND revoke_hash = ?2`
+      ).bind(installationId, revokeHash);
+      await env.DB.batch([tombstoneStmt, deleteStmt]);
+    }
   } catch {
     throw apiError('storage_unavailable', 'Failed to revoke poll registration');
   }

@@ -688,6 +688,29 @@ describe('ghost poll grants & bounded polling', () => {
     // in-flight initial or renewal POST commits on D1, the late POST must be rejected (409) and
     // leave 0 active rows in ghost_poll_grants!
     const preRevokedSecret = 'pre-revoked-secret-0123456789abcdef012345';
+    const limit = vi
+      .fn()
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValue({ success: true });
+    const limited = baseEnv({ ACCOUNT_RATE_LIMITER: { limit } });
+    const denied = await worker.fetch(
+      jsonRequest(
+        '/push/poll/register',
+        'DELETE',
+        { installation_id: installId, revoke_secret: preRevokedSecret },
+        { 'CF-Connecting-IP': '192.0.2.13' }
+      ),
+      limited
+    );
+    expect(denied.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: 'poll-revoke:192.0.2.13' });
+    const tombstone = async (secret: string) =>
+      env.DB.prepare(
+        'SELECT 1 FROM ghost_poll_revocations WHERE installation_id=?1 AND revoke_hash=?2'
+      )
+        .bind(installId, await sha256Hex(secret))
+        .first();
+    expect(await tombstone(preRevokedSecret)).toBeNull();
     const preDelRes = await worker.fetch(
       jsonRequest('/push/poll/register', 'DELETE', {
         installation_id: installId,
@@ -696,6 +719,7 @@ describe('ghost poll grants & bounded polling', () => {
       baseEnv()
     );
     expect(preDelRes.status).toBe(204);
+    expect(await tombstone(preRevokedSecret)).not.toBeNull();
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       sdkOfficialOk(accountId)
@@ -789,6 +813,7 @@ describe('ghost poll grants & bounded polling', () => {
         .bind(accountId)
         .first()
     ).toBeNull();
+    expect(await tombstone(activeRenewBaseSecret)).toBeNull();
   });
 
   test('conflict detection distinguishes other_device_active, explicit replace rotates generation, and iOS APNs grant stays untouched', async () => {

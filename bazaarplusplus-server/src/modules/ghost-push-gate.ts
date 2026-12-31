@@ -97,24 +97,6 @@ export async function enqueueApprovedBundleNotifications(
     rejected: inserted.size - approved.length
   };
   for (const battle of approved) {
-    const recent = await db
-      .prepare(
-        `SELECT 1 FROM ghost_inbox
-       WHERE receiver_account_id = ?1
-         AND uploader_account_id = ?2
-         AND created_at_ms > ?3
-       LIMIT 1`
-      )
-      .bind(
-        battle.opponent.account_id,
-        descriptor.uploaderAccountId,
-        nowMs - GHOST_PUSH_PAIR_COOLDOWN_MS
-      )
-      .first();
-    if (recent !== null) {
-      counts.cooledDown++;
-      continue;
-    }
     const result = await enqueueGhostNotification(
       db,
       {
@@ -124,9 +106,10 @@ export async function enqueueApprovedBundleNotifications(
         battleId: battle.battle_id,
         bundleId: descriptor.bundleId
       },
-      nowMs
+      nowMs,
+      GHOST_PUSH_PAIR_COOLDOWN_MS
     );
-    counts[result.status]++;
+    counts[result.status === 'cooled_down' ? 'cooledDown' : result.status]++;
   }
   return counts;
 }

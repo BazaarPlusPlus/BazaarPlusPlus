@@ -1,6 +1,7 @@
 import { validIdentifier } from '../bundle/manifest';
 import type { Env } from '../env';
-import { apiError, type HttpError } from '../errors';
+import { apiError, HttpError } from '../errors';
+import { readBoundedText } from '../http/bounded-text';
 import { enforceAccountRateLimit } from '../http/request';
 import type { AccountBindResponse } from '../http/schemas';
 import { hmacBindCode, maskEmail, normalizeBindCode } from './account-crypto';
@@ -15,7 +16,7 @@ import {
 import { isPollTokenPrefix } from './ghost-poll';
 import { generateGrantGeneration } from './push-crypto';
 
-const SAFE_HEADER_TOKEN = /^[^\r\n\t]{1,64}$/;
+const SAFE_HEADER_TOKEN = /^[\x20-\x7e]{1,64}$/;
 const MAX_JSON_BODY_BYTES = 16 * 1024;
 
 export function requireCodeSecret(env: Env): string {
@@ -39,16 +40,15 @@ export async function readJsonObject(
   ) {
     throw apiError('invalid_body', 'Request body must be JSON');
   }
-  let raw: string;
+  let raw: string | null;
   try {
-    raw = await request.text();
+    raw = await readBoundedText(request, MAX_JSON_BODY_BYTES);
   } catch {
     throw apiError('invalid_body', 'Failed to read request body');
   }
-  if (
-    raw.length === 0 ||
-    new TextEncoder().encode(raw).byteLength > MAX_JSON_BODY_BYTES
-  ) {
+  if (raw === null)
+    throw new HttpError(413, 'invalid_body', 'Request body is too large');
+  if (raw.length === 0) {
     throw apiError('invalid_body', 'Request body is empty or too large');
   }
   let parsed: unknown;
@@ -87,13 +87,17 @@ function requiredHeaderToken(
   body: Record<string, unknown>,
   field: string
 ): string {
-  const value = requiredString(body, field, 64);
-  if (!SAFE_HEADER_TOKEN.test(value)) {
+  const value = body[field];
+  if (
+    typeof value !== 'string' ||
+    !SAFE_HEADER_TOKEN.test(value) ||
+    !value.trim()
+  ) {
     throw apiError('invalid_body', `${field} is invalid`, {
       details: { field }
     });
   }
-  return value;
+  return value.trim();
 }
 
 function optionalHeaderToken(
@@ -121,8 +125,12 @@ export function readGameAccountClaim(
   body: Record<string, unknown>
 ): GameAccountClaim {
   const authProvider = readAuthProvider(body);
-  const gameToken = requiredString(body, 'game_token', 8192);
-  if (isPollTokenPrefix(gameToken)) {
+  const gameToken = body.game_token;
+  if (
+    typeof gameToken !== 'string' ||
+    !/^[\x21-\x7e]{1,8192}$/.test(gameToken) ||
+    isPollTokenPrefix(gameToken)
+  ) {
     throw apiError('invalid_body', 'game_token is invalid', {
       details: { field: 'game_token' }
     });
@@ -220,9 +228,7 @@ export async function bindGameAccount(
   const claim = readGameAccountClaim(body);
   if (bindCode === null) throw invalidBindCode();
 
-  const official = await verifyGameAccountClaim(claim);
   const codeHash = await hmacBindCode(secret, bindCode);
-  const now = Date.now();
 
   let code: {
     account_id: string;
@@ -231,25 +237,29 @@ export async function bindGameAccount(
   } | null;
   let linkedTo: { account_id: string } | null;
   try {
-    [code, linkedTo] = await Promise.all([
-      env.DB.prepare(
-        `SELECT c.account_id, a.email, a.game_account_id
+    code = await env.DB.prepare(
+      `SELECT c.account_id, a.email, a.game_account_id
          FROM bpp_bind_codes AS c
          JOIN bpp_accounts AS a ON a.account_id = c.account_id
          WHERE c.code_hash = ?1 AND c.expires_at_ms >= ?2`
-      )
-        .bind(codeHash, now)
-        .first<{
-          account_id: string;
-          email: string;
-          game_account_id: string | null;
-        }>(),
-      findGameAccountOwner(env.DB, official.id)
-    ]);
+    )
+      .bind(codeHash, Date.now())
+      .first<{
+        account_id: string;
+        email: string;
+        game_account_id: string | null;
+      }>();
   } catch {
     throw apiError('storage_unavailable', 'Account storage is unavailable');
   }
   if (code === null) throw invalidBindCode();
+  const official = await verifyGameAccountClaim(claim);
+  try {
+    linkedTo = await findGameAccountOwner(env.DB, official.id);
+  } catch {
+    throw apiError('storage_unavailable', 'Account storage is unavailable');
+  }
+  const now = Date.now();
   // Leaves the code in place, so the player can unlink the other account and retry.
   if (linkedTo !== null && linkedTo.account_id !== code.account_id) {
     throw alreadyBound();
