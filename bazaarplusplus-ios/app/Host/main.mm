@@ -80,6 +80,22 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
         [self syncLandscapeLayoutForScene:scene event:bpp::SceneEvent::BecameActive];
         return;
     }
+    // Give UIKit a chance to rotate the actual scene before Unity starts.
+    if (@available(iOS 16.0, *)) {
+        UIWindowScene *windowScene = self.window.windowScene;
+        UIViewController *splash = self.window.rootViewController;
+        if (bpp::shouldRequestSplashLandscape(
+                UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone,
+                UIInterfaceOrientationIsPortrait(windowScene.effectiveGeometry.interfaceOrientation),
+                splash.transitionCoordinator != nil)) {
+            [splash setNeedsUpdateOfSupportedInterfaceOrientations];
+            UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
+                initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+            [windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+                NSLog(@"[BppOrient] splash requestGeometry failed: %@", error);
+            }];
+        }
+    }
     // Allow UIKit to present the spinner before Unity loads its first scene synchronously.
     [self performSelector:@selector(startUnity) withObject:nil afterDelay:0];
 }

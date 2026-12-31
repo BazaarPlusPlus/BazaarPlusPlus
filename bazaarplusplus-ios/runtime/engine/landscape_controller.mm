@@ -238,8 +238,13 @@ float bpp_ios_backbuffer_scale_ratio(void) {
 - (BOOL)shouldLockOrientation {
     CGSize size = self.bounds.size;
     UIWindowScene *scene = self.window.windowScene;
-    if (scene.activationState != UISceneActivationStateForegroundActive) return NO;
     int liveSide = bppSideForWindowScene(scene);
+    if (scene.activationState == UISceneActivationStateForegroundInactive) {
+        return bpp::keepInactiveLandscapeLock(
+            UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone,
+            _lastPrefersLocked, size.width, size.height, liveSide, _unlockForFlip);
+    }
+    if (scene.activationState != UISceneActivationStateForegroundActive) return NO;
     int effectiveSide = liveSide >= 0 ? liveSide : _lastSceneSide;
     return bpp::shouldLockSceneOrientation(size.width, size.height, effectiveSide, _unlockForFlip);
 }
