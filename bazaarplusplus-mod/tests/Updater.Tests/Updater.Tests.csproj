@@ -64,4 +64,21 @@
       CopyToOutputDirectory="PreserveNewest"
     />
   </ItemGroup>
+  <!-- Exercise Core staging together with the Updater that consumes the staged payload. -->
+  <ItemGroup>
+    <Compile
+      Include="../../src/BazaarPlusPlus.Core/Infrastructure/SelfUpdate/*.cs"
+      Link="Core/SelfUpdate/%(Filename)%(Extension)"
+    />
+    <None
+      Include="../../../release/fixtures/managed-payload/cdc-vectors.json"
+      Link="fixtures/managed-payload/cdc-vectors.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../../release/fixtures/managed-payload/chunks.txt"
+      Link="fixtures/managed-payload/chunks.txt"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
 </Project>

@@ -4,22 +4,34 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <AssemblyName>RuntimeIntegration.Tests</AssemblyName>
     <BppReferenceGameLibraries>true</BppReferenceGameLibraries>
   </PropertyGroup>
-
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <PackageReference Include="SourceGear.sqlite3" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
-
   <ItemGroup>
+    <ProjectReference Include="../../src/BazaarPlusPlus.Core/BazaarPlusPlus.Core.csproj" />
+    <ProjectReference Include="../../src/BazaarPlusPlus.ModApi/BazaarPlusPlus.ModApi.csproj" />
+    <ProjectReference Include="../../src/BazaarPlusPlus.Storage/BazaarPlusPlus.Storage.csproj" />
     <ProjectReference Include="../../src/BazaarPlusPlus/BazaarPlusPlus.csproj" />
-    <Reference Include="TheBazaarRuntime" HintPath="$(ManagedPath)/TheBazaarRuntime.dll" />
-    <Reference Include="BazaarGameClient" HintPath="$(ManagedPath)/BazaarGameClient.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="BazaarBattleService">
+      <HintPath>$(ManagedPath)/BazaarBattleService.dll</HintPath>
+    </Reference>
+    <Reference Include="BazaarGameClient">
+      <HintPath>$(ManagedPath)/BazaarGameClient.dll</HintPath>
+    </Reference>
     <Reference Include="BazaarGameShared">
       <HintPath>$(ManagedPath)/BazaarGameShared.dll</HintPath>
+    </Reference>
+    <Reference Include="TheBazaarRuntime">
+      <HintPath>$(ManagedPath)/TheBazaarRuntime.dll</HintPath>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(ManagedPath)/UnityEngine.CoreModule.dll</HintPath>
@@ -27,19 +39,14 @@
     <Reference Include="UnityEngine.UI">
       <HintPath>$(ManagedPath)/UnityEngine.UI.dll</HintPath>
     </Reference>
-    <None Include="$(ManagedPath)/UnityEngine.CoreModule.dll" Link="UnityEngine.CoreModule.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Include="$(ManagedPath)/UnityEngine.UI.dll" Link="UnityEngine.UI.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
   </ItemGroup>
-
   <ItemGroup>
     <AssemblyMetadata
       Include="BppIosMonoMod"
       Value="$(MSBuildThisFileDirectory)../../../bazaarplusplus-installer/src-tauri/resources/SourceForBuild/macos/BepInEx/core/MonoMod.Utils.dll"
     />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>BppGameLibraries</_Parameter1>
       <_Parameter2>$(BppGameLibraries)</_Parameter2>
@@ -49,10 +56,68 @@
       <_Parameter2>$(ManagedPath)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
-
   <ItemGroup>
-    <Compile Include="../CompositionRuntime.Tests/*.cs" />
-    <Compile Include="../SettingsDockRegistry.Tests/*.cs" />
-    <Compile Include="../NativePairedTooltipHost.Tests/*.cs" />
+    <Compile
+      Include="../../build/RemoteEmbeddedDataFetcher/RemoteEmbeddedDataFetch.cs"
+      Link="RemoteEmbeddedDataFetch.cs"
+    />
+    <Compile
+      Include="../../build/RemoteEmbeddedDataFetcher/RemoteEmbeddedDataHttpClient.cs"
+      Link="RemoteEmbeddedDataHttpClient.cs"
+    />
+    <Compile
+      Include="../BundleQueueSqliteStore.Tests/BundleSealEligibilityCases.cs"
+      Link="BundleSealEligibilityCases.cs"
+    />
+    <Compile
+      Include="../Shared/EncounterPreview/EncounterPreviewCardCases.cs"
+      Link="Shared/EncounterPreview/EncounterPreviewCardCases.cs"
+    />
+    <Compile Include="../Shared/FeatureTestIsolation.cs" Link="FeatureTestIsolation.cs" />
+    <Compile Include="../Shared/LocalizationTestBootstrap.cs" Link="LocalizationTestBootstrap.cs" />
+    <Compile Include="../Shared/SharedTargetPin.cs" Link="SharedTargetPin.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource
+      Include="../../../bazaarplusplus-analyzer/contracts/v6/hero-aliases.json"
+      LogicalName="HeroIdentity.Tests.hero-aliases.json"
+    />
+    <EmbeddedResource
+      Include="../../../bazaarplusplus-server/contracts/mod-api-errors.json"
+      LogicalName="ModApi.Tests.mod-api-errors.json"
+    />
+    <EmbeddedResource
+      Include="../../../bazaarplusplus-server/contracts/v6/ghost-summary.response.json"
+      LogicalName="ModApi.Tests.ghost-summary.response.json"
+    />
+    <EmbeddedResource
+      Include="../../src/BazaarPlusPlus/Resources/SkillAnimations/motions.bin"
+      LogicalName="BazaarPlusPlus.SkillMotions"
+    />
+    <EmbeddedResource
+      Include="CombatImpactAdapter/Fixtures/*.mpack.gz"
+      LogicalName="CombatImpactAdapter.Tests.Fixtures.%(Filename)%(Extension)"
+    />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(ManagedPath)/UnityEngine*.dll;$(ManagedPath)/DOTween.dll">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None
+      Include="../../src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json"
+      Link="BazaarPlusPlus.history-database.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../src/BazaarPlusPlus/Game/Supporters/supporter-list.json"
+      Link="supporter-list.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../BundleQueueSqliteStore.Tests/fixtures/bundle-seal-eligibility.json"
+      Link="fixtures/bundle-seal-eligibility.json"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
 </Project>

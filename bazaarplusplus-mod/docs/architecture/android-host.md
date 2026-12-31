@@ -510,9 +510,9 @@
 - Host tests exercise lifecycle, pump, DELETE composition, Ghost contract,
   capture, evidence, replay, settings, pedestal enums and launch decisions
   against root `../bazaarplusplus-android/contracts/launch-record.v1.json`.
-  LiveBuildPanel.Tests, SettingsDockCore.Tests and HistoryTouchLayoutTests
-  cover fit, cutouts, 48 dp, chrome, rental and inspection. BundleV6Codec.Net10.Tests
-  and RunLoggingPipeline.Net10.Tests must match desktop Run and database
+  Core.Tests/LiveBuildPanel, Core.Tests/SettingsDockCore and HistoryTouchLayoutTests
+  cover fit, cutouts, 48 dp, chrome, rental and inspection. Core.Net10.Tests
+  must match desktop Run and database
   goldens byte for byte.
 - [Device smoke](../../../docs/development.md#android-冒烟) runs locally, one
   device at a time. Toggle via `just mod::android-setting <section> <key> <value>`.

@@ -3,3 +3,11 @@
 
 [Shared/TestFiles/**.cs]
 dotnet_diagnostic.RS0030.severity = none
+
+# These tests assert that a gated task remains blocked during a bounded wait.
+[RuntimeIntegration.Tests/ReplayPayloadMaintenance/*.cs]
+dotnet_diagnostic.xUnit1031.severity = none
+
+# The reflection adapter needs fakes with the game's exact qualified type names.
+[RuntimeIntegration.Tests/EndOfRunScreenshotGate/EndOfRunScreenshotGateTests.cs]
+dotnet_diagnostic.CS0436.severity = none

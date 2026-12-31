@@ -43,7 +43,7 @@ BPP_UPDATE_GOLDENS=1 dotnet run --project tests/CombatImpact.Corpus/CombatImpact
 git diff tests/CombatImpact.Corpus/
 ```
 
-The game payloads hold the Ghost concert-hall battle from `tests/CombatImpactAdapter.Tests/Fixtures/`
+The game payloads hold the Ghost concert-hall battle from `tests/RuntimeIntegration.Tests/CombatImpactAdapter/Fixtures/`
 and eleven local PvP replay payloads, chosen so the set covers every non-zero rule, terminal, and
 attribution diagnostic of the 41 replays they were drawn from. `GameData.cards.db` is the `cards`
 table of `GameData.db` cut down to the templates the corpus spawns or transforms into, plus every

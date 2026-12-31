@@ -23,5 +23,5 @@ A mod-private table is invisible to the installer. History, cleanup, and the ove
 ## Evidence
 
 - `LocalDatabaseSchemaVersion` and `EnsureInitialized` in `src/BazaarPlusPlus.Storage/RunLog/RunLogSchema.cs`
-- `tests/Storage.Tests/RunLogSchemaColumnShapeTests.cs`, `tests/Storage.Tests/RunLogSchemaReleaseContractTests.cs`, `tests/Storage.Tests/RunLogSchemaIndexTests.cs`
+- `tests/RuntimeIntegration.Tests/Storage/RunLogSchemaColumnShapeTests.cs`, `tests/RuntimeIntegration.Tests/Storage/RunLogSchemaReleaseContractTests.cs`, `tests/RuntimeIntegration.Tests/Storage/RunLogSchemaIndexTests.cs`
 - Root `release/history-database.test.ts`
