@@ -37,7 +37,7 @@ Each group gets the same messages, in this order: notes, Win, Mac, Android. `her
      - 采用 ASTC 分级、图集去重、关闭移动端 SSAO 并扩充核心 AOT → iOS：高天数战斗减少闪退与掉帧
      - 增量复用本地卡图与附魔缓存，热更无需重解包全部 Unity 资源 → 游戏小更新后，安装器生成卡图更快
 
-   Keep download links from the template. Open the public TestFlight link in Safari. Its slug `3bpgrYy6` is part of the URL, never an 邀请码 or 兑换码. When iOS ships, show its version at most once by changing only the download label to e.g. `iOS TestFlight（6.8.0 · 13639.60902）：`. Never put it in change bullets.
+   Keep download links from the template. Open the public TestFlight link in Safari. Its slug `3bpgrYy6` is part of the URL, never an 邀请码 or 兑换码. When iOS ships, show its version at most once by changing only the download label to e.g. `iOS TestFlight（6.8.0 · 60902）：`. Never put it in change bullets.
 
    Done when the Markdown is saved to the scratchpad as `notes-<version>.md` and, for agent drafts, all 3–7 change bullets describe player-visible outcomes in ≤30 characters each and the total is ≤350 characters excluding URLs.
 

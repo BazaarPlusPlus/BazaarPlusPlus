@@ -143,7 +143,7 @@ lockstep 平台（Windows 与 macOS）的 Platform Release Manifest（`latest/<�
 
 ## iOS（TestFlight）
 
-iOS 通过 TestFlight 独立发布，不参与桌面端的锁步发布或 Android 发版。短版本固定为 `CFBundleShortVersionString = 6.8.0`，内嵌模组跟随根目录的 `VERSION`。构建号 `CFBundleVersion` 采用 `<gameBuild>.<modCode>[.<revision>]`，前两段分别取游戏构建号和模组版本编码，同一组合再次上传时从 `--revision 1` 开始递增。
+iOS 通过 TestFlight 独立发布，不参与桌面端的锁步发布或 Android 发版。短版本固定为 `CFBundleShortVersionString = 6.8.0`，内嵌模组跟随根目录的 `VERSION`。构建号 `CFBundleVersion` 采用 `<modCode>[.<revision>]`，首段为模组版本编码，同一模组版本再次上传时从 `--revision 1` 开始递增。
 
 在 Mac 上运行 `just ios::testflight`，完成签名归档、校验和上传。无人值守时可在本机 `config.toml` 的 `[signing]` 中配置 App Store Connect API Key。构建准备、凭据和版本示例见 [iOS 发布指南](../bazaarplusplus-ios/README.md#侧载与-testflight)。
 

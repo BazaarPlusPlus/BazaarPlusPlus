@@ -43,7 +43,7 @@ python3 tools/build.py device
 
 TestFlight 的短版本（`CFBundleShortVersionString`）固定为 `6.8.0`，内嵌模组仍跟随仓库根目录的 `VERSION`。更改短版本会触发 Apple 外部测试复审，因此通过 `--short-version` 或 `BPP_IOS_SHORT_VERSION` 指定其他版本时，必须同时传入 `--allow-short-version-change`。
 
-构建号（`CFBundleVersion`）默认为 `<gameBuild>.<modCode>[.<revision>]`。游戏版本 `1.0.13639-prod` 取末段 `13639`，模组版本 `6.9.2` 按 `主版本 × 10000 + 次版本 × 100 + 补丁号` 编为 `60902`，得到 `13639.60902`。主版本从 1 起，次版本和补丁号各为 0–99。同一游戏和模组版本再次上传时，从 `--revision 1` 开始递增，首次修订为 `13639.60902.1`。
+构建号（`CFBundleVersion`）默认为 `<modCode>[.<revision>]`。模组版本 `6.9.2` 按 `主版本 × 10000 + 次版本 × 100 + 补丁号` 编为 `60902`。主版本从 1 起，次版本和补丁号各为 0–99。同一模组版本再次上传时，从 `--revision 1` 开始递增，首次修订为 `60902.1`。
 
 ```sh
 just ios::testflight --archive-only
