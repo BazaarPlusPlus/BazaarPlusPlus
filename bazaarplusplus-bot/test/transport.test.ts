@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import webhook from '../src/webhook';
 import {
   QQClient,
+  QQError,
   clearTokenCache,
   signature,
   validSignature
@@ -226,7 +227,7 @@ test('invalid token lifetime falls back to 7200 seconds and still refreshes earl
   });
 });
 
-test.each([11241, 11242, 11243, 11244])(
+test.each([11200, 11241, 11242, 11243, 11244])(
   'QQ REST code %i refreshes credentials',
   async (code) => {
     const mock = vi
@@ -536,3 +537,46 @@ test('an image at the upload limit sends the returned file_info to the group', a
     media: { file_info: 'uploaded-media' }
   });
 });
+
+test('HTTP 500 with QQ code 11200 refreshes once before retrying the upload', async () => {
+  const mock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ access_token: 'previous' }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { code: 11200, message: '鉴权失败，请稍后重试' },
+        { status: 500 }
+      )
+    )
+    .mockResolvedValueOnce(Response.json({ access_token: 'new' }))
+    .mockResolvedValueOnce(Response.json({ file_info: 'image' }))
+    .mockResolvedValueOnce(Response.json({}));
+  await new QQClient(env, new AbortController().signal).image(
+    job,
+    new Uint8Array([17])
+  );
+  expect(mock).toHaveBeenCalledTimes(5);
+  expect(mock.mock.calls[3][0]).toBe(
+    'https://api.sgroup.qq.com/v2/groups/group/files'
+  );
+  expect(mock.mock.calls[3][1]?.headers).toMatchObject({
+    Authorization: 'QQBot new'
+  });
+});
+
+test.each([502, 503])(
+  'QQ gateway HTML produces a QQError with status %i',
+  async (status) => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ access_token: 'valid' }))
+      .mockResolvedValueOnce(
+        new Response('<html>gateway error</html>', { status })
+      );
+    const result = new QQClient(env, new AbortController().signal).text(
+      job,
+      'hi'
+    );
+    await expect(result).rejects.toBeInstanceOf(QQError);
+    await expect(result).rejects.toMatchObject({ code: 0, status });
+  }
+);
