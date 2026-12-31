@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
@@ -36,6 +37,8 @@ internal sealed class TouchHudMount(
     private TouchVoicePlayback? _subtitles;
     private TouchMemoryPressureHandler? _memoryPressure;
     private TouchScreenFillCameraListener? _cameraListener;
+
+    public TouchRect? ClockPanel => _hud?.ClockPanel;
 
     public void Mount(GameObject host, IBppServices services)
     {

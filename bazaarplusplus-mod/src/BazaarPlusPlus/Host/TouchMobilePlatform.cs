@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Cards.CardRental;
 using BazaarPlusPlus.Core.Cards.LiveCards;
 using BazaarPlusPlus.Core.Ui;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
@@ -197,11 +198,14 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
         _play.Read(Time.frameCount, TouchNativeHud.Scene, OpenPanelId, extra: false, CapturePlay);
 
     private static TouchPlayState CapturePlay() =>
-        new(
+        PlayStateFor(
             TheBazaar.Data.IsInCombat,
             TheBazaar.AppState.CurrentState is TheBazaar.ReplayState,
             Singleton<BoardManager>.Instance?.IsRecapViewOpen == true
         );
+
+    internal static TouchPlayState PlayStateFor(bool inCombat, bool nativeReplay, bool recapOpen) =>
+        new(inCombat, FullRunReplayGuard.IsActive || nativeReplay, recapOpen);
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);

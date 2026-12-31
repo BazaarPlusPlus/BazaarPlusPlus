@@ -5,6 +5,7 @@ using BazaarGameShared.Domain.Core.Types;
 using BazaarGameShared.Infra.Messages;
 using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
 using BazaarPlusPlus.Game.CombatReplay.Video;
@@ -83,7 +84,8 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
         IBppServices services,
         RunLifecycleModule runLifecycle,
         IPvpBattleCatalog battleCatalog,
-        Func<CombatReplayVideoRecorder?> videoRecorder
+        Func<CombatReplayVideoRecorder?> videoRecorder,
+        Func<TouchRect?> touchClockPanel
     )
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
@@ -106,12 +108,13 @@ internal sealed class CombatReplayRuntime : MonoBehaviour
             CaptureOpenings
         );
         var catalog = new SavedReplayCatalog(_persistence.Catalog, _persistence.PayloadStore);
-        if (!TouchPlatform.IsMobile)
-            FullRunReplays = new DesktopFullRunReplayRuntime(
-                PathConstants.RunLogDatabase(_services.Paths.RequireDataRoot()),
-                catalog,
-                _persistence.OperationGate
-            );
+        FullRunReplays = new DesktopFullRunReplayRuntime(
+            PathConstants.RunLogDatabase(_services.Paths.RequireDataRoot()),
+            catalog,
+            _persistence.OperationGate,
+            TouchPlatform.IsMobile,
+            touchClockPanel
+        );
         SavedReplays = new SavedReplayPlayback(
             _services,
             runLifecycle,
