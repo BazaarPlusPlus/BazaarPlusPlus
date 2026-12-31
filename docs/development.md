@@ -1,6 +1,6 @@
 # 开发命令
 
-根目录 `JUSTFILE` 是开发、验证和产品发布的统一入口，只转发给各项目已有的工具链和脚本。在仓库任意目录执行 `just` 按项目分组列出命令，不会构建或发布。本文只记录命令列表和 `--help` 说不出来的约定。
+根目录 `justfile` 是开发、验证和产品发布的统一入口，只转发给各项目已有的工具链和脚本。在仓库任意目录执行 `just` 按项目分组列出命令，不会构建或发布。本文只记录命令列表和 `--help` 说不出来的约定。
 
 ## 新 clone 与本地配置
 
@@ -56,11 +56,13 @@ just mod::fetch macos online      # Windows 用 windows
 | analyzer | `bazaarplusplus-analyzer/.python-version`、uv | analyzer 目录 `uv sync --locked` |
 | Android App | `bazaarplusplus-android/toolchain.lock.json`（JDK、AGP、SDK）、Gradle wrapper | JDK 由 `JAVA_HOME` 指定；Android SDK 由 `ANDROID_HOME` 或 `local.properties` 指定，装好锁定的 platform 和 build-tools；Gradle 依赖由 wrapper 下载 |
 
-Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要在 PATH 上。`JUSTFILE` 的 shell 保持 Bash：参数转发依赖 Bash 的位置参数。正式包的平台工具链和签名材料见[产品发布](release.md)。
+Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要在 PATH 上。`justfile` 的 shell 保持 Bash：参数转发依赖 Bash 的位置参数。正式包的平台工具链和签名材料见[产品发布](release.md)。
 
 ### 根工具
 
-根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）、`packages/ui` 和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。
+根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）、`packages/ui` 和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。
+
+项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。`bazaarplusplus-mod/scripts/` 是现有 mod 驱动脚本的例外，新增跨项目 TypeScript 脚本放在根目录的 `scripts/` 或 `release/`，不放入 C#/.NET 项目目录。
 
 根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项，只有忽略路径不同。选项写在三处：`scripts/web-vite.ts` 的 `webFmt`（packages/ui、installer、site、ui-docs 共用）、根 `vite.config.ts` 的 `fmt` 块、server 与 bot 的 `.oxfmtrc.json`。`scripts/workspace-topology.test.ts` 检查三处的格式选项是否一致。
 

@@ -119,7 +119,7 @@ test('root documents, each project and global inputs select their daily gates', 
   for (const file of [
     'VERSION',
     'package.json',
-    'JUSTFILE',
+    'justfile',
     'bunfig.toml',
     '.github/workflows/checks.yml',
     '.github/scripts/checks-scope.ts',

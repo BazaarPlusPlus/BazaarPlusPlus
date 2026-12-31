@@ -52,7 +52,7 @@ function fixture(t: TestContext) {
     fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-just-'))
   );
   t.onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const file of ['JUSTFILE', ...moduleFiles]) {
+  for (const file of ['justfile', ...moduleFiles]) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.copyFileSync(path.join(root, file), path.join(dir, file));
   }
@@ -1043,7 +1043,7 @@ test('hooks-install from a linked worktree uses the shared git hooks directory',
   const worktree = path.join(f.dir, 'linked worktree');
   runFixtureGit(['worktree', 'add', '--detach', worktree], { cwd: f.dir });
   for (const file of [
-    'JUSTFILE',
+    'justfile',
     ...moduleFiles,
     'scripts/install-hooks.ts',
     'scripts/git-command.ts',

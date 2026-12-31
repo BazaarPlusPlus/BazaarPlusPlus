@@ -12,7 +12,7 @@ const basenames = new Set(tracked.map((name) => path.posix.basename(name)));
 
 const LAUNCHERS = [
   /^\.github\/workflows\/[^/]+\.ya?ml$/,
-  /(^|\/)JUSTFILE$/,
+  /(^|\/)justfile$/,
   /\.just$/,
   /\.sh$/,
   /\.(csproj|props|targets)$/,

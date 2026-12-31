@@ -8,7 +8,7 @@ pre-commit:
   jobs:
     - name: workspace
       glob:
-        - '{JUSTFILE,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
+        - '{justfile,**/*.just,package.json,bun.lock,bunfig.toml,tsconfig.json,tsconfig.web.json,vite.config.ts,vitest.config.ts,lefthook.yml,VERSION}'
         - '{release/**,scripts/**,.github/scripts/**,.github/workflows/**,.agents/skills/**,design/**,governance/**,packages/runs/**,bazaarplusplus-mod/scripts/**}'
         - 'bazaarplusplus-ios/**'
         - '{packages/ui,bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer}/package.json'
@@ -39,7 +39,7 @@ pre-commit:
 
     - name: ui
       glob:
-        - '{packages/ui/**,JUSTFILE}'
+        - '{packages/ui/**,justfile}'
         - &webconfig '{tsconfig.web.json,scripts/web-vite.ts}'
         - &design 'design/{build.ts,*.test.ts,*.json,*.just,assets/Logos/*.svg}'
         - *catalog
@@ -47,7 +47,7 @@ pre-commit:
 
     - name: mod
       glob:
-        - '{bazaarplusplus-mod/**,release/**,VERSION,JUSTFILE}'
+        - '{bazaarplusplus-mod/**,release/**,VERSION,justfile}'
         - &server 'bazaarplusplus-server/{contracts/**,docs/api-reference.md}'
         - &analyzer 'bazaarplusplus-analyzer/{contracts/**,docs/specs/consumer-data-contract.md}'
         - 'bazaarplusplus-android/contracts/**'
@@ -58,12 +58,12 @@ pre-commit:
       run: just verify mod::check
 
     - name: card-catalog
-      glob: '{bazaarplusplus-installer/src-tauri/card-catalog/**,bazaarplusplus-installer/src-tauri/Cargo.*,bazaarplusplus-installer/src-tauri/clippy.toml,bazaarplusplus-installer/src-tauri/.cargo/**,bazaarplusplus-installer/rust-toolchain.toml,bazaarplusplus-installer/installer.just,packages/ui/src/catalog/contract.json,JUSTFILE}'
+      glob: '{bazaarplusplus-installer/src-tauri/card-catalog/**,bazaarplusplus-installer/src-tauri/Cargo.*,bazaarplusplus-installer/src-tauri/clippy.toml,bazaarplusplus-installer/src-tauri/.cargo/**,bazaarplusplus-installer/rust-toolchain.toml,bazaarplusplus-installer/installer.just,packages/ui/src/catalog/contract.json,justfile}'
       run: just installer::check-card-catalog
 
     - name: installer
       glob:
-        - '{bazaarplusplus-installer/**,tsconfig.json,release/**,VERSION,scripts/**,JUSTFILE}'
+        - '{bazaarplusplus-installer/**,tsconfig.json,release/**,VERSION,scripts/**,justfile}'
         - &web '{packages/ui/**,packages/runs/**,design/**}'
         - *webconfig
         - *analyzer
@@ -75,7 +75,7 @@ pre-commit:
 
     - name: ui-docs
       glob:
-        - '{bazaarplusplus-ui-docs/**,JUSTFILE}'
+        - '{bazaarplusplus-ui-docs/**,justfile}'
         - *web
         - *webconfig
         - &cardart 'scripts/card-art-dev.ts'
@@ -84,7 +84,7 @@ pre-commit:
 
     - name: site
       glob:
-        - '{bazaarplusplus-site/**,release/**,JUSTFILE}'
+        - '{bazaarplusplus-site/**,release/**,justfile}'
         - *web
         - *webconfig
         - *cardart
@@ -97,7 +97,7 @@ pre-commit:
 
     - name: bot
       glob:
-        - '{bazaarplusplus-bot/**,release/downloads.ts,JUSTFILE}'
+        - '{bazaarplusplus-bot/**,release/downloads.ts,justfile}'
         - *design
         - *catalog
         - *server
@@ -108,20 +108,20 @@ pre-commit:
 
     - name: server
       glob:
-        - '{bazaarplusplus-server/**,design/brand.ts,JUSTFILE}'
+        - '{bazaarplusplus-server/**,design/brand.ts,justfile}'
         - *design
         - *bundle
       run: just server::check
 
     - name: analyzer
       glob:
-        - '{bazaarplusplus-analyzer/**,bazaarplusplus-server/contracts/**,JUSTFILE}'
+        - '{bazaarplusplus-analyzer/**,bazaarplusplus-server/contracts/**,justfile}'
         - *bundle
       run: just analyzer::check
 
     - name: android
       glob:
-        - '{bazaarplusplus-android/**,design/**,JUSTFILE}'
+        - '{bazaarplusplus-android/**,design/**,justfile}'
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json'
         - 'release/{manifest.ts,manifest-core.ts,desktop/desktop-manifest.ts,android/android-manifest.ts,fixtures/android-carried-release.json,fixtures/android-interop/**,fixtures/latest/**,fixtures/managed-payload/**}'
       run: just android::check

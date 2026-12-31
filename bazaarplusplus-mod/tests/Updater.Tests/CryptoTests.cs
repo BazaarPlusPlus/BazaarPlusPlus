@@ -107,7 +107,7 @@ public sealed class CryptoTests
         Assert.False(Ed25519.Verify(publicKey, Array.Empty<byte>(), signature));
     }
 
-    // This fixture was signed with the release key through signWithUpdaterKey in release/android-release.ts.
+    // This fixture was signed with the release key through signWithUpdaterKey in release/android/android-release.ts.
     [Fact]
     public void Release_key_verifies_a_tauri_signer_signature()
     {
