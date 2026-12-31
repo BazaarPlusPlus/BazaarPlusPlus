@@ -1,0 +1,367 @@
+using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
+using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStudyVerdict;
+
+namespace BazaarPlusPlus.Game.FullRunReplay;
+
+public sealed record FullRunReplayStudyGuess(
+    FullRunReplayStepKind Kind,
+    string? TargetInstanceId,
+    string? TargetName = null
+);
+
+public enum FullRunReplayStudyVerdict
+{
+    Match,
+    OrderDifference,
+    Mismatch,
+    Reveal,
+}
+
+public enum StudyStepState
+{
+    Inactive,
+    AwaitingGuess,
+    Answered,
+    Complete,
+}
+
+public static class FullRunReplayStudyClassifier
+{
+    public static FullRunReplayStudyGuess? Classify(
+        string id,
+        string? name,
+        string? state,
+        bool isEncounterCard,
+        bool isSkillOffer,
+        bool isOwnedPlayerItem,
+        bool isActiveSkill = false
+    ) =>
+        isActiveSkill || string.IsNullOrWhiteSpace(id)
+            ? null
+            : new(
+                isEncounterCard || state == "Choice" ? SelectEncounter
+                    : isSkillOffer ? SelectSkill
+                    : !isOwnedPlayerItem ? SelectItem
+                    : state == "Pedestal" ? CommitToPedestal
+                    : SellCard,
+                id,
+                name
+            );
+}
+
+public sealed class FullRunReplayStudyController(
+    Func<FullRunReplayHudSnapshot> snapshot,
+    Func<int, FullRunReplayStep?> stepAt,
+    FullRunReplayAutoPlayController auto
+)
+{
+    private sealed record Answer(
+        FullRunReplayStudyVerdict Verdict,
+        FullRunReplayStudyGuess? Guess,
+        FullRunReplayStepKind Kind
+    );
+
+    // Keep the first comparison as well as its score when seeking back.
+    private readonly Dictionary<int, Answer> answers = new();
+    private int? advanceIndex;
+    private float elapsed;
+    private float tappedAt;
+    private int? stagedIndex;
+    private FullRunReplayStudyGuess? candidate;
+    public bool Enabled => auto.StudyActive;
+    public int Revision { get; private set; }
+    public int Matched { get; private set; }
+    public int Revealed { get; private set; }
+    public int OrderDifferences { get; private set; }
+    public int Streak { get; private set; }
+    public int Answered => answers.Count - Revealed;
+    public int Wrong => Answered - Matched - OrderDifferences;
+    public string Score =>
+        Answered == 0 ? "0/0" : $"{Matched}/{Answered} · {Math.Round(100d * Matched / Answered)}%";
+
+    public static bool IsDecisionStep(FullRunReplayStep? step) =>
+        step?.Kind
+            is SelectEncounter
+                or SelectItem
+                or SelectSkill
+                or SellCard
+                or CommitToPedestal
+                or Reroll
+                or ExitState;
+
+    private bool Ready(FullRunReplayHudSnapshot s) =>
+        Enabled && s.Phase == FullRunReplayPhase.Ready && !s.IsCurrentStepPlayableCombat;
+
+    public StudyStepState State
+    {
+        get
+        {
+            var s = snapshot();
+            if (!Ready(s))
+                return StudyStepState.Inactive;
+            if (s.CurrentStep?.Kind == EndRun)
+                return StudyStepState.Complete;
+            if (!IsDecisionStep(s.UpcomingStep))
+                return StudyStepState.Inactive;
+            return answers.ContainsKey(s.CurrentIndex)
+                ? StudyStepState.Answered
+                : StudyStepState.AwaitingGuess;
+        }
+    }
+
+    private string? BoardState =>
+        snapshot().UpcomingStep?.StateBefore ?? snapshot().CurrentStep?.StateName;
+    public bool CanLeave => AwaitingGuess && BoardState != "Choice";
+    public bool CanReroll => AwaitingGuess && BoardState is "Encounter" or null;
+
+    public bool AwaitingGuess => State == StudyStepState.AwaitingGuess;
+    public FullRunReplayStudyVerdict? Verdict =>
+        State == StudyStepState.Answered ? answers[snapshot().CurrentIndex].Verdict : null;
+    public FullRunReplayStudyGuess? PendingCandidate =>
+        AwaitingGuess && stagedIndex == snapshot().CurrentIndex ? candidate : null;
+
+    public FullRunReplayTargetHint? TargetHint(
+        bool chinese,
+        Func<FullRunReplayTargetHint, bool> visible
+    )
+    {
+        var s = snapshot();
+        if (Enabled && IsDecisionStep(s.UpcomingStep))
+        {
+            if (State != StudyStepState.Answered)
+                return null;
+            return s.UpcomingStep?.Kind == ExitState
+                ? new(ExitState, null, chinese ? "离开" : "Leave")
+                : s.TargetHint(chinese);
+        }
+        return s.TargetHint(chinese, visible);
+    }
+
+    public void Toggle()
+    {
+        CancelPending();
+        auto.StudyActive = !Enabled;
+        auto.Pause();
+    }
+
+    internal void Reset()
+    {
+        CancelPending();
+        auto.StudyActive = false;
+        answers.Clear();
+        Matched = Revealed = OrderDifferences = Streak = 0;
+    }
+
+    internal void CancelPending()
+    {
+        advanceIndex = stagedIndex = null;
+        candidate = null;
+        Revision++;
+    }
+
+    public void Tap(FullRunReplayStudyGuess guess, float now, Func<string, string?> resolve)
+    {
+        if (!AwaitingGuess)
+            return;
+        if (
+            PendingCandidate is { } previous
+            && previous.TargetInstanceId == guess.TargetInstanceId
+            && previous.Kind == guess.Kind
+            && now - tappedAt <= .45f
+        )
+        {
+            SubmitGuess(guess, resolve);
+            return;
+        }
+        candidate = guess;
+        stagedIndex = snapshot().CurrentIndex;
+        tappedAt = now;
+        Revision++;
+    }
+
+    public void Confirm(Func<string, string?> resolve)
+    {
+        if (PendingCandidate is { } pick)
+            SubmitGuess(pick, resolve);
+    }
+
+    public void RevealAnswer()
+    {
+        if (!AwaitingGuess)
+            return;
+        Record(Reveal, null);
+        Revealed++;
+    }
+
+    public void SubmitGuess(FullRunReplayStudyGuess guess, Func<string, string?>? resolve = null)
+    {
+        if (!AwaitingGuess)
+            return;
+        var s = snapshot();
+        var actual = s.UpcomingStep!;
+        if (Matches(actual, guess, resolve))
+        {
+            Record(Match, guess);
+            Matched++;
+            Streak++;
+            advanceIndex = s.CurrentIndex;
+            elapsed = 0;
+        }
+        else if (LaterThisVisit(actual, guess, s.TotalSteps))
+        {
+            Record(OrderDifference, guess);
+            OrderDifferences++;
+        }
+        else
+        {
+            Record(Mismatch, guess);
+            Streak = 0;
+        }
+    }
+
+    private void Record(FullRunReplayStudyVerdict verdict, FullRunReplayStudyGuess? guess)
+    {
+        var s = snapshot();
+        answers.Add(s.CurrentIndex, new(verdict, guess, s.UpcomingStep!.Kind));
+        CancelPending();
+    }
+
+    private static bool Matches(
+        FullRunReplayStep actual,
+        FullRunReplayStudyGuess guess,
+        Func<string, string?>? resolve
+    )
+    {
+        if (actual.Kind != guess.Kind)
+            return false;
+        if (actual.Kind is Reroll or ExitState)
+            return true;
+        if (
+            string.IsNullOrWhiteSpace(actual.TargetInstanceId)
+            || string.IsNullOrWhiteSpace(guess.TargetInstanceId)
+        )
+            return false;
+        if (actual.TargetInstanceId == guess.TargetInstanceId)
+            return true;
+        // Only interchangeable offers on the live board, never two different owned items.
+        if (actual.Kind is SellCard or CommitToPedestal || resolve == null)
+            return false;
+        var name = resolve(actual.TargetInstanceId)?.Trim();
+        return !string.IsNullOrEmpty(name)
+            && name.Equals(
+                resolve(guess.TargetInstanceId)?.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            );
+    }
+
+    private bool LaterThisVisit(FullRunReplayStep actual, FullRunReplayStudyGuess guess, int total)
+    {
+        if (
+            guess.Kind is not (SelectItem or SellCard)
+            || string.IsNullOrWhiteSpace(guess.TargetInstanceId)
+        )
+            return false;
+        for (var i = actual.Index + 1; i < total; i++)
+        {
+            var later = stepAt(i);
+            if (
+                later == null
+                || later.Day != actual.Day
+                || later.Hour != actual.Hour
+                || later.Kind
+                    is Reroll
+                        or ExitState
+                        or SelectEncounter
+                        or PvpCombat
+                        or PveCombat
+                        or EndRun
+            )
+                break;
+            if (later.Kind == guess.Kind && later.TargetInstanceId == guess.TargetInstanceId)
+                return true;
+        }
+        return false;
+    }
+
+    public bool Tick(float seconds)
+    {
+        var s = snapshot();
+        if (!Ready(s) || advanceIndex != s.CurrentIndex)
+            advanceIndex = null;
+        if (!Ready(s))
+            return false;
+        if (s.UpcomingStep?.Kind == MoveItem)
+            return true;
+        if (advanceIndex == null)
+            return false;
+        elapsed += seconds;
+        if (elapsed < .8f)
+            return false;
+        advanceIndex = null;
+        return true;
+    }
+
+    public string? Preview(bool zh, bool touch, Func<string, string?> resolve)
+    {
+        switch (State)
+        {
+            case StudyStepState.Inactive:
+                return null;
+            case StudyStepState.Complete:
+                return Summary(zh);
+            case StudyStepState.AwaitingGuess:
+                return touch
+                    ? zh
+                        ? "轮到你决策：点卡牌预览后选择 / 刷新 / 离开"
+                        : "Your turn: tap a card to select, Reroll, or Leave"
+                    : zh
+                        ? "轮到你决策：点击棋盘卡牌 / 刷新 / 离开"
+                        : "Your turn: click a card, Reroll, or Leave";
+        }
+        var s = snapshot();
+        var answer = answers[s.CurrentIndex];
+        var step = s.UpcomingStep!;
+        var actual = step.FormatUpcomingAction(zh, resolve);
+        if (answer.Verdict == Reveal)
+            return zh ? $"答案：{actual}" : $"Answer: {actual}";
+        if (answer.Verdict == Match)
+            return zh ? $"✓ 一致！原局也选择了 {actual}" : $"✓ Match! Player also chose {actual}";
+        var guess = answer.Guess!;
+        var yours = (
+            step with
+            {
+                Kind = guess.Kind,
+                TargetInstanceId = guess.TargetInstanceId,
+            }
+        ).FormatUpcomingAction(zh, id => guess.TargetName ?? resolve(id));
+        if (answer.Verdict == OrderDifference)
+            return zh
+                ? $"≈ 顺序差异：原局先 {actual}，本回合稍后也选了 {yours}"
+                : $"≈ Order diff: actual did {actual} first, then {yours} later this visit";
+        return zh ? $"✗ 你选：{yours} ｜ 原局：{actual}" : $"✗ You: {yours} | Actual: {actual}";
+    }
+
+    private string Summary(bool zh)
+    {
+        var parts = new List<string>
+        {
+            zh ? $"学习完成 · 命中 {Score}" : $"Study complete · {Score}",
+        };
+        foreach (
+            var group in answers
+                .Values.Where(a => a.Verdict != Reveal)
+                .GroupBy(a =>
+                    a.Kind switch
+                    {
+                        SelectEncounter => zh ? "遭遇" : "Encounters",
+                        SelectItem => zh ? "买拿" : "Items",
+                        SelectSkill => zh ? "技能" : "Skills",
+                        SellCard or CommitToPedestal => zh ? "卖/强化" : "Sell/Upgrade",
+                        _ => zh ? "刷新/离开" : "Reroll/Leave",
+                    }
+                )
+        )
+            parts.Add($"{group.Key} {group.Count(a => a.Verdict == Match)}/{group.Count()}");
+        return string.Join(" · ", parts);
+    }
+}

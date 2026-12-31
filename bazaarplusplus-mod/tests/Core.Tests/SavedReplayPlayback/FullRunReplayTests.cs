@@ -1144,6 +1144,8 @@ public sealed partial class FullRunReplayTests
         public int FocusShowCalls { get; private set; }
         public int FocusHideCalls { get; private set; }
 
+        public FakeCard? ResolveExit() => ResolveLiveCard("exit");
+
         public FakeCard? ResolveReroll() => ResolveLiveCard("reroll");
 
         public FakeCard? ResolveLiveCard(string instanceId) =>

@@ -22,6 +22,15 @@ internal sealed class FullRunUpperRow
         well;
     private readonly TextMeshProUGUI preview,
         ink;
+    private readonly TextMeshProUGUI score;
+    private readonly Control study,
+        reveal,
+        leave,
+        reroll,
+        pick;
+    private readonly RectTransform pickBox;
+    private readonly float studyWidth;
+    private int studyRevision = -1;
     private readonly Control previous,
         next,
         auto,
@@ -91,19 +100,56 @@ internal sealed class FullRunUpperRow
             chinese ? "战 ▶" : "Fight ▶",
             transport.NextCombat
         );
-        var rate = 48 * unit;
-        speed = button(
-            Box("Speed", action, true, 2 * unit, rate),
-            "1×",
-            transport.Auto.ToggleSpeed
+        studyWidth = fight;
+        var edge = 2 * unit + fight;
+        study = button(
+            Box("Study", action, true, 2 * unit, fight),
+            chinese ? "学习" : "Study",
+            transport.Study.Toggle
         );
+        reveal = button(
+            Box("Reveal", action, true, edge, fight),
+            chinese ? "揭晓" : "Reveal",
+            transport.Study.RevealAnswer
+        );
+        leave = button(
+            Box("Leave", action, true, edge + fight, fight),
+            chinese ? "离开" : "Leave",
+            () => transport.Study.SubmitGuess(new(FullRunReplayStepKind.ExitState, null))
+        );
+        reroll = button(
+            Box("Reroll", action, true, edge + 2 * fight, fight),
+            chinese ? "刷新" : "Reroll",
+            () => transport.Study.SubmitGuess(new(FullRunReplayStepKind.Reroll, null))
+        );
+        score = label(Box("Score", action, false, 2 * unit, 78 * unit));
+        score.enableAutoSizing = true;
+        score.fontSizeMin = 9 * unit;
+        score.fontSizeMax = (touch ? 12 : 14) * unit;
+        score.color = InGameTheme.AccentBright;
+        pickBox = UiKit.Rect(
+            "Confirm",
+            action,
+            Vector2.zero,
+            Vector2.one,
+            Vector2.zero,
+            Vector2.zero
+        );
+        pick = button(pickBox, "", () => transport.Study.Confirm(resolve));
+        pick.Label.enableAutoSizing = true;
+        pick.Label.fontSizeMin = 9 * unit;
+        pick.Label.fontSizeMax = (touch ? 12 : 14) * unit;
+        pick.Label.overflowMode = TextOverflowModes.Ellipsis;
+        var rate = 48 * unit;
+        speed = button(Box("Speed", action, true, edge, rate), "1×", transport.Auto.ToggleSpeed);
         auto = button(
-            Box("Auto", action, true, 2 * unit + rate, 2 * fight - rate),
+            Box("Auto", action, true, edge + rate, 2 * fight - rate),
             chinese ? "▶ 自动" : "▶ Auto",
             transport.Auto.Toggle
         );
 
         preview = label(action);
+        preview.overflowMode = TextOverflowModes.Ellipsis;
         preview.rectTransform.offsetMax = new(-side, 0);
         pill = Box("ActionBadge", action, false, side, 60 * unit);
         pill.offsetMin = new(side, (touch ? 12 : 3) * unit);
@@ -180,6 +226,7 @@ internal sealed class FullRunUpperRow
 
     public void RefreshSelection()
     {
+        study.Select(transport.Study.Enabled);
         foreach (var cell in cells)
             cell.Cell.Select(cell.Day == shown?.CurrentStep?.Day);
     }
@@ -272,10 +319,19 @@ internal sealed class FullRunUpperRow
                     : "▶ Auto"
         );
         Set(speed.Label, transport.Auto.Speed == 1 ? "1×" : "2×");
+        var quiz = transport.Study;
         var current =
-            transport.ScrubIndex == null ? FullRunReplayHudText.StripBadge(s, hint) : null;
-        if (ReferenceEquals(shown, s) && badge == current && scrub == transport.ScrubIndex)
+            transport.ScrubIndex == null && !quiz.Enabled
+                ? FullRunReplayHudText.StripBadge(s, hint)
+                : null;
+        if (
+            ReferenceEquals(shown, s)
+            && badge == current
+            && scrub == transport.ScrubIndex
+            && studyRevision == quiz.Revision
+        )
             return;
+        studyRevision = quiz.Revision;
         shown = s;
         badge = current;
         scrub = transport.ScrubIndex;
@@ -284,21 +340,81 @@ internal sealed class FullRunUpperRow
         auto.Button.interactable = s.CanStepNext || transport.Auto.Playing;
         var fault = s.Phase == Faulted && scrub == null;
         // Give the recovery message the entire row. Navigation stays available below.
-        previous.Button.gameObject.SetActive(!fault);
-        next.Button.gameObject.SetActive(!fault);
-        auto.Button.gameObject.SetActive(!fault);
-        speed.Button.gameObject.SetActive(!fault);
-        preview.rectTransform.offsetMax = new(fault ? -4 * unit : -side, 0);
-        preview.enableAutoSizing = fault;
+        var active = quiz.Enabled && !fault;
+        var awaiting = quiz.AwaitingGuess && scrub == null;
+        var complete = quiz.State == StudyStepState.Complete;
+        var canLeave = awaiting && quiz.CanLeave;
+        var canReroll = awaiting && quiz.CanReroll;
+        previous.Button.gameObject.SetActive(!fault && !active);
+        next.Button.gameObject.SetActive(!fault && !active);
+        auto.Button.gameObject.SetActive(!fault && !active);
+        speed.Button.gameObject.SetActive(!fault && !active);
+        study.Button.gameObject.SetActive(!fault);
+        study.Select(active);
+        score.gameObject.SetActive(active && !complete);
+        if (active)
+            Set(score, quiz.Score);
+        reveal.Button.gameObject.SetActive(awaiting);
+        leave.Button.gameObject.SetActive(canLeave);
+        reroll.Button.gameObject.SetActive(canReroll);
+        var start =
+            fault || complete ? 4 * unit
+            : active ? 82 * unit
+            : side;
+        var end =
+            fault ? 4 * unit
+            : active
+                ? 4 * unit
+                    + studyWidth
+                        * (
+                            canReroll ? 4
+                            : canLeave ? 3
+                            : awaiting ? 2
+                            : 1
+                        )
+            : side + studyWidth;
+        var candidate = awaiting ? quiz.PendingCandidate : null;
+        pickBox.gameObject.SetActive(candidate != null);
+        if (candidate != null)
+        {
+            pickBox.offsetMin = new(start, 0);
+            pickBox.offsetMax = new(-end, 0);
+            Set(
+                pick.Label,
+                (chinese ? "选：" : "Pick: ") + (candidate.TargetName ?? candidate.TargetInstanceId)
+            );
+        }
+        preview.gameObject.SetActive(candidate == null);
+        preview.rectTransform.offsetMax = new(-end, 0);
+        preview.enableAutoSizing = fault || active;
         preview.fontSizeMin = (touch ? 10 : 12) * unit;
         preview.fontSizeMax = (touch ? 12 : 15) * unit;
-        preview.color = fault ? InGameTheme.Failure * 1.2f : InGameTheme.Ink;
+        preview.maxVisibleLines = active
+            ? touch
+                ? 3
+                : 2
+            : 1;
+        preview.color = fault
+            ? InGameTheme.Failure * 1.2f
+            : quiz.Verdict switch
+            {
+                FullRunReplayStudyVerdict.Match => Color.Lerp(
+                    InGameTheme.Success,
+                    InGameTheme.HeroDragons,
+                    .4f
+                ) * 1.25f,
+                FullRunReplayStudyVerdict.OrderDifference => InGameTheme.AccentBright,
+                FullRunReplayStudyVerdict.Mismatch => InGameTheme.Failure * 1.25f,
+                _ => active ? InGameTheme.InkBright : InGameTheme.Ink,
+            };
         var text = transport.Preview is { } target
-            ? FullRunReplayHudText.FormatScrub(target, s.TotalSteps, chinese, resolve)
-            : FullRunReplayHudText.FormatPreview(s, chinese, resolve);
+            ? active
+                ? $"D{target.Day} · {target.Index + 1}/{s.TotalSteps}"
+                : FullRunReplayHudText.FormatScrub(target, s.TotalSteps, chinese, resolve)
+            : quiz.Preview(chinese, touch, resolve)
+                ?? FullRunReplayHudText.FormatPreview(s, chinese, resolve);
         Set(preview, text);
         pill.gameObject.SetActive(current.HasValue);
-        var start = fault ? 4 * unit : side;
         if (current is { } value)
         {
             ink.color = Ink(value.Tag);

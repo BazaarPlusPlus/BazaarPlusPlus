@@ -45,6 +45,17 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         return IsUnityAlive(button) && button.isActiveAndEnabled ? button : null;
     }
 
+    public Component? ResolveExit()
+    {
+        var board = BoardManager.Instance;
+        if (!IsUnityAlive(board))
+            return null;
+        var button = board.ActiveBoardButtons is { WasCollected: false } buttons
+            ? buttons.Exit
+            : null;
+        return IsUnityAlive(button) && button.isActiveAndEnabled ? button : null;
+    }
+
     internal static CardController? TryResolveCardController(string instanceId)
     {
         try
