@@ -256,8 +256,36 @@ public sealed class CollectionViewState
         return QueryAndRender(resetControlsScroll: false);
     }
 
+    private IReadOnlyDictionary<Guid, int>? _stamps;
+    private AtlasStampFilter _stampFilter;
+
+    public bool SetStamps(IReadOnlyDictionary<Guid, int>? stamps)
+    {
+        if (ReferenceEquals(stamps, _stamps))
+            return false;
+        _stamps = stamps;
+        if (stamps == null)
+            _stampFilter = AtlasStampFilter.All;
+        return true;
+    }
+
+    public CollectionRenderOutcome? CycleStamps()
+    {
+        if (_stamps == null)
+            return null;
+        _stampFilter = _stampFilter switch
+        {
+            AtlasStampFilter.All => AtlasStampFilter.Uncollected,
+            AtlasStampFilter.Uncollected => AtlasStampFilter.BelowGold,
+            AtlasStampFilter.BelowGold => AtlasStampFilter.BelowDiamond,
+            _ => AtlasStampFilter.All,
+        };
+        return QueryAndRender(resetControlsScroll: true);
+    }
+
     public CollectionRenderOutcome ResetFilters()
     {
+        _stampFilter = AtlasStampFilter.All;
         _filter.ResetFacets();
         _searchRefreshGate.Cancel();
         _heroPreferenceStore.Save(_filter.EffectiveHero);
@@ -368,6 +396,8 @@ public sealed class CollectionViewState
         _grid.Publish(Array.Empty<CollectionCardVm>(), _filter.ActiveTab);
     }
 
+    public CollectionRenderOutcome RefreshStamps() => QueryAndRender(resetControlsScroll: false);
+
     public CollectionRenderOutcome Rebuild() =>
         new(BuildModel(_grid.Current), resetScroll: false, resetControlsScroll: false);
 
@@ -429,7 +459,17 @@ public sealed class CollectionViewState
             dayTiers.MaximumTier
         );
 
-        var projection = _grid.Publish(query.Cards, _filter.ActiveTab);
+        var cards = query.Cards;
+        if (_stamps is { } stamps && _stampFilter != AtlasStampFilter.All)
+            cards = cards
+                .Where(card =>
+                    AtlasStampProgress.Matches(
+                        _stampFilter,
+                        stamps.TryGetValue(card.Id, out var tier) ? tier : null
+                    )
+                )
+                .ToArray();
+        var projection = _grid.Publish(cards, _filter.ActiveTab);
         if (projection == null)
             return null;
 
@@ -490,6 +530,7 @@ public sealed class CollectionViewState
             EncounteredMerchantSourceKeys = _encounteredMerchantSourceKeys,
             SourceSelectorEnabled = profile.ShowSourceFilter && !_isLoadingCatalog,
             SortPriority = _filter.SortPriority,
+            StampFilter = _stamps == null ? null : _stampFilter,
             DayFilterActive = _filter.UseRunDayFilter,
             DayFilterValue = _currentRunDay,
             AvailableHeroes = _availableHeroes,

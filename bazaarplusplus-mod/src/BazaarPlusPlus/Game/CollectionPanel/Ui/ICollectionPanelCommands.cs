@@ -13,6 +13,7 @@ internal interface ICollectionPanelCommands
     void ToggleHero(CardHero hero);
     void ToggleAllHeroes();
     void ToggleTier(CardTier tier);
+    void CycleStamps();
     void ToggleRunDayFilter();
     void ToggleSize(CardSize size);
     void ToggleTag(CardTag tag);

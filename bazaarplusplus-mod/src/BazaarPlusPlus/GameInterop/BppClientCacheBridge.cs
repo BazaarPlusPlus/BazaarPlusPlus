@@ -224,7 +224,7 @@ internal static class BppClientCacheBridge
         public void Dispose() => unsubscribe();
     }
 
-    private static object? GetAccountSession() =>
+    internal static object? GetAccountSession() =>
         AccountSessionType != null
         && Services._serviceMap.TryGetValue(AccountSessionType, out var session)
             ? session
@@ -390,7 +390,7 @@ internal static class BppClientCacheBridge
         return GetMemberAccessor(type, memberName, flags).GetValue(null);
     }
 
-    private static object? ReadMember(object? instance, string memberName)
+    internal static object? ReadMember(object? instance, string memberName)
     {
         if (instance == null)
             return null;
