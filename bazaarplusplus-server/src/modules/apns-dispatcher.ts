@@ -19,7 +19,13 @@ import {
   readPushTokenSecret
 } from './push-crypto';
 
-const GENERIC_GHOST_ALERT = '有一场新的幽灵战报，点开看回放。';
+// English strings act as APNs localization keys so older iOS builds without
+// Localizable.strings display readable English while localized builds resolve
+// en / zh-Hans / zh-Hant via the app bundle.
+const GENERIC_GHOST_ALERT = {
+  'title-loc-key': 'New Ghost Battle',
+  'loc-key': 'A player faced your ghost board. Tap to watch the replay.'
+} as const;
 const APNS_TIMEOUT_MS = 10_000;
 
 export interface PushDispatchSummary {

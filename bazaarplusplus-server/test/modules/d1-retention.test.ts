@@ -206,12 +206,29 @@ test('push retention deletes expired inbox rows and only past-day expired push g
          ('grant-old-day', NULL, NULL, NULL, 1, 1, 'gen_old_00000000000001', ?1, NULL, ?3, 3, 10),
          ('grant-same-day', NULL, NULL, NULL, 1, 1, 'gen_same_0000000000002', ?1, NULL, ?4, 3, 10),
          ('grant-active', 'inst-active-000001', 'h1', 'c1', 1, 1, 'gen_act_00000000000003', ?2, NULL, ?3, 1, 10)`
-    ).bind(NOW, NOW + 1, yesterday, today)
+    ).bind(NOW, NOW + 1, yesterday, today),
+    env.DB.prepare(
+      `INSERT INTO ghost_poll_grants (
+         account_id, installation_id, token_hash,
+         registration_version, registered_at_ms, generation, expires_at_ms, revoke_hash
+       ) VALUES
+         ('poll-expired', 'inst-poll-exp-000001', ?3, 1, 1, 'gen_pexp_0000000000001', ?1, ?4),
+         ('poll-active', 'inst-poll-act-000002', ?5, 1, 1, 'gen_pact_0000000000002', ?2, ?4)`
+    ).bind(NOW, NOW + 1, 'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64))
   ]);
 
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   const result = await pruneExpiredPushState(env.DB, NOW);
-  expect(result).toEqual({ deletedInbox: 1, deletedGrants: 1 });
+  expect(result).toEqual({
+    deletedInbox: 1,
+    deletedGrants: 1,
+    deletedPollGrants: 1
+  });
+
+  const remainingPollGrants = await env.DB.prepare(
+    `SELECT account_id FROM ghost_poll_grants ORDER BY account_id`
+  ).all<{ account_id: string }>();
+  expect(remainingPollGrants.results).toEqual([{ account_id: 'poll-active' }]);
 
   const remainingInbox = await env.DB.prepare(
     `SELECT locator FROM ghost_inbox ORDER BY seq`

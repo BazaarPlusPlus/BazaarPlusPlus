@@ -17,6 +17,8 @@ import {
   enqueueApprovedBundleNotifications,
   verifyOptionalUploadSession
 } from './ghost-push-gate';
+import { isPollTokenPrefix } from './ghost-poll';
+import { parseBearerToken } from './ghost-session';
 
 function parseContentDigest(value: string | null): string {
   const match = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(value ?? '');
@@ -186,6 +188,17 @@ export async function ingestBundle(
     throw apiError('rate_limited', 'Bundle upload rate exceeded', {
       headers: { 'Retry-After': '60' }
     });
+  }
+  const uploadBearer = parseBearerToken(request);
+  if (
+    uploadBearer.present &&
+    uploadBearer.token !== null &&
+    isPollTokenPrefix(uploadBearer.token)
+  ) {
+    throw apiError(
+      'unauthorized',
+      'Ghost poll tokens cannot be used to upload bundles'
+    );
   }
   // Workers advance Date.now() only across I/O, so these timings omit CPU work.
   const startedAt = Date.now();

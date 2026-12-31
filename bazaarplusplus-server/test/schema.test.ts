@@ -39,6 +39,8 @@ test('the completed migrations isolate reviews from the primary domain tables', 
     'bundles',
     'ghost_battle_summaries',
     'ghost_inbox',
+    'ghost_poll_grants',
+    'ghost_poll_revocations',
     'push_grants'
   ]);
 });

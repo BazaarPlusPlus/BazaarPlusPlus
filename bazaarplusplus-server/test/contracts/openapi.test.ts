@@ -122,6 +122,7 @@ describe('the OpenAPI document', () => {
         (param) => param.in === 'header' && param.name === 'Authorization'
       );
     expect(authParam('/ghost-battles/inbox', 'get')?.required).toBe(true);
+    expect(authParam('/ghost-battles/inbox/poll', 'get')?.required).toBe(true);
     expect(authParam('/ghost-battles/resolve', 'post')?.required).toBe(true);
     expect(authParam('/ghost-battles', 'get')?.required).not.toBe(true);
   });

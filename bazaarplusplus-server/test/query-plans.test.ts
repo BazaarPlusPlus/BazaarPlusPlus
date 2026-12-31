@@ -138,7 +138,8 @@ test('keyset, BazaarDB, and Ghost reads stay bounded with a large live backlog',
   expect(feed.results).toHaveLength(51);
   expect(feed.meta.rows_read).toBeLessThan(150);
 
-  await env.DB.prepare(`
+  await env.DB.prepare(
+    `
     INSERT INTO ghost_battle_summaries (
       uploader_account_id, battle_id, bundle_id, opponent_account_id,
       recorded_at_ms, is_final_battle, day, hour, result, winner_combatant_id, player_display_name,
@@ -148,7 +149,8 @@ test('keyset, BazaarDB, and Ghost reads stay bounded with a large live backlog',
       CASE WHEN bundle_id < '01J9' || printf('%022d', 20) THEN 'plan-opponent' ELSE 'bystander' END,
       available_at_ms, 0, 1, 1, 'win', 'Player', 'Uploader', object_key
     FROM bundles WHERE uploader_account_id = 'backlog-uploader'
-  `).run();
+  `
+  ).run();
   const ghosts = await worker.fetch(
     new Request(
       'https://worker.test/ghost-battles?player_account_id=plan-opponent'
@@ -1028,6 +1030,20 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
               CASE WHEN n < 2 THEN ?1 ELSE ?2 END,
               '2020-01-01', 0, 0
        FROM seq`
+    ).bind(NOW - 10, NOW + 60_000),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 99)
+       INSERT INTO ghost_poll_grants (
+         account_id, installation_id, token_hash,
+         registration_version, registered_at_ms, generation, expires_at_ms, revoke_hash
+       )
+       SELECT 'plan-poll-' || n,
+              'inst-plan-poll-' || printf('%06d', n),
+              printf('%064x', n + 1),
+              1, 1, 'gen_pl_' || printf('%015d', n),
+              CASE WHEN n < 3 THEN ?1 ELSE ?2 END,
+              printf('%064x', n + 1000)
+       FROM seq`
     ).bind(NOW - 10, NOW + 60_000)
   ]);
 
@@ -1050,7 +1066,11 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
   expect(dueQuery.result.meta.rows_read).toBeLessThan(10);
 
   const retention = await pruneExpiredPushState(env.DB, NOW);
-  expect(retention).toEqual({ deletedInbox: 1, deletedGrants: 2 });
+  expect(retention).toEqual({
+    deletedInbox: 1,
+    deletedGrants: 2,
+    deletedPollGrants: 3
+  });
 
   const pruneInboxQuery = query(
     queries,
@@ -1060,6 +1080,10 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
     queries,
     /DELETE FROM push_grants WHERE account_id IN \( SELECT account_id FROM push_grants INDEXED BY idx_push_grants_expires/
   );
+  const prunePollGrantQuery = query(
+    queries,
+    /DELETE FROM ghost_poll_grants WHERE account_id IN \( SELECT account_id FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires/
+  );
 
   vi.restoreAllMocks();
   expect(await plan(dueQuery)).toContain('idx_ghost_inbox_due');
@@ -1067,7 +1091,178 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
   const grantPlan = await plan(pruneGrantQuery);
   expect(grantPlan).toContain('idx_push_grants_expires');
   expect(grantPlan).not.toMatch(/USE TEMP B-TREE/);
-  for (const q of [dueQuery, pruneInboxQuery, pruneGrantQuery]) {
+  const pollGrantPlan = await plan(prunePollGrantQuery);
+  expect(pollGrantPlan).toContain('idx_ghost_poll_grants_expires');
+  expect(pollGrantPlan).not.toMatch(/USE TEMP B-TREE/);
+  for (const q of [
+    dueQuery,
+    pruneInboxQuery,
+    pruneGrantQuery,
+    prunePollGrantQuery
+  ]) {
     expect(await plan(q)).not.toMatch(/SCAN /);
   }
+});
+
+test('poll inbox uses bounded indexed scans even over a large expired backlog', async () => {
+  await env.DB.prepare(`DELETE FROM ghost_inbox`).run();
+  await env.DB.prepare(`DELETE FROM ghost_poll_grants`).run();
+
+  const pollToken = `bppp1.${'A'.repeat(43)}`;
+  const hashBytes = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pollToken))
+  );
+  const tokenHash = [...hashBytes]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const generation = 'gen_poll_plan_00000001';
+  const accountId = 'plan-poll-owner';
+  const { encodePollCursor } = await import('../src/modules/ghost-poll');
+  const cursorZero = await encodePollCursor(
+    env.ACCOUNT_CODE_SECRET!,
+    accountId,
+    generation,
+    0
+  );
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO ghost_poll_grants (
+         account_id, installation_id, token_hash,
+         registration_version, registered_at_ms, generation, expires_at_ms, revoke_hash
+       ) VALUES (?1, 'inst-plan-poll-owner1', ?2, 1, ?3, ?4, ?5, ?6)`
+    ).bind(
+      accountId,
+      tokenHash,
+      NOW - 1000,
+      generation,
+      NOW + 60_000,
+      'f'.repeat(64)
+    ),
+    env.DB.prepare(
+      `WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n < 499)
+       INSERT INTO ghost_inbox (
+         locator, receiver_account_id, grant_generation,
+         uploader_account_id, battle_id, bundle_id,
+         source, event_key, created_at_ms, expires_at_ms,
+         delivery_state, due_at_ms
+       )
+       SELECT 'loc_pexp_' || printf('%013d', n),
+              ?1,
+              NULL,
+              'backlog-uploader',
+              'pexp-battle-' || n,
+              '01J9' || printf('%022d', 0),
+              'test',
+              'ev-pexp-' || n,
+              ?2,
+              CASE WHEN n < 495 THEN ?3 ELSE ?4 END,
+              'none',
+              NULL
+       FROM seq`
+    ).bind(accountId, NOW - 10_000, NOW - 1, NOW + 60_000)
+  ]);
+
+  const queries = recordD1(env.DB, { includeFirst: true });
+  const res = await worker.fetch(
+    new Request(
+      `https://worker.test/ghost-battles/inbox/poll?after=${encodeURIComponent(cursorZero)}`,
+      {
+        headers: { Authorization: `Bearer ${pollToken}` }
+      }
+    ),
+    {
+      ...env,
+      GHOST_INBOX_RATE_LIMITER: { limit: async () => ({ success: true }) }
+    }
+  );
+  expect(res.status).toBe(200);
+  const body = await res.json<{
+    latest: unknown;
+    next_cursor: string;
+    has_more: boolean;
+  }>();
+  expect(body.latest).toBeNull();
+  expect(body.has_more).toBe(true);
+  expect(body.next_cursor).not.toBe(cursorZero);
+
+  const pollAuthQuery = query(
+    queries,
+    /SELECT account_id, generation, registration_version, expires_at_ms FROM ghost_poll_grants WHERE token_hash = \?1/
+  );
+  const pollReverifyQuery = query(
+    queries,
+    /SELECT 1 AS active FROM ghost_poll_grants WHERE token_hash = \?1/
+  );
+  const pollInboxQuery = query(
+    queries,
+    /FROM ghost_inbox INDEXED BY idx_ghost_inbox_receiver_seq/
+  );
+  // Bounded raw-row window must read ~101 rows, never scanning all 500 expired rows.
+  expect(pollInboxQuery.result.meta.rows_read).toBeLessThan(120);
+
+  vi.restoreAllMocks();
+  expect(await plan(pollAuthQuery)).toContain(
+    'sqlite_autoindex_ghost_poll_grants'
+  );
+  expect(await plan(pollReverifyQuery)).toContain(
+    'sqlite_autoindex_ghost_poll_grants'
+  );
+  expect(await plan(pollInboxQuery)).toContain('idx_ghost_inbox_receiver_seq');
+  for (const q of queries) {
+    expect(await plan(q)).not.toMatch(/SCAN /);
+  }
+
+  const delNoGen = await worker.fetch(
+    new Request('https://worker.test/push/poll/register', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        installation_id: 'iQueryPlanPoll00000001',
+        revoke_secret: 'r'.repeat(40)
+      })
+    }),
+    {
+      ...env,
+      PUSH_RATE_LIMITER: { limit: async () => ({ success: true }) }
+    }
+  );
+  expect(delNoGen.status).toBe(204);
+  const delNoGenPlan = await plan({
+    sql: `DELETE FROM ghost_poll_grants
+          WHERE installation_id = ?1
+            AND revoke_hash = ?2`,
+    bindings: ['iQueryPlanPoll00000001', 'r'.repeat(64)]
+  });
+  expect(delNoGenPlan).toContain('sqlite_autoindex_ghost_poll_grants');
+  expect(delNoGenPlan).not.toMatch(/SCAN /);
+
+  const tombstoneCleanupOnInsertPlan = await plan({
+    sql: `DELETE FROM ghost_poll_grants
+          WHERE account_id = ?1
+            AND installation_id = ?2
+            AND revoke_hash = ?3
+            AND EXISTS (
+              SELECT 1 FROM ghost_poll_revocations
+              WHERE installation_id = ?2
+                AND revoke_hash = ?3
+                AND expires_at_ms > ?4
+            )`,
+    bindings: ['acct-plan', 'iQueryPlanPoll00000001', 'r'.repeat(64), 1000]
+  });
+  expect(tombstoneCleanupOnInsertPlan).not.toMatch(/SCAN /);
+
+  const tombstonePrunePlan = await plan({
+    sql: `DELETE FROM ghost_poll_revocations
+          WHERE (installation_id, revoke_hash) IN (
+            SELECT installation_id, revoke_hash
+            FROM ghost_poll_revocations INDEXED BY idx_ghost_poll_revocations_expires
+            WHERE expires_at_ms <= ?1
+            ORDER BY expires_at_ms ASC, installation_id ASC, revoke_hash ASC
+            LIMIT ?2
+          )`,
+    bindings: [1000, 100]
+  });
+  expect(tombstonePrunePlan).toContain('idx_ghost_poll_revocations_expires');
+  expect(tombstonePrunePlan).not.toMatch(/SCAN /);
 });

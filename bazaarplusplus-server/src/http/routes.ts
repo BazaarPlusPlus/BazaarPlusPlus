@@ -10,6 +10,11 @@ import { collectBotBundles, findBotPlayers } from '../modules/bot-queries';
 import { ingestBundle } from '../modules/bundle-ingest';
 import { discoverGhostBattles } from '../modules/ghost-battle-discovery';
 import {
+  pollGhostInbox,
+  registerPollGrant,
+  revokePollGrant
+} from '../modules/ghost-poll';
+import {
   listGhostInbox,
   registerPushGrant,
   resolveGhostBattle,
@@ -37,6 +42,8 @@ import {
   GhostDiscoveryResponse,
   GhostInboxQuery,
   GhostInboxResponse,
+  GhostPollInboxQuery,
+  GhostPollInboxResponse,
   GhostQuery,
   GhostResolveRequest,
   GhostResolveResponse,
@@ -44,10 +51,14 @@ import {
   GhostSessionResponse,
   HealthResponse,
   IngestHeaders,
+  PushPollRegisterRequest,
+  PushPollRegisterResponse,
+  PushPollRevokeRequest,
   PushRegisterRequest,
   PushRegisterResponse,
   PushRevokeRequest,
   RequiredGhostAuthHeaders,
+  RequiredGhostPollAuthHeaders,
   RunReviewBatchRequest,
   RunReviewBatchResponse,
   RunReviewPendingQuery,
@@ -185,7 +196,7 @@ export const ROUTES = [
       tags: ['Ingest'],
       summary: 'Upload one sealed Bundle',
       description:
-        'Public upload. Only a valid Ghost session matching `run.player_account_id` permits notifications. Missing or invalid credentials never block storage. Per-client ' +
+        'Public upload. Only a valid Ghost session matching `run.player_account_id` permits notifications. Missing or invalid Ghost session credentials never block storage, except read-only `bppp1.…` poll tokens which are explicitly rejected with `401 unauthorized`. Per-client ' +
         'rate limited before any header or body is read. The body ' +
         'is the Bundle V6 binary (prefix, manifest, Run, optional Screenshot), streamed into R2 ' +
         'while length and digests are validated. Stable `invalid_bundle.details.reason` values ' +
@@ -218,6 +229,7 @@ export const ROUTES = [
       errors: [
         'invalid_content_length',
         'invalid_content_digest',
+        'unauthorized',
         'bundle_id_conflict',
         'run_already_bundled',
         'content_length_required',
@@ -349,6 +361,44 @@ export const ROUTES = [
     }
   },
   {
+    path: '/ghost-battles/inbox/poll',
+    method: 'GET',
+    handler: async (context) => ({
+      status: 200,
+      body: await pollGhostInbox(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Discovery'],
+      summary:
+        'Read incremental Ghost Battle locators with a narrow poll token',
+      description:
+        'Rate limited by both client key and poll token hash before any D1 read. Requires a ' +
+        'read-only `Bearer bppp1.…` token minted by `POST /push/poll/register` and a required ' +
+        'HMAC-signed `after` cursor. Performs a strictly bounded read-only raw-row scan and ' +
+        'returns only opaque locators without battle summaries or R2 presigned URLs.',
+      requestParams: {
+        query: GhostPollInboxQuery,
+        header: RequiredGhostPollAuthHeaders
+      },
+      responses: {
+        '200': {
+          description: 'Incremental poll inbox page',
+          content: { 'application/json': { schema: GhostPollInboxResponse } }
+        }
+      },
+      errors: [
+        'invalid_query',
+        'unauthorized',
+        'rate_limited',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
     path: '/ghost-battles/resolve',
     method: 'POST',
     handler: async (context) => ({
@@ -456,6 +506,84 @@ export const ROUTES = [
       responses: {
         '204': {
           description: 'Push grant revoked or already absent'
+        }
+      },
+      errors: [
+        'invalid_body',
+        'game_token_rejected',
+        'account_mismatch',
+        'rate_limited',
+        'game_api_unavailable',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/push/poll/register',
+    method: 'POST',
+    handler: async (context) => ({
+      status: 200,
+      body: await registerPollGrant(
+        context.request,
+        context.env,
+        context.requestId
+      )
+    }),
+    docs: {
+      tags: ['Push'],
+      summary:
+        'Register or renew a read-only background Ghost inbox poll grant for a game account',
+      description:
+        'Per-client rate limited before parsing. Verifies an official game token and binds at ' +
+        'most one active poll installation per game account for 30 days, independent of iOS APNs ' +
+        'push grants. Returns a narrow `bppp1.…` Bearer token usable only on ' +
+        '`GET /ghost-battles/inbox/poll` and an HMAC-signed `initial_cursor` at the current high-water mark.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: PushPollRegisterRequest }
+        }
+      },
+      responses: {
+        '200': {
+          description: 'Poll grant registered or renewed',
+          content: { 'application/json': { schema: PushPollRegisterResponse } }
+        }
+      },
+      errors: [
+        'invalid_body',
+        'game_token_rejected',
+        'account_mismatch',
+        'push_device_conflict',
+        'rate_limited',
+        'game_api_unavailable',
+        'storage_unavailable'
+      ]
+    }
+  },
+  {
+    path: '/push/poll/register',
+    method: 'DELETE',
+    handler: async (context) => {
+      await revokePollGrant(context.request, context.env, context.requestId);
+      return { status: 204 };
+    },
+    docs: {
+      tags: ['Push'],
+      summary: 'Revoke a read-only background Ghost inbox poll grant',
+      description:
+        'Per-client rate limited before parsing. Accepts either device revoke credentials ' +
+        '(`installation_id`, `generation`, `revoke_secret`) or an official game account claim, ' +
+        'deletes the matching poll grant, and returns `204` idempotently.',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: PushPollRevokeRequest }
+        }
+      },
+      responses: {
+        '204': {
+          description: 'Poll grant revoked or already absent'
         }
       },
       errors: [

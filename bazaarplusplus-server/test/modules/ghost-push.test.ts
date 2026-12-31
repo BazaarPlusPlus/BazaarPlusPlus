@@ -1215,7 +1215,12 @@ describe('APNs dispatcher and scheduled push cron', () => {
       iat: Math.floor(NOW / 1000)
     });
     expect(JSON.parse(apnsInit?.body as string)).toEqual({
-      aps: { alert: '有一场新的幽灵战报，点开看回放。' },
+      aps: {
+        alert: {
+          'title-loc-key': 'New Ghost Battle',
+          'loc-key': 'A player faced your ghost board. Tap to watch the replay.'
+        }
+      },
       v: 1,
       id: locators[0]
     });

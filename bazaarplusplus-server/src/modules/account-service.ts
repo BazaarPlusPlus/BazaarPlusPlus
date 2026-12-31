@@ -12,6 +12,7 @@ import {
   type VerifyGameAccountInput,
   verifyOfficialGameAccount
 } from './game-account-verifier';
+import { isPollTokenPrefix } from './ghost-poll';
 import { generateGrantGeneration } from './push-crypto';
 
 const SAFE_HEADER_TOKEN = /^[^\r\n\t]{1,64}$/;
@@ -121,6 +122,11 @@ export function readGameAccountClaim(
 ): GameAccountClaim {
   const authProvider = readAuthProvider(body);
   const gameToken = requiredString(body, 'game_token', 8192);
+  if (isPollTokenPrefix(gameToken)) {
+    throw apiError('invalid_body', 'game_token is invalid', {
+      details: { field: 'game_token' }
+    });
+  }
   const gameAccountId = requiredString(body, 'game_account_id', 128);
   if (
     !validIdentifier(gameAccountId) ||
@@ -360,7 +366,19 @@ export async function bindGameAccount(
         official.id,
         code.game_account_id,
         nextGeneration
-      )
+      ),
+      env.DB.prepare(
+        `DELETE FROM ghost_poll_grants
+         WHERE account_id = ?5
+           AND EXISTS (
+             SELECT 1 FROM bpp_accounts
+             WHERE account_id = ?1 AND game_account_id = ?4 AND updated_at_ms = ?3
+           )
+           AND EXISTS (
+             SELECT 1 FROM bpp_bind_codes
+             WHERE code_hash = ?2 AND account_id = ?1 AND expires_at_ms >= ?3
+           )`
+      ).bind(code.account_id, codeHash, now, official.id, code.game_account_id)
     );
   }
   statements.push(deleteBindCode);

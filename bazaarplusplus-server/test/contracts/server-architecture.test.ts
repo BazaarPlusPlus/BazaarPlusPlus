@@ -263,6 +263,34 @@ describe('server architecture contracts', () => {
       poisonedEnv
     );
     expect(pushDeleteRes.status).toBe(429);
+
+    const pollPostRes = await worker.fetch(
+      new Request('https://mod-api-v6.bazaarplusplus.com/push/poll/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'invalid'
+      }),
+      poisonedEnv
+    );
+    expect(pollPostRes.status).toBe(429);
+
+    const pollDeleteRes = await worker.fetch(
+      new Request('https://mod-api-v6.bazaarplusplus.com/push/poll/register', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'invalid'
+      }),
+      poisonedEnv
+    );
+    expect(pollDeleteRes.status).toBe(429);
+
+    const pollInboxRes = await worker.fetch(
+      new Request(
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles/inbox/poll?bad=1'
+      ),
+      poisonedEnv
+    );
+    expect(pollInboxRes.status).toBe(429);
   });
 
   test('query-plans.test.ts inspects recorded D1 queries from live handlers for SELECT plans, never hardcoded SQL literals', () => {
