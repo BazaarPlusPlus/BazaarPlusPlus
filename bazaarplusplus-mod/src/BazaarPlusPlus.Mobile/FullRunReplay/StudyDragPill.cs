@@ -24,17 +24,20 @@ internal sealed class StudyDragPill
     private readonly TextMeshProUGUI label;
     private readonly Action<TextMeshProUGUI> cover;
     private readonly float? dp;
+    private readonly Func<UnityEngine.Object?, bool>? isAlive;
 
     internal StudyDragPill(
         Canvas canvas,
         Func<RectTransform, TextMeshProUGUI> createLabel,
         Action<TextMeshProUGUI> cover,
-        float? dp = null
+        float? dp = null,
+        Func<UnityEngine.Object?, bool>? isAlive = null
     )
     {
         this.canvas = canvas;
         this.cover = cover;
         this.dp = dp;
+        this.isAlive = isAlive;
         parent = canvas.GetComponent<RectTransform>();
         root = UiKit.Fixed("StudyDrag", parent, new(.5f, .5f), Vector2.zero, Vector2.zero);
         border = UiKit.Fill(root, InGameTheme.RuleStrong, false);
@@ -42,7 +45,7 @@ internal sealed class StudyDragPill
         var fill = UiKit.Rect("Fill", root, Vector2.zero, Vector2.one, edge, -edge);
         var background = UiKit.Fill(fill, InGameTheme.Dialog, false);
         var height = dp * 34 ?? 38;
-        if (capsule == null)
+        if (!Alive(capsule))
             capsule = CreateCapsule();
         border.sprite = background.sprite = capsule;
         border.type = background.type = Image.Type.Sliced;
@@ -88,14 +91,22 @@ internal sealed class StudyDragPill
         return sprite;
     }
 
+    private bool Alive(UnityEngine.Object? value) =>
+        isAlive != null ? isAlive(value) : value != null;
+
     internal void Hide()
     {
-        if (root.gameObject.activeSelf)
-            root.gameObject.SetActive(false);
+        if (!Alive(root))
+            return;
+        var go = root.gameObject;
+        if (Alive(go) && go.activeSelf)
+            go.SetActive(false);
     }
 
     internal void Sync(StudyDragVisual? visual)
     {
+        if (!Alive(canvas) || !Alive(parent) || !Alive(root) || !Alive(border) || !Alive(label))
+            return;
         var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         if (
             visual is not { } v

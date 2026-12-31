@@ -331,7 +331,8 @@ internal sealed class TouchFullRunReplayHud(
                 return label;
             },
             MobilePlatform.Port.CoverText,
-            m.Dp(1)
+            m.Dp(1),
+            isAlive: MobilePlatform.Port.IsAlive
         );
     }
 
