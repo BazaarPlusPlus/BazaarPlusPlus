@@ -104,6 +104,7 @@ int main(void) {
             )
             subprocess.run([str(binary)], check=True)
 
+    @unittest.skipUnless(shutil.which('xcrun'), 'requires Xcode')
     def test_ios_targets_compile_cleanly_and_export_exact_c_abi(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -130,6 +131,7 @@ int main(void) {
                 )
                 self.assertEqual(exported, EXPECTED_EXPORTS)
 
+    @unittest.skipUnless(shutil.which('xcrun'), 'requires Xcode')
     def test_bridge_c_abi_runtime_behavior_and_keychain_contract(self):
         with tempfile.TemporaryDirectory() as tmp:
             driver = Path(tmp) / 'test_bridge_runtime.m'
@@ -361,6 +363,7 @@ int main(void) {
             )
             subprocess.run([str(binary)], check=True)
 
+    @unittest.skipUnless(shutil.which('xcrun'), 'requires Xcode')
     def test_real_ghost_push_host_runtime_behavior(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -19,7 +19,7 @@ audit-device:
 
 # Check the Mono patch series and compile the build scripts.
 check:
-    python3 runtime/mono/bootstrap.py --check
+    if [[ "$OSTYPE" == linux* && ! -d third_party/mono ]]; then echo "Skipping Mono verification (unbootstrapped Linux checkout)"; else python3 runtime/mono/bootstrap.py --check; fi
     python3 -m py_compile tools/*.py runtime/mono/*.py runtime/engine/*.py middleware/*/*.py
 
 # Run the packaging and native runtime tests.

@@ -141,6 +141,12 @@ lockstep 平台（Windows 与 macOS）的 Platform Release Manifest（`latest/<�
 - 每个平台的版本只前进，同版本重复执行只是确认，不能替换已发布的事实。
 - 镜像记录在该平台的 manifest 发布后冻结；`verify-mirror --latest` 逐平台复核各自的 manifest。
 
+## iOS（TestFlight）
+
+iOS 通过 TestFlight 独立发布，不参与桌面端的锁步发布或 Android 发版。短版本固定为 `CFBundleShortVersionString = 6.8.0`，内嵌模组跟随根目录的 `VERSION`。构建号 `CFBundleVersion` 采用 `<gameBuild>.<modCode>[.<revision>]`，前两段分别取游戏构建号和模组版本编码，同一组合再次上传时从 `--revision 1` 开始递增。
+
+在 Mac 上运行 `just ios::testflight`，完成签名归档、校验和上传。无人值守时可在本机 `config.toml` 的 `[signing]` 中配置 App Store Connect API Key。构建准备、凭据和版本示例见 [iOS 发布指南](../bazaarplusplus-ios/README.md#侧载与-testflight)。
+
 ## Android 发布
 
 Android 是第三个发布平台（平台键 `android-aarch64`），不进 `latest.json` 的 lockstep 集合，决策记录见 [ADR 0012](adr/0012-android-app.md)。每个产品版本发布三样东西，都在公开桶的 `installer/` 下：
