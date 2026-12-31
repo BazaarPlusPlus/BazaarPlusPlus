@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, expect } from 'vite-plus/test';
@@ -25,3 +25,17 @@ test('trampoline stub check rejects a non-Mach-O stub', () => {
     'not arm64 Mach-O'
   );
 });
+
+test.each(['macos', 'windows'])(
+  '%s BepInEx core excludes XML documentation and debug symbols',
+  (platform) => {
+    const core = path.resolve(
+      import.meta.dirname,
+      '../../src-tauri/resources/SourceForBuild',
+      platform,
+      'BepInEx/core'
+    );
+    const files = readdirSync(core, { encoding: 'utf8', recursive: true });
+    expect(files.filter((file) => /\.(xml|pdb)$/i.test(file))).toEqual([]);
+  }
+);
