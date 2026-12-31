@@ -47,6 +47,18 @@ public sealed class FullRunStudyDragTests
         )!;
 
     [Theory]
+    [InlineData(410, true)]
+    [InlineData(520, false)]
+    [InlineData(690, false)]
+    public void ItemReleasedOnSecondFrameRequiresDeliberateDrop(float endY, bool commits)
+    {
+        Frame(697, Item(ShopOrLootItem));
+        var outcome = Frame(endY, release: true);
+        Assert.Equal(commits ? SelectItem : (FullRunReplayStepKind?)null, outcome.Guess?.Kind);
+        Assert.Equal(commits, outcome.IsDragCommit);
+    }
+
+    [Theory]
     [InlineData(ShopOrLootItem)]
     [InlineData(OwnedHandItem)]
     [InlineData(OwnedStashItem)]

@@ -77,7 +77,7 @@ public sealed class FullRunReplayStudyDragTracker
             Cancel();
             return default;
         }
-        if (held && moved && target.Origin != None)
+        if (moved && target.Origin != None)
             IsDragging = true;
         var release = releasedThisFrame || !held;
         var dragging = IsDragging;

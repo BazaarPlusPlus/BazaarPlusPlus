@@ -229,7 +229,17 @@ internal sealed class DesktopFullRunReplayHud(
         exitButton.Build(kit);
         dragPill = new(
             _canvas,
-            box => kit.Text(box, "", KitTextRole.Body, alignment: TextAlignmentOptions.Center),
+            box =>
+            {
+                var label = kit.Text(
+                    box,
+                    "",
+                    KitTextRole.Body,
+                    alignment: TextAlignmentOptions.Center
+                );
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                return label;
+            },
             Cover
         );
     }
