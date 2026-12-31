@@ -15,6 +15,10 @@ export interface Env {
   EMAIL?: SendEmail;
 
   R2_ACCOUNT_ID: string;
+  ATTEST_MODE?: string;
+  ATTEST_PUBLIC_KEYS?: string;
+  APPLE_APP_ATTEST_APP_ID?: string;
+  APPLE_APP_ATTEST_ALLOW_DEV?: string;
   GHOST_AUTH_MODE?: string;
   R2_PRESIGN_ACCESS_KEY_ID: string;
 

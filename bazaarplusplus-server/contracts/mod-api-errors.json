@@ -227,6 +227,18 @@
       "status": 503,
       "retryable": true,
       "meaning": "Turnstile siteverify is unavailable or timed out"
+    },
+    {
+      "code": "attestation_required",
+      "status": 403,
+      "retryable": false,
+      "meaning": "Client attestation required"
+    },
+    {
+      "code": "attestation_invalid",
+      "status": 403,
+      "retryable": false,
+      "meaning": "Client attestation rejected"
     }
   ]
 }

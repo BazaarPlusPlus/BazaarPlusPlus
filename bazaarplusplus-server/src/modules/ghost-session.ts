@@ -1,6 +1,7 @@
 import { toHex } from '../bundle/hex';
 import { validIdentifier } from '../bundle/manifest';
 import type { Env } from '../env';
+import { apiError } from '../errors';
 import { enforceAccountRateLimit } from '../http/request';
 import type { GhostSessionResponse } from '../http/schemas';
 import { GHOST_SESSION_TTL_MS } from '../limits';
@@ -12,6 +13,11 @@ import {
   requireCodeSecret,
   verifyGameAccountClaim
 } from './account-service';
+import {
+  type Attested,
+  isAttestationEnforced,
+  verifyClientAttestation
+} from './client-attestation';
 
 const GHOST_SESSION_PREFIX = 'bppg1';
 const GHOST_SESSION_SIGNING_DOMAIN = 'ghost-session:v1:';
@@ -22,6 +28,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 
 export interface VerifiedGhostSession {
+  readonly attested: boolean;
+  readonly attestationProvider?: string;
+  readonly attestationKeyId?: string;
   readonly gameAccountId: string;
   readonly expiresAtMs: number;
 }
@@ -60,11 +69,22 @@ export function parseBearerToken(request: Request): ParsedBearerToken {
 export async function signGhostSessionToken(
   secret: string,
   gameAccountId: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  attestation?: Attested
 ): Promise<{ readonly sessionToken: string; readonly expiresAtMs: number }> {
   const expiresAtMs = nowMs + GHOST_SESSION_TTL_MS;
   const payloadB64 = toBase64Url(
-    encoder.encode(JSON.stringify({ sub: gameAccountId, exp: expiresAtMs }))
+    encoder.encode(
+      JSON.stringify({
+        sub: gameAccountId,
+        exp: expiresAtMs,
+        ...(attestation && {
+          att: 1,
+          att_p: attestation.provider,
+          att_kid: attestation.keyId
+        })
+      })
+    )
   );
   const key = await importSessionKey(secret, 'sign');
   const signature = await crypto.subtle.sign(
@@ -145,7 +165,38 @@ export async function verifyGhostSessionToken(
   ) {
     return null;
   }
-  return { gameAccountId: sub, expiresAtMs: exp };
+  const base = { gameAccountId: sub, expiresAtMs: exp };
+  if (
+    record.att === 1 &&
+    typeof record.att_p === 'string' &&
+    typeof record.att_kid === 'string'
+  ) {
+    return {
+      ...base,
+      attested: true,
+      attestationProvider: record.att_p,
+      attestationKeyId: record.att_kid
+    };
+  }
+  return { ...base, attested: false };
+}
+
+export function requireAttestation(env: Env, session: VerifiedGhostSession) {
+  if (isAttestationEnforced(env) && !session.attested)
+    throw apiError('attestation_required', 'Client attestation required');
+}
+
+// Grant routes have their own credentials. An optional Ghost bearer never replaces them.
+export async function checkPresentedGhostSession(request: Request, env: Env) {
+  if (!isAttestationEnforced(env)) return;
+  const bearer = parseBearerToken(request);
+  if (!bearer.present || !bearer.token?.startsWith(GHOST_SESSION_PREFIX + '.'))
+    return;
+  const session = await verifyGhostSessionToken(
+    requireCodeSecret(env),
+    bearer.token
+  );
+  if (session) requireAttestation(env, session);
 }
 
 export async function createGhostSession(
@@ -155,14 +206,32 @@ export async function createGhostSession(
 ): Promise<GhostSessionResponse> {
   await enforceAccountRateLimit(request, env);
   const secret = requireCodeSecret(env);
-  const body = await readJsonObject(request);
+  const body = await readJsonObject(request, 48 * 1024);
   const claim = readGameAccountClaim(body);
   const official = await verifyGameAccountClaim(claim);
   const now = Date.now();
+  const result =
+    body.attestation === undefined
+      ? undefined
+      : await verifyClientAttestation(env, body.attestation, official.id, now);
+  if (!result?.verified && isAttestationEnforced(env)) {
+    throw result
+      ? apiError('attestation_invalid', 'Client attestation rejected')
+      : apiError('attestation_required', 'Client attestation required');
+  }
+  if (!result) logEvent('attest.unattested', { request_id: requestId });
+  else if (result.verified)
+    logEvent('attest.verified', { request_id: requestId });
+  else
+    logEvent('attest.rejected', {
+      request_id: requestId,
+      reason: result.reason
+    });
   const { sessionToken, expiresAtMs } = await signGhostSessionToken(
     secret,
     official.id,
-    now
+    now,
+    result?.verified ? result : undefined
   );
   logEvent('ghost.session.issued', {
     request_id: requestId,
@@ -170,6 +239,7 @@ export async function createGhostSession(
     auth_provider: claim.authProvider
   });
   return {
+    attested: result?.verified ?? false,
     session_token: sessionToken,
     account_id: official.id,
     expires_at_ms: expiresAtMs

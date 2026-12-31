@@ -610,6 +610,54 @@
       "expiresAt": null
     },
     {
+      "name": "ATTEST_MODE",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "ATTEST_PUBLIC_KEYS",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "APPLE_APP_ATTEST_APP_ID",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "APPLE_APP_ATTEST_ALLOW_DEV",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
       "name": "PUBLIC_DOCS_ENABLED",
       "kind": "worker-runtime-binding",
       "tier": "O1",

@@ -17,7 +17,12 @@ import {
 import { logEvent } from '../observability';
 import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
 import { requireCodeSecret } from './account-service';
-import { parseBearerToken, verifyGhostSessionToken } from './ghost-session';
+import { isAttestationEnforced } from './client-attestation';
+import {
+  requireAttestation,
+  parseBearerToken,
+  verifyGhostSessionToken
+} from './ghost-session';
 
 interface GhostRow {
   uploader_account_id: string;
@@ -97,8 +102,9 @@ export async function discoverGhostBattles(
     if (verified === null) {
       throw apiError('unauthorized', 'A valid Ghost session token is required');
     }
+    requireAttestation(env, verified);
     authenticatedAccountId = verified.gameAccountId;
-  } else if (authMode === 'required') {
+  } else if (authMode === 'required' || isAttestationEnforced(env)) {
     throw apiError('unauthorized', 'A valid Ghost session token is required');
   } else {
     let unauthLimit: RateLimitOutcome;

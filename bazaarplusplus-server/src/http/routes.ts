@@ -8,6 +8,7 @@ import {
 } from '../modules/bundle-collection';
 import { collectBotBundles, findBotPlayers } from '../modules/bot-queries';
 import { ingestBundle } from '../modules/bundle-ingest';
+import { createAttestChallenge } from '../modules/client-attestation';
 import { discoverGhostBattles } from '../modules/ghost-battle-discovery';
 import {
   pollGhostInbox,
@@ -28,6 +29,8 @@ import {
 import { buildOpenApiDocument, scalarPage } from './openapi';
 import type { RouteDefinition } from './route-shell';
 import {
+  AttestChallengeRequest,
+  AttestChallengeResponse,
   AccountBindRequest,
   AccountBindResponse,
   BotPlayersQuery,
@@ -248,6 +251,29 @@ export const ROUTES = [
     }
   },
   {
+    path: '/attest/challenge',
+    method: 'POST',
+    handler: async ({ request, env }) => ({
+      status: 200,
+      body: await createAttestChallenge(request, env)
+    }),
+    docs: {
+      tags: ['Discovery'],
+      summary: 'Issue a single-use client attestation challenge',
+      requestBody: {
+        required: false,
+        content: { 'application/json': { schema: AttestChallengeRequest } }
+      },
+      responses: {
+        '200': {
+          description: 'Challenge valid for 60 seconds',
+          content: { 'application/json': { schema: AttestChallengeResponse } }
+        }
+      },
+      errors: ['invalid_body', 'rate_limited', 'storage_unavailable']
+    }
+  },
+  {
     path: '/ghost-battles/session',
     method: 'POST',
     handler: async (context) => ({
@@ -279,6 +305,8 @@ export const ROUTES = [
       },
       errors: [
         'invalid_body',
+        'attestation_required',
+        'attestation_invalid',
         'game_token_rejected',
         'account_mismatch',
         'rate_limited',
@@ -316,6 +344,7 @@ export const ROUTES = [
       },
       errors: [
         'invalid_query',
+        'attestation_required',
         'unauthorized',
         'account_mismatch',
         'rate_limited',
@@ -353,6 +382,7 @@ export const ROUTES = [
       },
       errors: [
         'invalid_query',
+        'attestation_required',
         'unauthorized',
         'account_mismatch',
         'rate_limited',
@@ -392,6 +422,7 @@ export const ROUTES = [
       },
       errors: [
         'invalid_query',
+        'attestation_required',
         'unauthorized',
         'rate_limited',
         'storage_unavailable'
@@ -433,6 +464,7 @@ export const ROUTES = [
       },
       errors: [
         'invalid_body',
+        'attestation_required',
         'unauthorized',
         'not_found',
         'rate_limited',
@@ -472,6 +504,7 @@ export const ROUTES = [
         }
       },
       errors: [
+        'attestation_required',
         'invalid_body',
         'game_token_rejected',
         'account_mismatch',
@@ -509,6 +542,7 @@ export const ROUTES = [
         }
       },
       errors: [
+        'attestation_required',
         'invalid_body',
         'game_token_rejected',
         'account_mismatch',
@@ -551,6 +585,7 @@ export const ROUTES = [
         }
       },
       errors: [
+        'attestation_required',
         'invalid_body',
         'game_token_rejected',
         'account_mismatch',
@@ -587,6 +622,7 @@ export const ROUTES = [
         }
       },
       errors: [
+        'attestation_required',
         'invalid_body',
         'game_token_rejected',
         'account_mismatch',
