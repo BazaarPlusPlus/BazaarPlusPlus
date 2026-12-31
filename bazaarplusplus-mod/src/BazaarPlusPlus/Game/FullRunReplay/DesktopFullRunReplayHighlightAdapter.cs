@@ -1,8 +1,11 @@
 #nullable enable
+using System.Reflection;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using TheBazaar;
 using TheBazaar.Game.Cards;
 using TheBazaar.Inputs.Navigation;
 using UnityEngine;
+using PanelBounds = BazaarPlusPlus.Game.FullRunReplay.FullRunBoardButtonAnchor.Bounds;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
@@ -45,22 +48,56 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
             : null;
     }
 
-    private static readonly System.Reflection.PropertyInfo? ExitButton =
-        typeof(BoardButtonsManager).GetProperty("Exit");
+    private const BindingFlags Members =
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static readonly PropertyInfo? ExitProperty = typeof(BoardButtonsManager).GetProperty(
+        "Exit",
+        Members
+    );
+    private static readonly PropertyInfo? Presentation = typeof(BoardManager).GetProperty(
+        "BoardStatePresentation",
+        Members
+    );
+    private static readonly Type? ExitType = typeof(BoardButton).Assembly.GetType(
+        "TheBazaar.ExitButton"
+    );
+    private static readonly FieldInfo? Platform = typeof(RerollButton).GetField(
+        "rerollPlatform",
+        Members
+    );
+    private static readonly FieldInfo? PriceTag = typeof(RerollButton).GetField(
+        "spawnPoint",
+        Members
+    );
+    private static readonly FieldInfo? Highlights = typeof(BoardButton).GetField(
+        "_highlightObjects",
+        Members
+    );
 
     public Component? ResolveExit()
     {
         try
         {
             var board = Singleton<BoardManager>.Instance;
-            if (board != null && ActiveButtons?.GetValue(board) is BoardButtonsManager buttons)
-                return
-                    ExitButton?.GetValue(buttons) is Behaviour exit
-                    && exit != null
-                    && exit.gameObject.activeInHierarchy
-                    && exit.isActiveAndEnabled
-                    ? exit
-                    : null;
+            if (board == null)
+                return null;
+            if (
+                ActiveButtons?.GetValue(board) is BoardButtonsManager buttons
+                && buttons != null
+                && ExitProperty?.GetValue(buttons) is Behaviour exit
+                && exit != null
+                && exit.isActiveAndEnabled
+            )
+                return exit;
+            if (
+                ExitType != null
+                && Presentation?.GetValue(board) is Component presentation
+                && presentation != null
+                && presentation.GetComponentInChildren(ExitType) is Behaviour fallback
+                && fallback != null
+                && fallback.isActiveAndEnabled
+            )
+                return fallback;
         }
         catch (Exception)
         { /* Optional across game versions. */
@@ -68,13 +105,10 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         return null;
     }
 
-    private static readonly System.Reflection.PropertyInfo? ActiveButtons =
-        typeof(BoardManager).GetProperty(
-            "ActiveBoardButtons",
-            System.Reflection.BindingFlags.Instance
-                | System.Reflection.BindingFlags.NonPublic
-                | System.Reflection.BindingFlags.Public
-        );
+    private static readonly PropertyInfo? ActiveButtons = typeof(BoardManager).GetProperty(
+        "ActiveBoardButtons",
+        Members
+    );
 
     internal static CardController? TryResolveCardController(string instanceId)
     {
@@ -222,6 +256,47 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
+    private static Bounds? RerollIcon(Component button, PanelBounds stall)
+    {
+        if (
+            BoardButtonFocus.Localized(Platform?.GetValue(button) as Renderer, stall)
+            is not { } bounds
+        )
+            return null;
+        if (
+            PriceTag?.GetValue(button) is RectTransform tag
+            && tag != null
+            && tag.gameObject.activeInHierarchy
+        )
+        {
+            var corners = new Vector3[4];
+            tag.GetWorldCorners(corners);
+            foreach (var corner in corners)
+                bounds.Encapsulate(corner);
+        }
+        return bounds;
+    }
+
+    private static Bounds? ExitIcon(Component button, PanelBounds stall)
+    {
+        Bounds? icon = null;
+        if (Highlights?.GetValue(button) is GameObject[] objects)
+            foreach (var obj in objects)
+                BoardButtonFocus.IncludeHighlight(ref icon, obj, stall);
+        return icon;
+    }
+
+    private static Component? FocusTarget(Component card, bool create)
+    {
+        if (card is not BoardButton)
+            return card;
+        if (!create)
+            return BoardButtonFocus.Find(card);
+        return card is RerollButton
+            ? BoardButtonFocus.Place(card, FullRunReplayStepKind.Reroll, RerollIcon)
+            : BoardButtonFocus.Place(card, FullRunReplayStepKind.ExitState, ExitIcon);
+    }
+
     public bool TryShowFocusIndicator(Component card)
     {
         try
@@ -229,7 +304,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
             var indicator = FocusIndicator.Instance;
             if (indicator == null || indicator.icon == null)
                 return false;
-            FocusIndicator.Show(card, FocusSide.Up);
+            FocusIndicator.Show(FocusTarget(card, true)!, FocusSide.Up);
             return IsFocusIndicatorShowing(card);
         }
         catch (Exception)
@@ -246,7 +321,8 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
             return indicator != null
                 && indicator.icon != null
                 && indicator.icon.gameObject.activeInHierarchy
-                && indicator._worldTarget == card;
+                && indicator._worldTarget != null
+                && indicator._worldTarget == FocusTarget(card, false);
         }
         catch (Exception)
         {

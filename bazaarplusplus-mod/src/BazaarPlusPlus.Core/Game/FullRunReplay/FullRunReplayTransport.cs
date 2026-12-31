@@ -87,7 +87,16 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
     public FullRunReplayAutoPlayController Auto { get; } = new();
     private FullRunReplayStudyController? study;
     public FullRunReplayStudyController Study =>
-        study ??= new(() => session.Snapshot, session.StepAt, Auto);
+        study ??= new(() => session.Snapshot, session.StepAt, Auto, SyncStoragePolicy);
+
+    private void SyncStoragePolicy()
+    {
+        session.SuppressUpcomingStorage = Study.Enabled
+            ? Study.ShouldSuppressUpcomingStorage
+            : null;
+        _ = ObserveAsync(session.SyncUpcomingStorageAsync());
+    }
+
     public FullRunReplayMode Mode =>
         Study.Enabled ? FullRunReplayMode.Quiz : FullRunReplayMode.Replay;
 
@@ -181,6 +190,7 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
     {
         Collapsed = false;
         Study.Reset();
+        session.SuppressUpcomingStorage = null;
         Auto.Pause();
         Drawer.Collapse();
         ScrubIndex = null;

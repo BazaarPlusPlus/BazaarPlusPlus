@@ -1305,11 +1305,12 @@ public sealed partial class FullRunReplayTests
         public TaskCompletionSource? CombatCleanup;
         public CancellationToken CombatToken;
         public int Exits;
-        public int Syncs;
+        public List<FullRunReplayStep?> StorageSteps { get; } = new();
+        public int Syncs => StorageSteps.Count;
 
         public Task SyncStorageAsync(FullRunReplayStep? step, CancellationToken ct = default)
         {
-            Syncs++;
+            StorageSteps.Add(step);
             return Task.CompletedTask;
         }
 
