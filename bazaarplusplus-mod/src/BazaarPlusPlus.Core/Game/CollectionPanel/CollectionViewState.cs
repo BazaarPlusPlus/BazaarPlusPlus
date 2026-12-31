@@ -140,6 +140,13 @@ public sealed class CollectionViewState
         return new CollectionOpenOutcome(render, selection, heroPreferenceFailure);
     }
 
+    // Unity may destroy the panel after localization has shut down.
+    public void ResetForDispose()
+    {
+        ResetSearchForLifecycle();
+        _isLoadingCatalog = false;
+    }
+
     // Build the closing render before clearing the loading flag so it reflects the state the panel closes with.
     public CollectionRenderOutcome Close()
     {

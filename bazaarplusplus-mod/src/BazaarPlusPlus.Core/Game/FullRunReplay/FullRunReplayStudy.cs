@@ -49,6 +49,16 @@ public static class FullRunReplayStudyClassifier
             );
 }
 
+public sealed record StudyFeedback(
+    string Headline,
+    string Score,
+    string Details = "",
+    bool Reveal = false,
+    bool Leave = false,
+    bool Reroll = false,
+    string? Confirm = null
+);
+
 public sealed class FullRunReplayStudyController(
     Func<FullRunReplayHudSnapshot> snapshot,
     Func<int, FullRunReplayStep?> stepAt,
@@ -308,22 +318,33 @@ public sealed class FullRunReplayStudyController(
         return true;
     }
 
-    public string? Preview(bool zh, bool touch, Func<string, string?> resolve)
+    public StudyFeedback? Feedback(bool zh, bool touch, Func<string, string?> resolve)
     {
         switch (State)
         {
             case StudyStepState.Inactive:
                 return null;
             case StudyStepState.Complete:
-                return Summary(zh);
+                return new(zh ? "跟打完成" : "Quiz complete", Score, Summary(zh));
             case StudyStepState.AwaitingGuess:
-                return touch
+                var prompt = touch
                     ? zh
-                        ? "轮到你决策：点卡牌预览后选择 / 刷新 / 离开"
-                        : "Your turn: tap a card to select, Reroll, or Leave"
+                        ? "点卡牌选择"
+                        : "Tap a card"
                     : zh
-                        ? "轮到你决策：点击棋盘卡牌 / 刷新 / 离开"
-                        : "Your turn: click a card, Reroll, or Leave";
+                        ? "点击卡牌选择"
+                        : "Click a card";
+                if (PendingCandidate is { } pick)
+                    return new(
+                        zh ? "确认选择" : "Confirm pick",
+                        Score,
+                        Confirm: (zh ? "选：" : "Pick: ")
+                            + (
+                                pick.TargetName
+                                ?? (pick.TargetInstanceId is { } id ? resolve(id) ?? id : null)
+                            )
+                    );
+                return new(prompt, Score, Reveal: true, Leave: CanLeave, Reroll: CanReroll);
         }
         var s = snapshot();
         var answer = answers[s.CurrentIndex];
@@ -332,9 +353,9 @@ public sealed class FullRunReplayStudyController(
         var namesOnly = answer.Verdict == Mismatch && guess?.Kind == step.Kind;
         var actual = CompactAction(step, zh, namesOnly, resolve);
         if (answer.Verdict == Reveal)
-            return zh ? $"答案：{actual}" : $"Answer: {actual}";
+            return new(zh ? "答案" : "Answer", Score, actual);
         if (answer.Verdict == Match)
-            return zh ? $"一致！原局也选了 {actual}" : $"Match! {actual}";
+            return new(zh ? "一致" : "Match", Score, actual);
         var yours = CompactAction(
             step with
             {
@@ -345,13 +366,19 @@ public sealed class FullRunReplayStudyController(
             namesOnly,
             id => guess.TargetName ?? resolve(id)
         );
-        if (answer.Verdict == OrderDifference)
-            return zh
-                ? $"顺序差异 · 原局先{actual}，稍后也选了{yours}"
-                : $"Order diff · Actual {actual} first, {yours} later";
-        return zh
-            ? $"不同 · 你选：{yours} ｜ 原局：{actual}"
-            : $"Miss · You: {yours} | Actual: {actual}";
+        var headline =
+            answer.Verdict == OrderDifference
+                ? zh
+                    ? "顺序差异"
+                    : "Order diff"
+                : zh
+                    ? "不同"
+                    : "Miss";
+        return new(
+            headline,
+            Score,
+            zh ? $"你选：{yours}\n原局：{actual}" : $"You: {yours}\nActual: {actual}"
+        );
     }
 
     private static string CompactAction(
@@ -383,10 +410,7 @@ public sealed class FullRunReplayStudyController(
 
     private string Summary(bool zh)
     {
-        var parts = new List<string>
-        {
-            zh ? $"跟打完成 · 命中 {Score}" : $"Quiz complete · {Score}",
-        };
+        var parts = new List<string>();
         foreach (
             var group in answers
                 .Values.Where(a => a.Verdict != Reveal)

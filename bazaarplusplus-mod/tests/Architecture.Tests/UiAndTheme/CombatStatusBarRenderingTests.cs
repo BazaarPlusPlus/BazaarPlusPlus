@@ -7,7 +7,7 @@ public sealed class CombatStatusBarRenderingTests
     [Theory]
     [InlineData("BazaarPlusPlus.Game.FullRunReplay.DesktopFullRunReplayHud")]
     [InlineData("BazaarPlusPlus.Mobile.FullRunReplay.TouchFullRunReplayHud")]
-    [InlineData("BazaarPlusPlus.Mobile.FullRunReplay.FullRunUpperRow")]
+    [InlineData("BazaarPlusPlus.Mobile.FullRunReplay.FullRunReplayCard")]
     public void Replay_action_labels_never_project_world_targets(string type)
     {
         foreach (var build in CompiledArtifacts.Builds)

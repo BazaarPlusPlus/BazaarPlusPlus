@@ -57,6 +57,29 @@ public sealed class CollectionViewStateTests
     private CollectionViewState CreateState() => new(grid, catalog, dayTiers, prefs);
 
     [Fact]
+    public void DisposeResetsPendingSearchAndLoadingAfterLocalizationShutdown()
+    {
+        var state = CreateState();
+        state.BeginCatalogLoad();
+        state.ToggleSearch();
+        state.SetSearchQuery("hook");
+        L.Reset();
+        try
+        {
+            state.ResetForDispose();
+        }
+        finally
+        {
+            L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
+        }
+        var model = state.Rebuild().Model;
+        Assert.False(model.IsLoading);
+        Assert.True(model.SearchExpanded);
+        Assert.Equal("", model.SearchQuery);
+        Assert.Null(state.TickSearch(1, false));
+    }
+
+    [Fact]
     public void Text_resolve_throws_when_L_is_not_installed()
     {
         L.Reset();

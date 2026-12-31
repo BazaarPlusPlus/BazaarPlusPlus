@@ -33,20 +33,16 @@ internal sealed class TouchFullRunReplayHud(
 
     private readonly FullRunReplayTransport transport = new(session, exit);
     private readonly FullRunLoading loading = new();
-    private FullRunUpperRow upper = null!;
+    private FullRunReplayCard card = null!;
     private readonly List<Image> frames = new();
     private readonly List<Image> ring = new();
     private readonly List<(Image Plate, bool Selected)> plates = new();
-    private RectTransform plaque = null!,
-        action = null!,
-        drawer = null!,
-        exitRect = null!,
-        track = null!,
-        firstRule = null!,
-        secondRule = null!;
+    private RectTransform panel = null!,
+        tab = null!,
+        exitRect = null!;
     private Image exitPlate = null!,
         exitIcon = null!;
-    private bool expanded;
+
     private GameObject? _root;
     private FullRunReplayHudKey? _layoutKey;
     private TouchRect? _clock;
@@ -68,22 +64,12 @@ internal sealed class TouchFullRunReplayHud(
     private TouchRect? _vault;
     private float _nextVaultCheck;
 
-    private Button _dayToggle = null!;
-    private TextMeshProUGUI _dayToggleLabel = null!;
-    private FullRunProgressBar _progress = null!;
-
-    private TextMeshProUGUI _count = null!;
-    private Button _prev = null!;
-    private Button _next = null!;
-    private TextMeshProUGUI _nextLabel = null!;
-
     internal TouchRect? ClockPanel => clockPanel();
 
     public bool TryCollapseDrawer() => transport.Drawer.TryCollapse();
 
     private bool IsPointerOverReplayHud(Vector2 point) =>
-        RectTransformUtility.RectangleContainsScreenPoint(plaque, point)
-        || RectTransformUtility.RectangleContainsScreenPoint(action, point)
+        RectTransformUtility.RectangleContainsScreenPoint(card.ActiveSurface, point)
         || RectTransformUtility.RectangleContainsScreenPoint(exitRect, point);
 
     public void Tick()
@@ -125,36 +111,34 @@ internal sealed class TouchFullRunReplayHud(
             SetSkin(port, art);
             relayout = true;
         }
-        if (relayout)
-        {
-            Place(TouchHudLayout.FullRunReplay(_metrics, gear, clock, vault), gear);
-            _layoutKey = key;
-            _clock = clock;
-        }
         if (!ReferenceEquals(_shown, snapshot))
             transport.UpdateDrawer(snapshot);
-        if (!ReferenceEquals(_shown, snapshot) || expanded != transport.Drawer.IsExpanded)
-        {
-            Bind(snapshot);
-            expanded = transport.Drawer.IsExpanded;
-            _shown = snapshot;
-        }
+        _shown = snapshot;
+        // A touch is read on release. Test the surface that received it before switching to the tab.
         if (
-            FullRunReplayStudyController.CanReadTouchInput(
+            !build
+            && FullRunReplayStudyController.CanReadTouchInput(
                 transport.Study.AwaitingGuess,
-                expanded,
+                transport.Drawer.IsExpanded,
                 port.OpenPanelId,
                 port.ReadNativeHud().HasPopup
-            ) && readTap(IsPointerOverReplayHud) is { } guess
+            )
+            && readTap(IsPointerOverReplayHud) is { } guess
         )
             transport.Study.Tap(guess, Time.unscaledTime, resolveCardName);
         var hint = transport.Study.TargetHint(_chinese, isVisible);
         updateNativeHighlight(hint);
-        upper.Tick(snapshot, hint);
-        _progress.Set(
-            ReplayTrack.Position(transport.ScrubIndex ?? snapshot.CurrentIndex, snapshot.TotalSteps)
-        );
-        _progress.Tick();
+        if (card.Tick(snapshot, hint) || relayout)
+        {
+            var layout = TouchHudLayout.FullRunReplay(_metrics, gear, clock, vault, card.Height);
+            TouchScreen.Place(panel, layout.Card);
+            TouchScreen.Place(tab, layout.CollapsedTab);
+            card.Fit(layout.Card.Width, layout.Card.Height);
+            if (relayout)
+                PlaceExit(layout, gear);
+            _layoutKey = key;
+            _clock = clock;
+        }
         transport.Tick(Time.unscaledDeltaTime);
     }
 
@@ -225,7 +209,11 @@ internal sealed class TouchFullRunReplayHud(
             port.IsAlive(rawArt.TagFrame) ? rawArt.TagFrame : null
         );
         _nextSkinCheck = Time.unscaledTime + SkinRetryInterval;
-        _skin = new NativeSkin(_builtArt, _plates, HistoryHeaderArtwork.TouchMultiplier(_metrics));
+        _skin = new NativeSkin(
+            _builtArt,
+            _plates,
+            HistoryHeaderArtwork.BorderPixels / HistoryHeaderArtwork.ButtonBorder
+        );
         foreach (var frame in frames)
         {
             frame.sprite = _builtArt.Frame;
@@ -233,46 +221,56 @@ internal sealed class TouchFullRunReplayHud(
         }
         foreach (var entry in plates)
             _skin.Select(entry.Plate, entry.Selected);
-        if (port.IsAlive(_dayToggle) && port.IsAlive(_builtArt.TagFrame))
-            _dayToggle.targetGraphic.GetComponent<Image>().sprite = _builtArt.TagFrame;
-        upper?.Shape(_builtArt.TagFrame);
-        upper?.RefreshSelection();
+        card?.Shape(_builtArt.TagFrame);
+        card?.RefreshSelection();
     }
 
     private void Build(FullRunReplayHudSnapshot snapshot, TMP_FontAsset font, TouchMetrics m)
     {
         _chinese = LanguageCodeMatcher.IsChinese(L.CurrentLanguageCode);
         _root = UiKit.CreateOverlayCanvas("BPP.FullRunReplay", SortingOrder);
-        plaque = Surface("Plaque");
-        action = Surface("Action");
-        drawer = Surface("DayDrawer");
-        BuildBottomPlaque(font, m, new(0, 0, m.Dp(620), m.MinTarget));
-        FullRunUpperRow.Control Button(RectTransform box, string text, Action tap)
+        panel = Surface("ReplayCard");
+        tab = Surface("EdgeTab");
+        FullRunReplayCard.Control Button(RectTransform box, string text, Action tap, bool primary)
         {
             var control = _skin!.Button(
-                box,
+                UiKit.Rect("Button", box, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero),
                 font,
                 Localize(text),
-                m.Sp(11),
-                m.Dp(1),
+                13,
+                1,
                 () => UiActions.Run("full_run.transport", tap)
             );
             control.Button.navigation = new Navigation { mode = Navigation.Mode.None };
-            StyleHudText(control.Label, m);
+            StyleHudText(control.Label);
             MobilePlatform.Port.CoverText(control.Label);
-            plates.Add((control.Background, false));
-            return new(control.Button, control.Label, on => _skin.Select(control.Background, on));
+            if (primary)
+                _skin.Select(control.Background, true);
+            plates.Add((control.Background, primary));
+            return new(
+                box,
+                control.Button,
+                control.Label,
+                on => _skin.Select(control.Background, on)
+            );
         }
         TextMeshProUGUI Text(RectTransform box)
         {
-            var text = Label(box, font, m.Sp(12), InGameTheme.Ink);
-            MobilePlatform.Port.SetWordWrapping(text, true);
-            text.maxVisibleLines = 1;
+            var text = UiKit.Text(
+                UiKit.Rect("Label", box, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero),
+                font,
+                "",
+                13,
+                TextAlignmentOptions.Center,
+                InGameTheme.Ink
+            );
+            text.richText = false;
+            StyleHudText(text);
             return text;
         }
-        upper = new(
-            action,
-            drawer,
+        card = new(
+            panel,
+            tab,
             transport,
             snapshot,
             _chinese,
@@ -280,10 +278,11 @@ internal sealed class TouchFullRunReplayHud(
             true,
             Button,
             Text,
+            MobilePlatform.Port.BindScrub,
             MobilePlatform.Port.CoverText,
             resolveCardName
         );
-        upper.Shape(_builtArt!.TagFrame);
+        card.Shape(_builtArt!.TagFrame);
         BuildExit();
     }
 
@@ -301,78 +300,6 @@ internal sealed class TouchFullRunReplayHud(
         frame.enabled = MobilePlatform.Port.IsAlive(frame.sprite);
         frames.Add(frame);
         return rect;
-    }
-
-    private void BuildBottomPlaque(TMP_FontAsset font, TouchMetrics m, TouchRect area)
-    {
-        var row = TouchHudLayout.FullRunRow(m, area);
-        var toggleRect = TouchScreen.Child("DayToggle", plaque, row.Toggle);
-        var toggleVisual = UiKit.Rect(
-            "Chip",
-            toggleRect,
-            Vector2.zero,
-            Vector2.one,
-            new(0, m.Dp(5)),
-            new(0, -m.Dp(5))
-        );
-        var togglePlate = _skin!.Tag(toggleVisual);
-        UiKit.HitArea(toggleRect);
-        _dayToggle = toggleRect.gameObject.AddComponent<Button>();
-        _dayToggle.targetGraphic = togglePlate;
-        _dayToggle.navigation = new Navigation { mode = Navigation.Mode.None };
-        UiActions.OnTap(
-            _dayToggle,
-            "full_run.days_toggle",
-            () => transport.Drawer.Toggle(session.Snapshot.DaySegments.Count)
-        );
-        _dayToggleLabel = Label(toggleVisual, font, m.Sp(13), InGameTheme.AccentBright);
-        _dayToggleLabel.text = "D1 · 0h ▲";
-
-        firstRule = Divider(plaque, row.LeftDivider);
-        secondRule = Divider(plaque, row.RightDivider);
-        track = TouchScreen.Child("Progress", plaque, row.Progress);
-        _progress = new FullRunProgressBar(
-            track,
-            m.Dp(1),
-            session.Snapshot,
-            transport,
-            MobilePlatform.Port.BindScrub
-        );
-        var countRect = TouchScreen.Child("Count", plaque, row.Count);
-        _count = Label(countRect, font, m.Sp(12), InGameTheme.InkMuted, TextAlignmentOptions.Right);
-
-        var prevRect = TouchScreen.Child("Previous", plaque, row.Previous);
-        var prevControl = _skin.Button(
-            prevRect,
-            font,
-            _chinese ? L.ResolveChinese("◀ 上一步") : "◀ Prev",
-            m.Sp(12),
-            m.Dp(4),
-            () => UiActions.Run("full_run.previous", transport.Previous)
-        );
-        prevControl.Button.navigation = new Navigation { mode = Navigation.Mode.None };
-        StyleHudText(prevControl.Label, m);
-        MobilePlatform.Port.CoverText(prevControl.Label);
-        plates.Add((prevControl.Background, false));
-        _prev = prevControl.Button;
-
-        var nextRect = TouchScreen.Child("Next", plaque, row.Next);
-        var nextControl = _skin.Button(
-            nextRect,
-            font,
-            _chinese ? L.ResolveChinese("下一步 ▶") : "Next ▶",
-            m.Sp(12),
-            m.Dp(4),
-            () => UiActions.Run("full_run.next", transport.Next)
-        );
-        nextControl.Button.navigation = new Navigation { mode = Navigation.Mode.None };
-        _skin.Select(nextControl.Background, selected: true);
-        nextControl.Label.color = InGameTheme.InkBright;
-        StyleHudText(nextControl.Label, m);
-        MobilePlatform.Port.CoverText(nextControl.Label);
-        plates.Add((nextControl.Background, true));
-        _next = nextControl.Button;
-        _nextLabel = nextControl.Label;
     }
 
     private void BuildExit()
@@ -393,27 +320,16 @@ internal sealed class TouchFullRunReplayHud(
         );
         exitIcon.sprite = _closeIcon!.Sprite;
         exitIcon.preserveAspect = true;
-        AddShadow(exitIcon.gameObject, _metrics);
+        AddShadow(exitIcon.gameObject, _metrics.Dp(1));
         var button = exitRect.gameObject.AddComponent<Button>();
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         button.targetGraphic = exitIcon;
         UiActions.OnTap(button, "full_run.exit", transport.Exit);
     }
 
-    private void Place(FullRunReplayHudLayout layout, TouchRect? gear)
+    private void PlaceExit(FullRunReplayHudLayout layout, TouchRect? gear)
     {
-        TouchScreen.Place(plaque, layout.Plaque);
-        TouchScreen.Place(action, layout.Action);
-        TouchScreen.Place(drawer, layout.Drawer);
         TouchScreen.Place(exitRect, layout.ExitButton);
-        var row = TouchHudLayout.FullRunRow(_metrics, layout.Plaque);
-        TouchScreen.Place(_dayToggle.GetComponent<RectTransform>(), row.Toggle);
-        TouchScreen.Place(firstRule, row.LeftDivider);
-        TouchScreen.Place(secondRule, row.RightDivider);
-        TouchScreen.Place(track, row.Progress);
-        TouchScreen.Place(_count.transform.parent.GetComponent<RectTransform>(), row.Count);
-        TouchScreen.Place(_prev.GetComponent<RectTransform>(), row.Previous);
-        TouchScreen.Place(_next.GetComponent<RectTransform>(), row.Next);
         var port = MobilePlatform.Port;
         var used = 0;
         var size = layout.ExitButton.Width;
@@ -456,72 +372,18 @@ internal sealed class TouchFullRunReplayHud(
         exitIcon.transform.SetAsLastSibling();
     }
 
-    private static RectTransform Divider(Transform parent, TouchRect area) =>
-        UiKit
-            .Fill(
-                TouchScreen.Child("Divider", parent, area),
-                InGameTheme.WithAlpha(InGameTheme.RuleStrong, .65f),
-                false
-            )
-            .rectTransform;
-
-    private TextMeshProUGUI Label(
-        Transform parent,
-        TMP_FontAsset font,
-        float fontSize,
-        Color color,
-        TextAlignmentOptions alignment = TextAlignmentOptions.Center
-    )
-    {
-        var label = UiKit.Text(
-            UiKit.Rect("Label", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero),
-            font,
-            "",
-            fontSize,
-            alignment,
-            color
-        );
-        label.richText = false;
-        label.overflowMode = TextOverflowModes.Ellipsis;
-        StyleHudText(label, _metrics);
-        return label;
-    }
-
-    private static void StyleHudText(TextMeshProUGUI label, TouchMetrics m)
+    private static void StyleHudText(TextMeshProUGUI label)
     {
         label.outlineColor = InGameTheme.Outline;
         label.outlineWidth = 0.18f;
-        AddShadow(label.gameObject, m);
+        AddShadow(label.gameObject, 1);
     }
 
-    private static void AddShadow(GameObject target, TouchMetrics m)
+    private static void AddShadow(GameObject target, float offset)
     {
         var shadow = target.AddComponent<Shadow>();
         shadow.effectColor = InGameTheme.WithAlpha(InGameTheme.Outline, 0.85f);
-        shadow.effectDistance = new Vector2(m.Dp(1), -m.Dp(1));
-    }
-
-    private void UpdateDayToggleLabel(FullRunReplayStep step)
-    {
-        _dayToggleLabel.text = FullRunReplayHudText.FormatDayToggle(
-            step,
-            session.Snapshot.DaySegments.Count > 0,
-            transport.Drawer.IsExpanded
-        );
-        MobilePlatform.Port.CoverText(_dayToggleLabel);
-    }
-
-    private void Bind(FullRunReplayHudSnapshot s)
-    {
-        UpdateDayToggleLabel(s.CurrentStep!);
-        _count.text = $"{s.StepNumber}/{Math.Max(0, s.TotalSteps)}";
-
-        _nextLabel.text = Localize(FullRunReplayHudText.FormatNextButton(s, _chinese));
-        MobilePlatform.Port.CoverText(_nextLabel);
-
-        _prev.interactable = s.CanStepPrev;
-        _next.interactable = s.CanStepNext || s.Phase.IsPlayingCombat();
-        _dayToggle.interactable = session.Snapshot.DaySegments.Count > 0 && s.CanNavigate;
+        shadow.effectDistance = new Vector2(offset, -offset);
     }
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;
@@ -537,8 +399,7 @@ internal sealed class TouchFullRunReplayHud(
         frames.Clear();
         plates.Clear();
         ring.Clear();
-        upper = null!;
-        _dayToggle = null!;
+        card = null!;
     }
 
     public void Dispose()

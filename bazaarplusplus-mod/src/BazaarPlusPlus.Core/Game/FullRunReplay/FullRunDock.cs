@@ -1,8 +1,6 @@
-using BazaarPlusPlus.Game.CombatStatusBar;
-
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
-// Screen pixels, bottom-left origin. The clock owns its placement, even during replay.
+// Screen pixels, bottom-left origin. Content height is in 1920 x 1080 reference units.
 public readonly record struct FullRunDock(
     float Left,
     float Bottom,
@@ -11,52 +9,36 @@ public readonly record struct FullRunDock(
     float Scale
 )
 {
-    public const float ReplayWidth = 620;
-    public const float ReplayHeight = 46;
-    public const float Gap = 8;
-    private const float MinimumRowWidth = 522; // Controls, 140-wide progress track, dividers, padding and gaps.
-
-    public const float DrawerGap = 6;
-    public const float ActionHeight = 30;
-    public const float DrawerHeight = 40;
-
-    public FullRunDock Upper(bool expanded) =>
-        this with
-        {
-            Bottom = Bottom + Height + DrawerGap * Scale,
-            Height = (expanded ? DrawerHeight : ActionHeight) * Scale,
-        };
+    public const float CardWidth = 336f;
 
     public static FullRunDock Place(
-        CombatStatusBarBounds? clock,
-        float center,
-        float bottom,
-        float right,
-        float scale
-    ) =>
-        Place(
-            clock ?? new CombatStatusBarBounds(center, bottom, 220 * scale, ReplayHeight * scale),
-            right,
-            scale
-        );
-
-    public static FullRunDock Place(
-        CombatStatusBarBounds clock,
-        float viewportRight,
-        float viewportScale
+        float x,
+        float y,
+        float width,
+        float height,
+        float contentHeight,
+        bool collapsed = false
     )
     {
-        var left = clock.Right + Gap * viewportScale;
-        var available = Math.Max(0, viewportRight - Gap * viewportScale - left);
-        var scale = Math.Min(viewportScale, clock.Height / ReplayHeight);
-        var width = Math.Min(ReplayWidth * scale, available);
-        // Give up track space first. Only shrink the controls if the row itself cannot fit.
-        return new(
-            left,
-            clock.Bottom,
-            width,
-            clock.Height,
-            Math.Min(scale, width / MinimumRowWidth)
-        );
+        var scale = Math.Min(width / 1920f, height / 1080f);
+        var anchor = y + height * .505f;
+        var floor = y + 12 * scale;
+        var ceiling = y + height - 120 * scale;
+        var w = collapsed
+            ? 44 * scale
+            : Math.Min(CardWidth * scale, Math.Max(220 * scale, width - 24 * scale));
+        var h = Math.Min((collapsed ? 112 : contentHeight) * scale, ceiling - floor);
+        var bottom = Math.Clamp(anchor - (collapsed ? h / 2 : h), floor, ceiling - h);
+        return new(x + width - (collapsed ? 0 : 16 * scale) - w, bottom, w, h, scale);
     }
+}
+
+public readonly record struct ReplayDayGrid(int Count)
+{
+    public const int Columns = 4;
+    public int Rows => (Count + Columns - 1) / Columns;
+    public int VisibleRows => Math.Min(4, Rows);
+
+    public int FirstRow(int index) =>
+        Math.Clamp(index / Columns - VisibleRows + 1, 0, Rows - VisibleRows);
 }

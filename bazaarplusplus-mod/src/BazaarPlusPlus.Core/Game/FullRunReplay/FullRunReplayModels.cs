@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using BazaarPlusPlus.Game.HistoryPanel.Data;
 using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
 
@@ -158,6 +159,11 @@ public sealed record FullRunReplayStep(
         return false;
     }
 
+    private static readonly Regex TierSuffix = new(
+        @"\s*[(（]\s*(?:Bronze|Silver|Gold|Diamond|Legendary|Legend|青铜|白银|黄金|钻石|传奇)\s*(?:[0-9]+|[IVXLCDM]+)?\s*[)）]\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    );
+
     public string FormatUpcomingAction(
         bool isChinese,
         Func<string, string?>? resolveCardName = null
@@ -189,14 +195,17 @@ public sealed record FullRunReplayStep(
         }
         if (Kind == PvpCombat && PvpBattle is { } pvp)
         {
-            var opponent = pvp.OpponentName ?? (isChinese ? "对手" : "Opponent");
+            var opponent = TierSuffix.Replace(pvp.OpponentName ?? "", "");
+            if (opponent.Length == 0)
+                opponent = isChinese ? "对手" : "Opponent";
             if (
                 pvp.OpponentHero?.Trim() is { Length: > 0 } hero
                 && !ContainsHeroName(opponent, hero)
             )
                 opponent += $" ({hero})";
             var result = Result(pvp.Result);
-            return Detail("PvP", "vs " + opponent) + (result.Length > 0 ? " · " + result : "");
+            return Detail("PvP", (isChinese ? "对战 " : "vs ") + opponent)
+                + (result.Length > 0 ? " · " + result : "");
         }
         return Kind switch
         {

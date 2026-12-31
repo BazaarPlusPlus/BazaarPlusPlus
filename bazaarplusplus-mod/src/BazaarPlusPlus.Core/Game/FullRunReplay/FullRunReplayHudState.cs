@@ -4,7 +4,7 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayPhase;
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
 /// <summary>
-/// Manages the collapsible Day Strip drawer for both Desktop and Mobile full-run replay HUDs.
+/// Manages the collapsible day grid drawer for both Desktop and Mobile full-run replay HUDs.
 /// Always starts collapsed by default and auto-collapses on day jump or combat playback start.
 /// </summary>
 public sealed class FullRunReplayDrawerState
@@ -20,8 +20,6 @@ public sealed class FullRunReplayDrawerState
         Collapse();
         return true;
     }
-
-    public bool ShowAction => !IsExpanded;
 
     public bool Toggle(int daySegmentCount)
     {
@@ -97,8 +95,22 @@ public static class FullRunReplayHudText
         var day = step.Day is { } d ? $"D{d}" : "D?";
         var hour = step.Hour is { } h ? $"{h}h" : "0h";
         var baseText = $"{day} · {hour}";
-        return hasDays ? baseText + (expanded ? " ▼" : " ▲") : baseText;
+        return hasDays ? baseText + (expanded ? " ▲" : " ▼") : baseText;
     }
+
+    public const string Collapse = "▶";
+
+    public static string Tab(int? day) =>
+        $"◀\nD{day?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}";
+
+    public static string Auto(bool playing, bool zh) =>
+        playing
+            ? zh
+                ? "|| 暂停"
+                : "|| Pause"
+            : zh
+                ? "▶ 自动"
+                : "▶ Auto";
 
     public static string FormatNextButton(FullRunReplayHudSnapshot snapshot, bool isChinese)
     {
@@ -112,7 +124,31 @@ public static class FullRunReplayHudText
     public static FullRunReplayActionBadge? StripBadge(
         FullRunReplayHudSnapshot s,
         FullRunReplayTargetHint? hint
-    ) => s.Phase == Ready && !s.IsCurrentStepPlayableCombat ? hint?.Badge : null;
+    )
+    {
+        if (s.Status != null || (s.Phase != Ready && !s.Phase.IsPlayingCombat()))
+            return null;
+        return PreviewStep(s)?.Kind switch
+        {
+            FullRunReplayStepKind.PvpCombat => new(FullRunReplayActionTag.Pvp, "PvP"),
+            FullRunReplayStepKind.PveCombat => new(FullRunReplayActionTag.Pve, "PvE"),
+            _ => s.Phase == Ready ? hint?.Badge : null,
+        };
+    }
+
+    private static FullRunReplayStep? PreviewStep(FullRunReplayHudSnapshot s) =>
+        !s.HasCompletedCurrentCombat
+        && s.CurrentStep?.Kind is FullRunReplayStepKind.PveCombat or FullRunReplayStepKind.PvpCombat
+            ? s.CurrentStep
+            : s.UpcomingStep;
+
+    public static string WithoutBadge(string text, FullRunReplayActionBadge? badge)
+    {
+        if (badge == null)
+            return text;
+        var separator = text.IndexOfAny(new[] { ':', '：' });
+        return separator > 0 ? text.Substring(separator + 1).TrimStart() : text;
+    }
 
     public static string FormatScrub(
         FullRunReplayStep target,
@@ -144,20 +180,9 @@ public static class FullRunReplayHudText
         }
         if (snapshot.Status is { } status)
             return FormatStatus(status, isChinese);
-        if (snapshot.CurrentStep is not { } step)
+        if (snapshot.CurrentStep == null)
             return string.Empty;
-        if (
-            snapshot.UpcomingStep == null
-            && !snapshot.IsCurrentStepPlayableCombat
-            && !snapshot.Phase.IsPlayingCombat()
-        )
-            return isChinese ? "对局结束" : "Run complete";
-        if (
-            !snapshot.HasCompletedCurrentCombat
-            && step.Kind is FullRunReplayStepKind.PveCombat or FullRunReplayStepKind.PvpCombat
-        )
-            return step.FormatUpcomingAction(isChinese);
-        return snapshot.UpcomingStep is { } upcoming
+        return PreviewStep(snapshot) is { } upcoming
                 ? upcoming.FormatUpcomingAction(isChinese, resolveCardName)
             : isChinese ? "对局结束"
             : "Run complete";

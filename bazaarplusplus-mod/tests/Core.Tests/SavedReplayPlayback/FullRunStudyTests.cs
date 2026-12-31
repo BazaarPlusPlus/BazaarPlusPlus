@@ -71,7 +71,8 @@ public sealed partial class FullRunReplayTests
             );
 
         public string? Hint => Study.TargetHint(false, _ => true)?.InstanceId;
-        public string? Text => Study.Preview(false, false, id => id == "id1" ? "Hook" : "Lens");
+        public StudyFeedback? Feedback =>
+            Study.Feedback(false, false, id => id == "id1" ? "Hook" : "Lens");
     }
 
     [Fact]
@@ -127,15 +128,18 @@ public sealed partial class FullRunReplayTests
         var q = new Quiz(SelectItem, SellCard);
         Assert.Equal("0/0", q.Study.Score);
         Assert.Null(q.Hint);
-        Assert.Equal("Your turn: click a card, Reroll, or Leave", q.Text);
         Assert.Equal(
-            "轮到你决策：点卡牌预览后选择 / 刷新 / 离开",
-            q.Study.Preview(true, true, _ => throw new Exception())
+            new StudyFeedback("Click a card", "0/0", Reveal: true, Leave: true, Reroll: true),
+            q.Feedback
+        );
+        Assert.Equal(
+            "点卡牌选择",
+            q.Study.Feedback(true, true, _ => throw new Exception())!.Headline
         );
         q.Study.SubmitGuess(new(SelectItem, "id1"));
         Assert.Equal(Match, q.Study.Verdict);
         Assert.Equal("id1", q.Hint);
-        Assert.Equal("Match! Buy Hook", q.Text);
+        Assert.Equal("Buy Hook", q.Feedback!.Details);
         Assert.False(q.Study.Tick(.75f));
         Assert.True(q.Study.Tick(.05f));
         Assert.False(q.Study.Tick(3));
@@ -143,7 +147,7 @@ public sealed partial class FullRunReplayTests
         q.Study.SubmitGuess(new(SelectItem, "id2", "Anchor"));
         Assert.Equal(Mismatch, q.Study.Verdict);
         Assert.Equal("id2", q.Hint);
-        Assert.Equal("Miss · You: Buy Anchor | Actual: Sell Lens", q.Text);
+        Assert.Equal("You: Buy Anchor\nActual: Sell Lens", q.Feedback!.Details);
         Assert.Equal(0, q.Study.Streak);
         Assert.False(q.Study.Tick(30));
         q.Go(0);
@@ -183,7 +187,7 @@ public sealed partial class FullRunReplayTests
         var q = new Quiz(SelectEncounter, SelectItem, SellCard, SelectSkill, ExitState, EndRun);
         string Preview()
         {
-            var text = q.Study.Preview(
+            var feedback = q.Study.Feedback(
                 zh,
                 false,
                 id =>
@@ -196,34 +200,45 @@ public sealed partial class FullRunReplayTests
                         _ => null,
                     }
             );
-            Assert.NotNull(text);
-            Assert.DoesNotContain(text, c => "✓✗≈⏸●".Contains(c));
+            Assert.NotNull(feedback);
+            var text = feedback.Headline + "\n" + feedback.Details;
+            foreach (var open in new[] { true, false })
+            {
+                var controls =
+                    FullRunReplayHudText.FormatDayToggle(q.Steps[0], true, open)
+                    + FullRunReplayHudText.Auto(open, zh)
+                    + FullRunReplayHudText.Collapse
+                    + FullRunReplayHudText.Tab(7)
+                    + FullRunReplayHudText.FormatNextButton(q.Snapshot, zh);
+                Assert.DoesNotContain(controls, c => "✓✗≈⏸●▸◂▾▴".Contains(c));
+            }
+            Assert.DoesNotContain(text, c => "✓✗≈⏸●▸◂▾▴".Contains(c));
             return text;
         }
 
         q.Study.SubmitGuess(new(SelectEncounter, "other", "Ande"));
         Assert.Equal(
-            zh ? "不同 · 你选：Ande ｜ 原局：Curio" : "Miss · You: Ande | Actual: Curio",
+            zh ? "不同\n你选：Ande\n原局：Curio" : "Miss\nYou: Ande\nActual: Curio",
             Preview()
         );
         q.Go(1);
         q.Study.SubmitGuess(new(SellCard, "id3"));
         Assert.Equal(
             zh
-                ? "顺序差异 · 原局先买 Hook，稍后也选了卖 Saw"
-                : "Order diff · Actual Buy Hook first, Sell Saw later",
+                ? "顺序差异\n你选：卖 Saw\n原局：买 Hook"
+                : "Order diff\nYou: Sell Saw\nActual: Buy Hook",
             Preview()
         );
         q.Go(2);
         q.Study.SubmitGuess(new(SellCard, "id3"));
-        Assert.Equal(zh ? "一致！原局也选了 卖 Saw" : "Match! Sell Saw", Preview());
+        Assert.Equal(zh ? "一致\n卖 Saw" : "Match\nSell Saw", Preview());
         q.Go(3);
         q.Study.RevealAnswer();
-        Assert.Equal(zh ? "答案：技能 Lens" : "Answer: Skill Lens", Preview());
+        Assert.Equal(zh ? "答案\n技能 Lens" : "Answer\nSkill Lens", Preview());
         q.Go(4);
         q.Study.SubmitGuess(new(Reroll, null));
         Assert.Equal(
-            zh ? "不同 · 你选：刷新 ｜ 原局：离开" : "Miss · You: Reroll | Actual: Leave",
+            zh ? "不同\n你选：刷新\n原局：离开" : "Miss\nYou: Reroll\nActual: Leave",
             Preview()
         );
         q.Go(6);
@@ -237,7 +252,7 @@ public sealed partial class FullRunReplayTests
         q.Study.RevealAnswer();
         Assert.Equal(Reveal, q.Study.Verdict);
         Assert.Equal("id1", q.Hint);
-        Assert.Equal("Answer: Skill Hook", q.Text);
+        Assert.Equal("Skill Hook", q.Feedback!.Details);
         Assert.Equal(1, q.Study.Revealed);
         Assert.Equal(0, q.Study.Wrong);
         Assert.Equal(0, q.Study.Answered);
@@ -258,8 +273,8 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(0, q.Study.Wrong);
         Assert.Equal(1, q.Study.Streak);
         Assert.Equal("id2", q.Hint);
-        Assert.Contains("Buy Lens first", q.Text);
-        Assert.Contains("Saw later", q.Text);
+        Assert.Contains("Actual: Buy Lens", q.Feedback!.Details);
+        Assert.Contains(kind == SellCard ? "You: Sell Saw" : "You: Buy Saw", q.Feedback!.Details);
         Assert.False(q.Study.Tick(12));
     }
 
@@ -288,6 +303,10 @@ public sealed partial class FullRunReplayTests
         q.Study.Tap(first, 1, _ => null);
         q.Study.Tap(first, 1.46f, _ => null);
         Assert.Equal(first, q.Study.PendingCandidate);
+        Assert.Equal(
+            new StudyFeedback("Confirm pick", "0/0", Confirm: "Pick: Lens"),
+            q.Study.Feedback(false, true, _ => "Lens")
+        );
         q.Study.Tap(first, 1.9f, _ => null);
         Assert.Equal(Match, q.Study.Verdict);
         Assert.Null(q.Study.PendingCandidate);
@@ -342,13 +361,14 @@ public sealed partial class FullRunReplayTests
         q.Go(7);
         q.Study.SubmitGuess(new(ExitState, null));
         q.Go(9);
+        Assert.Equal("5/7 · 71%", q.Feedback!.Score);
         Assert.Equal(
-            "Quiz complete · 5/7 · 71% · Encounters 1/1 · Items 1/2 · Skills 1/1 · Sell/Upgrade 0/1 · Reroll/Leave 2/2",
-            q.Text
+            "Encounters 1/1 · Items 1/2 · Skills 1/1 · Sell/Upgrade 0/1 · Reroll/Leave 2/2",
+            q.Feedback!.Details
         );
         Assert.Equal(
-            "跟打完成 · 命中 5/7 · 71% · 遭遇 1/1 · 买拿 1/2 · 技能 1/1 · 卖/强化 0/1 · 刷新/离开 2/2",
-            q.Study.Preview(true, true, _ => null)
+            "遭遇 1/1 · 买拿 1/2 · 技能 1/1 · 卖/强化 0/1 · 刷新/离开 2/2",
+            q.Study.Feedback(true, true, _ => null)!.Details
         );
     }
 
@@ -398,6 +418,7 @@ public sealed partial class FullRunReplayTests
         Assert.False(q.Study.CanReroll);
         q.Steps[0] = q.Steps[0] with { StateName = "Choice" };
         q.Go(0);
+        Assert.Equal(new StudyFeedback("Click a card", "0/0", Reveal: true), q.Feedback);
         Assert.False(q.Study.CanLeave);
         Assert.False(q.Study.CanReroll);
     }
