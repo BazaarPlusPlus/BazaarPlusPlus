@@ -59,7 +59,8 @@ public sealed record StudyFeedback(
 public sealed class FullRunReplayStudyController(
     Func<FullRunReplayHudSnapshot> snapshot,
     Func<int, FullRunReplayStep?> stepAt,
-    FullRunReplayAutoPlayController auto
+    FullRunReplayAutoPlayController auto,
+    Action? onStoragePolicyChanged = null
 )
 {
     private sealed record Answer(
@@ -93,8 +94,19 @@ public sealed class FullRunReplayStudyController(
         bool hasPopup
     ) => awaitingGuess && !drawerExpanded && openPanelId == null && !hasPopup;
 
+    public static bool IsMonsterChoice(FullRunReplayStep? step) =>
+        step is { Kind: PveCombat, Command: "SendSelectEncounter" }
+        && !string.IsNullOrWhiteSpace(step.TargetInstanceId);
+
+    private static FullRunReplayStepKind DecisionKind(FullRunReplayStep step) =>
+        IsMonsterChoice(step) ? SelectEncounter : step.Kind;
+
+    public bool ShouldSuppressUpcomingStorage(int currentIndex, FullRunReplayStep? upcoming) =>
+        Enabled && IsDecisionStep(upcoming) && !answers.ContainsKey(currentIndex);
+
     public static bool IsDecisionStep(FullRunReplayStep? step) =>
-        step?.Kind
+        IsMonsterChoice(step)
+        || step?.Kind
             is SelectEncounter
                 or SelectItem
                 or SelectSkill
@@ -159,6 +171,7 @@ public sealed class FullRunReplayStudyController(
         CancelPending();
         auto.StudyActive = enabled;
         auto.Pause();
+        onStoragePolicyChanged?.Invoke();
     }
 
     internal void Reset()
@@ -239,8 +252,9 @@ public sealed class FullRunReplayStudyController(
     private void Record(FullRunReplayStudyVerdict verdict, FullRunReplayStudyGuess? guess)
     {
         var s = snapshot();
-        answers.Add(s.CurrentIndex, new(verdict, guess, s.UpcomingStep!.Kind));
+        answers.Add(s.CurrentIndex, new(verdict, guess, DecisionKind(s.UpcomingStep!)));
         CancelPending();
+        onStoragePolicyChanged?.Invoke();
     }
 
     private static bool Matches(
@@ -249,9 +263,10 @@ public sealed class FullRunReplayStudyController(
         Func<string, string?>? resolve
     )
     {
-        if (actual.Kind != guess.Kind)
+        var kind = DecisionKind(actual);
+        if (kind != guess.Kind)
             return false;
-        if (actual.Kind is Reroll or ExitState)
+        if (kind is Reroll or ExitState)
             return true;
         if (
             string.IsNullOrWhiteSpace(actual.TargetInstanceId)
@@ -261,7 +276,7 @@ public sealed class FullRunReplayStudyController(
         if (actual.TargetInstanceId == guess.TargetInstanceId)
             return true;
         // Only interchangeable offers on the live board, never two different owned items.
-        if (actual.Kind is SellCard or CommitToPedestal || resolve == null)
+        if (kind is SellCard or CommitToPedestal || resolve == null)
             return false;
         var name = resolve(actual.TargetInstanceId)?.Trim();
         return !string.IsNullOrEmpty(name)
@@ -359,7 +374,7 @@ public sealed class FullRunReplayStudyController(
         var answer = answers[s.CurrentIndex];
         var step = s.UpcomingStep!;
         var guess = answer.Guess;
-        var namesOnly = answer.Verdict == Mismatch && guess?.Kind == step.Kind;
+        var namesOnly = answer.Verdict == Mismatch && guess?.Kind == DecisionKind(step);
         var actual = CompactAction(step, zh, namesOnly, resolve);
         if (answer.Verdict == Reveal)
             return new(zh ? "答案" : "Answer", Score, actual);
@@ -405,9 +420,10 @@ public sealed class FullRunReplayStudyController(
         Func<string, string?> resolve
     )
     {
-        if (ButtonName(step.Kind, zh) is { } button)
+        var kind = DecisionKind(step);
+        if (ButtonName(kind, zh) is { } button)
             return button;
-        var verb = step.Kind switch
+        var verb = kind switch
         {
             SelectEncounter => zh ? "选" : "Pick",
             SelectItem when step.IsLoot => zh ? "拾取" : "Loot",

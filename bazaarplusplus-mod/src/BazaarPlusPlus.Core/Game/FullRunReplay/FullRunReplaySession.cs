@@ -441,15 +441,29 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         guard = null;
     }
 
-    private async Task SetReadyAsync(FullRunReplayStatus? error = null)
+    internal Func<int, FullRunReplayStep?, bool>? SuppressUpcomingStorage { get; set; }
+
+    public Task SyncUpcomingStorageAsync(CancellationToken ct = default) =>
+        RunReadyAsync(() => SyncStorageAsync(ct));
+
+    private Task SyncStorageAsync(CancellationToken ct)
     {
         var steps = timeline!.Steps;
+        var upcoming = index + 1 < steps.Count ? steps[index + 1] : null;
+        return host.SyncStorageAsync(
+            SuppressUpcomingStorage?.Invoke(index, upcoming) == true ? null : upcoming,
+            ct
+        );
+    }
+
+    private async Task SetReadyAsync(FullRunReplayStatus? error = null)
+    {
         if (exiting)
             return;
         await host.FlushPendingBoardAsync(CancellationToken.None);
         if (exiting)
             return;
-        await host.SyncStorageAsync(index + 1 < steps.Count ? steps[index + 1] : null);
+        await SyncStorageAsync(CancellationToken.None);
         if (!exiting)
             Publish(Ready, error);
     }

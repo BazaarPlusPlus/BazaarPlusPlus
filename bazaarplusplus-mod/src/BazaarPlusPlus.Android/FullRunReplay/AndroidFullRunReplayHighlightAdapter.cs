@@ -1,10 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
 using BazaarPlusPlus.Game.FullRunReplay;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using Il2Cpp;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppTheBazaar;
 using Il2CppTheBazaar.Game.Cards;
 using Il2CppTheBazaar.Inputs.Navigation;
 using UnityEngine;
+using PanelBounds = BazaarPlusPlus.Game.FullRunReplay.FullRunBoardButtonAnchor.Bounds;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
@@ -54,7 +57,23 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
 
     public Component? ResolveReroll() => ActiveButton(ActiveButtons()?.Reroll);
 
-    public Component? ResolveExit() => ActiveButton(ActiveButtons()?.Exit);
+    public Component? ResolveExit()
+    {
+        try
+        {
+            if (ActiveButton(ActiveButtons()?.Exit) is { } exit)
+                return exit;
+            var board = BoardManager.Instance;
+            var presentation = IsUnityAlive(board) ? board.BoardStatePresentation : null;
+            return IsUnityAlive(presentation)
+                ? ActiveButton(presentation.GetComponentInChildren<ExitButton>())
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     internal static CardController? TryResolveCardController(string instanceId)
     {
@@ -255,6 +274,47 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         catch (Exception) { }
     }
 
+    private static Bounds? RerollIcon(Component button, PanelBounds stall)
+    {
+        var reroll = button.TryCast<RerollButton>();
+        if (
+            !IsUnityAlive(reroll)
+            || !IsUnityAlive(reroll.rerollPlatform)
+            || BoardButtonFocus.Localized(reroll.rerollPlatform, stall) is not { } bounds
+        )
+            return null;
+        var tag = reroll.spawnPoint;
+        if (IsUnityAlive(tag) && tag.gameObject.activeInHierarchy)
+        {
+            var corners = new Il2CppStructArray<Vector3>(4L);
+            tag.GetWorldCorners(corners);
+            foreach (var corner in corners)
+                bounds.Encapsulate(corner);
+        }
+        return bounds;
+    }
+
+    private static Bounds? ExitIcon(Component button, PanelBounds stall)
+    {
+        Bounds? icon = null;
+        if (button.TryCast<BoardButton>()?._highlightObjects is { WasCollected: false } objects)
+            foreach (var obj in objects)
+                if (IsUnityAlive(obj))
+                    BoardButtonFocus.IncludeHighlight(ref icon, obj, stall);
+        return icon;
+    }
+
+    private static Component? FocusTarget(Component card, bool create)
+    {
+        if (card.TryCast<BoardButton>() == null)
+            return card;
+        if (!create)
+            return BoardButtonFocus.Find(card);
+        return card.TryCast<RerollButton>() != null
+            ? BoardButtonFocus.Place(card, FullRunReplayStepKind.Reroll, RerollIcon)
+            : BoardButtonFocus.Place(card, FullRunReplayStepKind.ExitState, ExitIcon);
+    }
+
     public bool TryShowFocusIndicator(Component card)
     {
         try
@@ -262,7 +322,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
             var indicator = FocusIndicator.Instance;
             if (!IsUnityAlive(indicator) || !IsUnityAlive(indicator.icon))
                 return false;
-            FocusIndicator.Show(card, FocusSide.Up);
+            FocusIndicator.Show(FocusTarget(card, true)!, FocusSide.Up);
             return IsFocusIndicatorShowing(card);
         }
         catch (Exception)
@@ -280,9 +340,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
                 && IsUnityAlive(indicator.icon)
                 && IsUnityAlive(indicator.icon.gameObject)
                 && indicator.icon.gameObject.activeInHierarchy
-                && IsUnityAlive(indicator._worldTarget)
-                && IsUnityAlive(card)
-                && indicator._worldTarget.Pointer == card.Pointer;
+                && IsSameCard(indicator._worldTarget, FocusTarget(card, false));
         }
         catch (Exception)
         {

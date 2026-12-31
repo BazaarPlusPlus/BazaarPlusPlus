@@ -127,6 +127,12 @@ public static class FullRunReplayHudText
         return isChinese ? "下一步 ▶" : "Next ▶";
     }
 
+    public static FullRunReplayActionBadge? CardBadge(
+        FullRunReplayActionBadge? badge,
+        StudyFeedback? feedback,
+        int? scrubIndex
+    ) => feedback == null && scrubIndex == null ? badge : null;
+
     public static FullRunReplayActionBadge? StripBadge(
         FullRunReplayHudSnapshot s,
         FullRunReplayTargetHint? hint

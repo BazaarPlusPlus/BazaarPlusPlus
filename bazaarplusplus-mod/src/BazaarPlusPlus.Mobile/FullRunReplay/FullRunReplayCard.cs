@@ -403,7 +403,7 @@ internal sealed class FullRunReplayCard
         var height = BindWell(
             feedback,
             description,
-            feedback == null && scrub == null ? current : null
+            FullRunReplayHudText.CardBadge(current, feedback, scrub)
         );
         Row(inset, y, height, pad);
         y += height;
