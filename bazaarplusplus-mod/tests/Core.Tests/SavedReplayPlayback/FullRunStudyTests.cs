@@ -129,14 +129,6 @@ public sealed partial class FullRunReplayTests
         Assert.Equal("0/0", q.Study.Score);
         Assert.Null(q.Hint);
         Assert.True(q.Study.CanReveal);
-        Assert.Equal(
-            new StudyFeedback("Click a card", "0/0", Leave: true, Reroll: true),
-            q.Feedback
-        );
-        Assert.Equal(
-            "点卡牌选择",
-            q.Study.Feedback(true, true, _ => throw new Exception())!.Headline
-        );
         q.Study.SubmitGuess(new(SelectItem, "id1"));
         Assert.Equal(Match, q.Study.Verdict);
         Assert.Equal("id1", q.Hint);
@@ -158,6 +150,61 @@ public sealed partial class FullRunReplayTests
         Assert.Equal("1/2 · 50%", q.Study.Score);
         Assert.Equal(1, q.Study.Wrong);
         Assert.Equal(0, q.Study.Revealed);
+    }
+
+    [Theory]
+    [InlineData(false, false, "Your move", "Click a card, Reroll, or Leave")]
+    [InlineData(false, true, "Your move", "Tap a card, Reroll, or Leave")]
+    [InlineData(true, false, "轮到你决策", "点棋盘卡牌、刷新或离开")]
+    [InlineData(true, true, "轮到你决策", "点棋盘卡牌、刷新或离开")]
+    public void ShopQuizGuidesBoardInput(bool zh, bool touch, string headline, string details)
+    {
+        var q = new Quiz(SelectItem);
+        var feedback = q.Study.Feedback(zh, touch, _ => throw new Exception())!;
+        Assert.DoesNotContain(feedback.Headline + feedback.Details, c => "✓✗≈⏸●▸◂▾▴".Contains(c));
+        Assert.Equal(new StudyFeedback(headline, "0/0", details), feedback);
+    }
+
+    [Theory]
+    [InlineData(Reroll, "Pick: Reroll", "选：刷新")]
+    [InlineData(ExitState, "Pick: Leave", "选：离开")]
+    public void StudyTouchConfirmsBoardButtonWithoutCardId(
+        FullRunReplayStepKind kind,
+        string en,
+        string zh
+    )
+    {
+        var q = new Quiz(kind);
+        q.Steps[1] = q.Steps[1] with { TargetInstanceId = null };
+        q.Go(0);
+        q.Study.Tap(new(kind, null), 1, _ => throw new Exception());
+        Assert.True(q.Study.AwaitingGuess);
+        Assert.Equal(en, q.Study.Feedback(false, true, _ => throw new Exception())!.Confirm);
+        Assert.Equal(zh, q.Study.Feedback(true, true, _ => throw new Exception())!.Confirm);
+        q.Study.Confirm(_ => throw new Exception());
+        Assert.Equal(Match, q.Study.Verdict);
+        Assert.Null(q.Study.PendingCandidate);
+    }
+
+    [Theory]
+    [InlineData(false, "LEAVE")]
+    [InlineData(true, "离开")]
+    public void ReplayAndRevealedQuizShareLeaveBadge(bool zh, string label)
+    {
+        var q = new Quiz(ExitState);
+        q.Steps[1] = q.Steps[1] with { TargetInstanceId = null };
+        q.Go(0);
+        var hint = FullRunReplayTargetHint.From(q.Steps[1], zh);
+        Assert.NotNull(hint);
+        Assert.Equal(ExitState, hint.Value.Kind);
+        Assert.Null(hint.Value.InstanceId);
+        Assert.Equal(
+            new FullRunReplayActionBadge(FullRunReplayActionTag.Leave, label),
+            hint.Value.Badge
+        );
+        Assert.Equal(hint, q.Snapshot.TargetHint(zh));
+        q.Study.RevealAnswer();
+        Assert.Equal(hint, q.Study.TargetHint(zh, _ => true));
     }
 
     [Fact]
@@ -430,8 +477,6 @@ public sealed partial class FullRunReplayTests
             var feedback = q.Study.Feedback(zh, false, _ => null)!;
             Assert.Equal(zh ? "点击卡牌选择" : "Click a card", feedback.Headline);
             Assert.Equal("0/0", feedback.Score);
-            Assert.False(feedback.Leave);
-            Assert.False(feedback.Reroll);
             Assert.Null(feedback.Confirm);
             Assert.Contains(zh ? "揭晓" : "Reveal", feedback.Details);
             Assert.DoesNotContain(feedback.Details, c => "✓✗≈⏸●▸◂▾▴".Contains(c));

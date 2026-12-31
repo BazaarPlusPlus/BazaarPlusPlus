@@ -53,8 +53,6 @@ public sealed record StudyFeedback(
     string Headline,
     string Score,
     string Details = "",
-    bool Leave = false,
-    bool Reroll = false,
     string? Confirm = null
 );
 
@@ -147,9 +145,7 @@ public sealed class FullRunReplayStudyController(
         {
             if (State != StudyStepState.Answered)
                 return null;
-            return s.UpcomingStep?.Kind == ExitState
-                ? new(ExitState, null, chinese ? "离开" : "Leave")
-                : s.TargetHint(chinese);
+            return s.TargetHint(chinese);
         }
         return s.TargetHint(chinese, visible);
     }
@@ -331,30 +327,33 @@ public sealed class FullRunReplayStudyController(
             case StudyStepState.Complete:
                 return new(zh ? "跟打完成" : "Quiz complete", Score, Summary(zh));
             case StudyStepState.AwaitingGuess:
-                var prompt = touch
-                    ? zh
-                        ? "点卡牌选择"
-                        : "Tap a card"
-                    : zh
-                        ? "点击卡牌选择"
-                        : "Click a card";
                 if (PendingCandidate is { } pick)
+                {
+                    var name =
+                        ButtonName(pick.Kind, zh)
+                        ?? pick.TargetName
+                        ?? (pick.TargetInstanceId is { } id ? resolve(id) ?? id : null);
                     return new(
                         zh ? "确认选择" : "Confirm pick",
                         Score,
-                        Confirm: (zh ? "选：" : "Pick: ")
-                            + (
-                                pick.TargetName
-                                ?? (pick.TargetInstanceId is { } id ? resolve(id) ?? id : null)
-                            )
+                        Confirm: (zh ? "选：" : "Pick: ") + name
                     );
-                var leave = CanLeave;
-                var reroll = CanReroll;
-                var hint =
-                    leave || reroll ? ""
-                    : zh ? "也可以点下方「揭晓」"
-                    : "Or use Reveal below";
-                return new(prompt, Score, hint, Leave: leave, Reroll: reroll);
+                }
+                if (CanLeave || CanReroll)
+                    return new(
+                        zh ? "轮到你决策" : "Your move",
+                        Score,
+                        zh ? "点棋盘卡牌、刷新或离开"
+                            : touch ? "Tap a card, Reroll, or Leave"
+                            : "Click a card, Reroll, or Leave"
+                    );
+                return new(
+                    touch
+                        ? (zh ? "点卡牌选择" : "Tap a card")
+                        : (zh ? "点击卡牌选择" : "Click a card"),
+                    Score,
+                    zh ? "也可以点下方「揭晓」" : "Or use Reveal below"
+                );
         }
         var s = snapshot();
         var answer = answers[s.CurrentIndex];
@@ -391,6 +390,14 @@ public sealed class FullRunReplayStudyController(
         );
     }
 
+    private static string? ButtonName(FullRunReplayStepKind kind, bool zh) =>
+        kind switch
+        {
+            Reroll => zh ? "刷新" : "Reroll",
+            ExitState => zh ? "离开" : "Leave",
+            _ => null,
+        };
+
     private static string CompactAction(
         FullRunReplayStep step,
         bool zh,
@@ -398,10 +405,8 @@ public sealed class FullRunReplayStudyController(
         Func<string, string?> resolve
     )
     {
-        if (step.Kind == Reroll)
-            return zh ? "刷新" : "Reroll";
-        if (step.Kind == ExitState)
-            return zh ? "离开" : "Leave";
+        if (ButtonName(step.Kind, zh) is { } button)
+            return button;
         var verb = step.Kind switch
         {
             SelectEncounter => zh ? "选" : "Pick",
