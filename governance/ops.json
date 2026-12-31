@@ -958,6 +958,30 @@
       "expiresAt": null
     },
     {
+      "name": "WEBHOOK_RATE_LIMITER",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
+      "name": "WEBHOOK_CHALLENGE_RATE_LIMITER",
+      "kind": "worker-runtime-binding",
+      "tier": "O1",
+      "owner": "platform",
+      "permissions": "binding metadata only",
+      "concurrency": "worker-scoped",
+      "retention": "runtime-managed",
+      "slo": "binding present",
+      "pairedWith": [],
+      "expiresAt": null
+    },
+    {
       "name": "JOBS",
       "kind": "worker-runtime-binding",
       "tier": "O1",

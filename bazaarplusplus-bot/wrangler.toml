@@ -13,3 +13,13 @@ enabled = true
 [[queues.producers]]
 binding = "JOBS"
 queue = "bazaarplusplus-bot-jobs"
+
+[[ratelimits]]
+name = "WEBHOOK_RATE_LIMITER"
+namespace_id = "2001"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "WEBHOOK_CHALLENGE_RATE_LIMITER"
+namespace_id = "2002"
+simple = { limit = 10, period = 60 }

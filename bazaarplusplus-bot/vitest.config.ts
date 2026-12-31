@@ -16,10 +16,8 @@ export default defineConfig({
       {
         plugins: [
           cloudflareTest(async () => ({
-            main: './src/webhook.ts',
+            wrangler: { configPath: './wrangler.toml' },
             miniflare: {
-              compatibilityDate: '2026-08-02',
-              compatibilityFlags: ['nodejs_compat'],
               d1Databases: ['DB'],
               isolatedStorage: true,
               bindings: {

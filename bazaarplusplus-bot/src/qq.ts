@@ -20,15 +20,23 @@ function privateKey(secret: string) {
 export function signature(secret: string, value: string): string {
   return sign(null, Buffer.from(value), privateKey(secret)).toString('hex');
 }
+export function freshTimestamp(value: unknown, nowMs: number): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{10}$/.test(value) &&
+    Math.abs(Number(value) * 1000 - nowMs) <= 300_000
+  );
+}
 export function validSignature(
   secret: string,
   headers: Headers,
-  body: string
+  body: string,
+  nowMs = Date.now()
 ): boolean {
   const sig = headers.get('X-Signature-Ed25519') ?? '';
   const timestamp = headers.get('X-Signature-Timestamp');
   return (
-    !!timestamp &&
+    freshTimestamp(timestamp, nowMs) &&
     /^[0-9a-f]{128}$/i.test(sig) &&
     verify(
       null,

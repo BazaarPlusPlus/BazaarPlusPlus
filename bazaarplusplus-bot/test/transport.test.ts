@@ -32,10 +32,26 @@ test('matches QQ official challenge and signature vectors', () => {
       '87befc99c42c651b3aac0278e71ada338433ae26fcb24307bdc5ad38c1adc2d01bcfcadc0842edac85e85205028a1132afe09280305f13aa6909ffc2d652c706'
   });
   expect(
-    validSignature('DG5g3B4j9X2KOErG', headers, 'Arq0D5A61EgUu4OxUvOp')
+    validSignature(
+      'DG5g3B4j9X2KOErG',
+      headers,
+      'Arq0D5A61EgUu4OxUvOp',
+      1725442341000
+    )
   ).toBe(true);
-  expect(validSignature('DG5g3B4j9X2KOErG', headers, '{}')).toBe(false);
+  expect(validSignature('DG5g3B4j9X2KOErG', headers, '{}', 1725442341000)).toBe(
+    false
+  );
 });
+function signedHeaders(
+  body: string,
+  timestamp = String(Math.floor(Date.now() / 1000))
+) {
+  return new Headers({
+    'X-Signature-Timestamp': timestamp,
+    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, timestamp + body)
+  });
+}
 test('ACKs after queue acceptance and rejects unsigned events', async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const bindings = { ...env, JOBS: { send } as unknown as Queue<Job> };
@@ -50,10 +66,7 @@ test('ACKs after queue acceptance and rejects unsigned events', async () => {
       timestamp: new Date().toISOString()
     }
   });
-  const headers = new Headers({
-    'X-Signature-Timestamp': '123',
-    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '123' + body)
-  });
+  const headers = signedHeaders(body);
   expect(
     (
       await webhook.fetch(
@@ -271,7 +284,8 @@ test('a late 401 cancels its body and reuses the token refreshed by another requ
   });
 });
 
-test('webhook enqueues group membership events and parses Unix or ISO timestamps', async () => {
+test('webhook enqueues group membership events and parses Unix seconds as numbers and strings', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1784570612000);
   const send = vi.fn().mockResolvedValue(undefined);
   const bindings = { ...env, JOBS: { send } as unknown as Queue<Job> };
   const addBody = JSON.stringify({
@@ -279,10 +293,7 @@ test('webhook enqueues group membership events and parses Unix or ISO timestamps
     t: 'GROUP_ADD_ROBOT',
     d: { group_openid: 'grp-new', timestamp: 1784570534 }
   });
-  const addHeaders = new Headers({
-    'X-Signature-Timestamp': '123',
-    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '123' + addBody)
-  });
+  const addHeaders = signedHeaders(addBody);
   expect(
     await (
       await webhook.fetch(
@@ -306,10 +317,7 @@ test('webhook enqueues group membership events and parses Unix or ISO timestamps
     t: 'GROUP_DEL_ROBOT',
     d: { group_openid: 'grp-new', timestamp: '1784570600' }
   });
-  const delHeaders = new Headers({
-    'X-Signature-Timestamp': '124',
-    'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '124' + delBody)
-  });
+  const delHeaders = signedHeaders(delBody);
   expect(
     await (
       await webhook.fetch(
@@ -404,6 +412,7 @@ function webhookHarness() {
   };
 }
 test('challenge requires this app ID and returns the official Ed25519 vector', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1725442341000);
   const { request, send } = webhookHarness();
   const body = JSON.stringify({
     op: 13,
@@ -444,10 +453,7 @@ test.each([
   const response = await request({
     method: 'POST',
     body,
-    headers: {
-      'X-Signature-Timestamp': '123',
-      'X-Signature-Ed25519': signature(env.QQ_BOT_APP_SECRET, '123' + body)
-    }
+    headers: signedHeaders(body)
   });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ op: 12 });
