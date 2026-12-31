@@ -350,6 +350,17 @@ public sealed class CollectionViewState
         _availableSourcesCache = null;
     }
 
+    public void ReleaseHiddenCatalog()
+    {
+        ResetSearchForLifecycle();
+        ResetCatalog();
+        _supporters = Array.Empty<BPPSupporterSample>();
+        _encounteredMerchantSourceKeys.Clear();
+        _isLoadingCatalog = false;
+        _currentRunDay = null;
+        _grid.Publish(Array.Empty<CollectionCardVm>(), _filter.ActiveTab);
+    }
+
     public CollectionRenderOutcome Rebuild() =>
         new(BuildModel(_grid.Current), resetScroll: false, resetControlsScroll: false);
 

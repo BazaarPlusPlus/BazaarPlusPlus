@@ -34,13 +34,11 @@ public class GameSessionTest {
         assertEquals(Map.of(
                 "LEMONLOADER_RUNTIME_DIR", runtime.getAbsolutePath(),
                 "LEMONLOADER_INTEROP_DIR", interop.getAbsolutePath(),
-                "DOTNET_GCConserveMemory", "9",
-                "DOTNET_TieredCompilation", "0"), values);
+                "DOTNET_GCConserveMemory", "9"), values);
         assertEquals(Map.of(
                 "LEMONLOADER_RUNTIME_DIR", true,
                 "LEMONLOADER_INTEROP_DIR", true,
-                "DOTNET_GCConserveMemory", false,
-                "DOTNET_TieredCompilation", false), overwrites);
+                "DOTNET_GCConserveMemory", false), overwrites);
     }
 
     @Test
@@ -54,7 +52,6 @@ public class GameSessionTest {
 
         Map<String, String> envMap = new HashMap<>();
         envMap.put("DOTNET_GCConserveMemory", "");
-        envMap.put("DOTNET_TieredCompilation", "1");
         GameSession.Environment env = (key, value, overwrite) -> {
             if (overwrite || !envMap.containsKey(key)) envMap.put(key, value);
         };
@@ -65,8 +62,7 @@ public class GameSessionTest {
         assertEquals(Map.of(
                 "LEMONLOADER_RUNTIME_DIR", runtimeB.getAbsolutePath(),
                 "LEMONLOADER_INTEROP_DIR", interopB.getAbsolutePath(),
-                "DOTNET_GCConserveMemory", "",
-                "DOTNET_TieredCompilation", "1"), envMap);
+                "DOTNET_GCConserveMemory", ""), envMap);
     }
 
     @Test
@@ -79,21 +75,20 @@ public class GameSessionTest {
         Map<String, String> envMap = new HashMap<>();
         int[] calls = { 0 };
         GameSession.Environment env = (key, value, overwrite) -> {
-            if (++calls[0] == 4) {
+            if (++calls[0] == 3) {
                 throw new android.system.ErrnoException("setenv", 12);
             }
             if (overwrite || !envMap.containsKey(key)) envMap.put(key, value);
         };
 
         assertThrows(android.system.ErrnoException.class, () -> GameSession.configureLoader(inputs, env));
-        assertEquals("9", envMap.get("DOTNET_GCConserveMemory"));
-        assertTrue(!envMap.containsKey("DOTNET_TieredCompilation"));
+        assertEquals(interop.getAbsolutePath(), envMap.get("LEMONLOADER_INTEROP_DIR"));
+        assertTrue(!envMap.containsKey("DOTNET_GCConserveMemory"));
 
         GameSession.configureLoader(inputs, env);
         assertEquals(Map.of(
                 "LEMONLOADER_RUNTIME_DIR", runtime.getAbsolutePath(),
                 "LEMONLOADER_INTEROP_DIR", interop.getAbsolutePath(),
-                "DOTNET_GCConserveMemory", "9",
-                "DOTNET_TieredCompilation", "0"), envMap);
+                "DOTNET_GCConserveMemory", "9"), envMap);
     }
 }

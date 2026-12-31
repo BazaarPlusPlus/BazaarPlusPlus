@@ -4,6 +4,7 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Game.CollectionPanel;
 using BazaarPlusPlus.Game.CollectionPanel.Data;
 using BazaarPlusPlus.Game.CollectionPanel.Sources;
+using BazaarPlusPlus.Game.CollectionPanel.Ui;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Localization;
 using Xunit;
@@ -1033,6 +1034,59 @@ public sealed class CollectionViewStateTests
             inRun.EncounteredMerchantSourceKeys.Contains(valpak.SourceKey),
             "A source encountered in the run remains marked by its own key."
         );
+    }
+
+    [Fact]
+    public void ReleaseHiddenCatalog_ClearsCatalogGridAndSupportersAndReloadsCleanly()
+    {
+        var port = new TouchCollectionGridPort { ViewportWidth = 1200f };
+        var cards = new[]
+        {
+            Card("Anchor", CardTier.Bronze, heroes: new[] { CardHero.Vanessa }),
+            Card("Cutlass", CardTier.Silver, heroes: new[] { CardHero.Vanessa }),
+        };
+        var supporter = new BPPSupporterSample { Name = "Tester", Tier = 1 };
+        var state = new CollectionViewState(port, catalog, dayTiers, prefs);
+
+        state.Open(
+            CollectionOpenFacts.InRun(CardHero.Vanessa, 2, Encounter(), cards, new[] { supporter })
+        );
+        state.AcceptCatalog(cards);
+        AssertEqual(2, state.CatalogCardCount, "Catalog is populated before release.");
+        AssertEqual(2, port.Visible.Count, "Grid port holds visible cards before release.");
+        AssertEqual(2, port.Layout.Count, "Grid layout holds card slots before release.");
+
+        state.Close();
+        state.ReleaseHiddenCatalog();
+
+        AssertEqual(
+            0,
+            state.CatalogCardCount,
+            "ReleaseHiddenCatalog drops retained catalog cards."
+        );
+        AssertEqual(
+            CollectionCatalogReadiness.Loading,
+            state.CatalogReadiness,
+            "ReleaseHiddenCatalog resets readiness to Loading."
+        );
+        AssertEqual(0, port.Visible.Count, "ReleaseHiddenCatalog clears grid port visible cards.");
+        AssertEqual(0, port.Layout.Count, "ReleaseHiddenCatalog clears grid layout slots.");
+        var clearedModel = state.Rebuild().Model;
+        AssertEqual(0, clearedModel.Supporters.Count, "ReleaseHiddenCatalog drops supporters.");
+        AssertEqual(
+            0,
+            clearedModel.EncounteredMerchantSourceKeys.Count,
+            "ReleaseHiddenCatalog clears encountered merchant keys."
+        );
+
+        var reopened = state.Open(
+            CollectionOpenFacts.OutOfRun(cachedCatalog: null, Array.Empty<BPPSupporterSample>())
+        );
+        AssertEqual(0, reopened.Render.Model.VisibleCount, "Reopen starts empty while reloading.");
+        var reloaded = state.AcceptCatalog(cards).Model;
+        AssertEqual(2, state.CatalogCardCount, "Reopen accepts catalog cleanly after release.");
+        AssertEqual(2, port.Visible.Count, "Grid port repopulates visible cards after reload.");
+        AssertEqual(2, reloaded.VisibleCount, "Reopen renders full visible count.");
     }
 
     private static CollectionCardVm Card(

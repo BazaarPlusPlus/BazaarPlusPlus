@@ -37,6 +37,8 @@ internal sealed class TouchCollectionEntry : IDisposable
 
     public void FlushHeroPreference() => _data.HeroPreference.Flush();
 
+    public void ReleaseHiddenState() => Panel?.ReleaseHiddenState();
+
     public void Dispose()
     {
         _handle.Dispose();

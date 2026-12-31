@@ -186,6 +186,26 @@ internal sealed class TouchCollectionPanel
 
     public void FlushHeroPreference() => _data.HeroPreference.Flush();
 
+    public void ReleaseHiddenState()
+    {
+        if (IsOpen)
+            return;
+        var catalogCards = _state.CatalogCardCount;
+        var visibleCards = _port.Visible.Count;
+        _loading = false;
+        _railModel = null;
+        _headerSupporters = Array.Empty<BPPSupporterSample>();
+        _state.ReleaseHiddenCatalog();
+        if (catalogCards > 0 || visibleCards > 0)
+        {
+            BppLog.InfoEvent(
+                new BppLogEvent(BppLogFeatureScope.Touch, "touch.collection.hidden_state_released"),
+                ("catalog_cards", catalogCards),
+                ("visible_cards", visibleCards)
+            );
+        }
+    }
+
     public bool HasModalBackStep =>
         IsOpen
         && (_inspection.IsOpen || (_expandedPicker != RailPicker.None && _railModel != null));

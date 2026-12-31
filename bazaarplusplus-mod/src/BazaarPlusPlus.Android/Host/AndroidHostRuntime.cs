@@ -163,6 +163,10 @@ internal sealed class AndroidHostRuntime
                 {
                     _touchUi?.OnAppPaused();
                     _haptics?.OnAppSuspended();
+                    Guarded(
+                        "app_lifecycle:pause_release_cards",
+                        static () => AndroidCardRental.ReleaseIdlePool("app_paused")
+                    );
                 },
                 PauseRecord = () => _composition?.Pause(),
                 ResumeRecord = () => _composition?.Resume(),
