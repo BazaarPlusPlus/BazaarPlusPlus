@@ -38,7 +38,7 @@ const tracked = runGit(['ls-files', '-z'], { cwd: root })
 
 test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared consumers', () => {
   const modules = PROJECTS.map(({ name, dir }) => `${dir}/${name}.just`).sort();
-  const just = read('JUSTFILE');
+  const just = read('justfile');
   expect(tracked.filter((file) => file.endsWith('.just')).sort()).toEqual(
     modules
   );
@@ -47,7 +47,7 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
       .match(/^just_files := "([^"]+)"/m)![1]
       .split(' ')
       .sort()
-  ).toEqual(['JUSTFILE', ...modules].sort());
+  ).toEqual(['justfile', ...modules].sort());
   for (const { name, dir } of PROJECTS) {
     expect(just).toContain(`mod ${name} '${dir}/${name}.just'`);
     if (
@@ -132,7 +132,7 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
     // Compare concrete project and shared inputs. CI also has repository metadata,
     // documentation-only and unknown-diff policies that have no local equivalent.
     if (
-      file !== 'JUSTFILE' &&
+      file !== 'justfile' &&
       !file.startsWith('scripts/') &&
       !PROJECTS.some(({ dir }) => file.startsWith(dir + '/'))
     )
@@ -143,7 +143,7 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
     )
       continue;
     const plan = classifyChanges([{ status: 'M', file }]);
-    if (file !== 'JUSTFILE' && SCOPES.every((lane) => plan[lane].length))
+    if (file !== 'justfile' && SCOPES.every((lane) => plan[lane].length))
       continue;
     const jobs = new Set<string>();
     if (file.startsWith('design/') || isDesignOutput(file)) jobs.add('design');
