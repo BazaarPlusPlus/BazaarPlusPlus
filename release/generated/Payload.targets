@@ -2,7 +2,7 @@
   <!-- Generated from release/payload.json by bun release/cli.ts sync. -->
   <Target Name="ValidatePayloadInventoryProjection" BeforeTargets="PrepareForBuild;CollectPayloadFiles">
     <GetFileHash Files="$(MSBuildThisFileDirectory)../payload.json" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_PayloadInventoryHash" /></GetFileHash>
-    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != 'F96C93DAAAEEF83507BC7D8E94AD35FDF7BFA8FDBA0EC63412B8AB19CEE97974'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
+    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != '5E530AAEC10ACBB1E99AD5761BB25AB165EB830D1437CC403756401D00FF293B'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
   </Target>
   <Target Name="CollectPayloadFiles" DependsOnTargets="ValidatePayloadInventoryProjection">
     <PropertyGroup>
@@ -18,6 +18,8 @@
       <BppPayloadFile Include="$(TargetDir)BazaarPlusPlus.ModApi.dll"><PayloadPath>BepInEx/plugins/BazaarPlusPlus.ModApi.dll</PayloadPath><ProductAssembly>true</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(TargetDir)BazaarPlusPlus.Storage.dll"><PayloadPath>BepInEx/plugins/BazaarPlusPlus.Storage.dll</PayloadPath><ProductAssembly>true</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(TargetDir)BazaarPlusPlus.version"><PayloadPath>BepInEx/plugins/BazaarPlusPlus.version</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
+      <BppPayloadFile Include="$(TargetDir)libBppAttest.dylib" Condition="Exists('$(TargetDir)libBppAttest.dylib') and '$(BppPayloadPlatform)' == 'macos'"><PayloadPath>BepInEx/plugins/libBppAttest.dylib</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
+      <BppPayloadFile Include="$(TargetDir)BppAttest.dll" Condition="Exists('$(TargetDir)BppAttest.dll') and '$(BppPayloadPlatform)' == 'windows'"><PayloadPath>BepInEx/plugins/BppAttest.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(HistoryDatabaseContractFile)"><PayloadPath>BepInEx/plugins/BazaarPlusPlus.history-database.json</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(BppUpdaterFile)"><PayloadPath>BepInEx/patchers/BazaarPlusPlus.Updater.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>
       <BppPayloadFile Include="$(TargetDir)Microsoft.Data.Sqlite.dll"><PayloadPath>BepInEx/plugins/Microsoft.Data.Sqlite.dll</PayloadPath><ProductAssembly>false</ProductAssembly></BppPayloadFile>

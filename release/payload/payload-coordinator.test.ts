@@ -1,7 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import {
   preparePayload,
   payloadPaths,
@@ -13,7 +14,11 @@ import {
 } from './payload.ts';
 import type { PreparePayloadOptions } from './payload.ts';
 import type { TauriBuildPlatform } from '../release-platforms.ts';
-import { preparePayloadZip } from './payload-zip.ts';
+import {
+  parseManagedPayloadManifest,
+  writeManagedPayloadZip
+} from './managed-payload.ts';
+import { preparePayloadZip, readZipEntries } from './payload-zip.ts';
 import {
   readInventory,
   requiredPayloadPaths,
@@ -27,6 +32,7 @@ import { GAME_LIBS_LOCK_PATH, lockKeys } from '../snapshots/snapshot-lock.ts';
 const WINDOWS_ONLINE_VERSION = '1.0.12600-windows-x64-0a1b2c3d';
 const roots: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
@@ -121,8 +127,11 @@ function stage(
   contents: string
 ) {
   const source = payloadPaths(rootDir, platform).source;
-  for (const name of requiredPayloadPaths(platform))
+  for (const name of requiredPayloadPaths(platform)) {
     write(path.join(source, name), contents);
+    if (name.includes('/Contents/MacOS/'))
+      fs.chmodSync(path.join(source, name), 0o755);
+  }
   write(
     path.join(source, 'BepInEx/plugins/BazaarPlusPlus.version'),
     '5.5.0.prod'
@@ -136,6 +145,72 @@ function stage(
     })
   );
 }
+
+test.each([
+  ['macos', 'libBppAttest.dylib', 'BppAttest.dll'],
+  ['windows', 'BppAttest.dll', 'libBppAttest.dylib']
+] as const)(
+  '%s stages only its optional managed plugin when supplied',
+  (platform, name, other) => {
+    const data = fixture();
+    const sourceDir = payloadPaths(data.rootDir, platform).source;
+    fs.rmSync(path.join(sourceDir, 'untouched'), { force: true });
+    const directory = path.join(data.workspaceRoot, 'optional');
+    const plugin = `BepInEx/plugins/${name}`;
+    const bytes = `contents of ${name}`;
+    const build = (input: string | undefined) => {
+      vi.stubEnv('BPP_OPTIONAL_MANAGED_DIR', input);
+      preparePayload({
+        ...data,
+        platform,
+        produce: ({ rootDir }) => stage(rootDir, platform, 'new')
+      });
+      const manifest = parseManagedPayloadManifest(
+        fs.readFileSync(
+          path.join(
+            sourceDir,
+            'BepInEx/plugins/BazaarPlusPlus.managed-manifest.txt'
+          ),
+          'utf8'
+        )
+      );
+      const outputPath = path.join(data.workspaceRoot, 'managed.zip');
+      writeManagedPayloadZip({
+        sourceDir,
+        platform,
+        outputPath,
+        sign: () => 'signature'
+      });
+      const entries = readZipEntries(fs.readFileSync(outputPath));
+      return {
+        digest: manifest.nonManagedPayloadDigest,
+        record: manifest.files.find((file) => file.path === plugin),
+        zipped: entries.find((entry) => entry.name === `files/${plugin}`)?.data
+      };
+    };
+
+    const baseline = build(undefined);
+    expect(fs.existsSync(path.join(sourceDir, plugin))).toBe(false);
+    expect(baseline.record).toBeUndefined();
+    expect(baseline.zipped).toBeUndefined();
+
+    write(path.join(directory, name), bytes);
+    write(path.join(directory, other), 'other platform');
+    const supplied = build(directory);
+    expect(fs.readFileSync(path.join(sourceDir, plugin), 'utf8')).toBe(bytes);
+    expect(fs.existsSync(path.join(sourceDir, 'BepInEx/plugins', other))).toBe(
+      false
+    );
+    expect(supplied.record).toEqual({
+      path: plugin,
+      size: Buffer.byteLength(bytes),
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+    });
+    expect(supplied.zipped).toEqual(Buffer.from(bytes));
+    expect(supplied.digest).toBe(baseline.digest);
+    expect(build('')).toEqual(baseline);
+  }
+);
 
 test('one preparation publishes a coherent Payload and does not touch another platform', () => {
   const data = fixture();
