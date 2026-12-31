@@ -9,6 +9,7 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
 {
     TCard? ResolveLiveCard(string instanceId);
     TCard? ResolveReroll();
+    TCard? ResolveExit();
 
     bool IsCardAlive(TCard? card);
 
@@ -109,22 +110,25 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
     /// Returns <see langword="true"/> only when native VFX or the 3D focus indicator is
     /// verified visibly active on the live card.
     /// </summary>
-    public bool Update(string? targetInstanceId) => Update(targetInstanceId, false);
+    public bool Update(string? targetInstanceId) => Update(targetInstanceId, null);
 
-    public bool UpdateHint(FullRunReplayTargetHint? hint) =>
-        Update(hint?.InstanceId, hint?.Kind == FullRunReplayStepKind.Reroll);
+    public bool UpdateHint(FullRunReplayTargetHint? hint) => Update(hint?.InstanceId, hint?.Kind);
 
-    private bool Update(string? targetInstanceId, bool reroll)
+    private bool Update(string? targetInstanceId, FullRunReplayStepKind? kind)
     {
-        if (!reroll && string.IsNullOrEmpty(targetInstanceId))
+        var button = kind is FullRunReplayStepKind.Reroll or FullRunReplayStepKind.ExitState;
+        if (!button && string.IsNullOrEmpty(targetInstanceId))
         {
             Clear();
             return false;
         }
 
-        var liveCard = reroll
-            ? adapter.ResolveReroll()
-            : adapter.ResolveLiveCard(targetInstanceId!);
+        var liveCard = kind switch
+        {
+            FullRunReplayStepKind.Reroll => adapter.ResolveReroll(),
+            FullRunReplayStepKind.ExitState => adapter.ResolveExit(),
+            _ => adapter.ResolveLiveCard(targetInstanceId!),
+        };
         if (liveCard == null)
         {
             Clear();
@@ -146,12 +150,12 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         _highlightedCard = liveCard;
 
         if (
-            !reroll
+            !button
             && adapter.FindEncounterVfx(liveCard) is { } encounterVfx
             && StartEncounter(encounterVfx)
         )
             _highlightedEncounterVfx = encounterVfx;
-        else if (!reroll && adapter.FindHintVfx(liveCard) is { } cardVfx && StartHint(cardVfx))
+        else if (!button && adapter.FindHintVfx(liveCard) is { } cardVfx && StartHint(cardVfx))
             _highlightedCardVfx = cardVfx;
 
         if (adapter.TryShowFocusIndicator(liveCard) && adapter.IsFocusIndicatorShowing(liveCard))

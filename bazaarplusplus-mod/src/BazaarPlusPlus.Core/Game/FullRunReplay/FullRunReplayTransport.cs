@@ -4,13 +4,14 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 
 public sealed class FullRunReplayAutoPlayController
 {
+    internal bool StudyActive { get; set; }
     private float elapsed;
     public bool Playing { get; private set; }
     public int Speed { get; private set; } = 1;
 
     public void Toggle()
     {
-        Playing = !Playing;
+        Playing = !StudyActive && !Playing;
         elapsed = 0;
     }
 
@@ -103,6 +104,9 @@ public enum ReplayBackAction
 public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Task> exit)
 {
     public FullRunReplayAutoPlayController Auto { get; } = new();
+    private FullRunReplayStudyController? study;
+    public FullRunReplayStudyController Study =>
+        study ??= new(() => session.Snapshot, session.StepAt, Auto);
     public FullRunReplayDrawerState Drawer { get; } = new();
     public int? ScrubIndex { get; private set; }
     public FullRunReplayStep? Preview => ScrubIndex is int i ? session.StepAt(i) : null;
@@ -124,7 +128,10 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
 
     public void Tick(float seconds)
     {
-        if (ScrubIndex == null && Auto.Tick(session.Snapshot, seconds))
+        if (
+            ScrubIndex == null
+            && (Study.Enabled ? Study.Tick(seconds) : Auto.Tick(session.Snapshot, seconds))
+        )
             _ = ObserveAsync(session.StepNextAsync());
     }
 
@@ -144,11 +151,23 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
             return;
         }
         Auto.Pause();
+        Study.CancelPending();
         Drawer.Collapse();
         ScrubIndex = target;
     }
 
-    public void Previous() => Manual(() => session.StepPreviousAsync());
+    public void Previous()
+    {
+        var index = session.Snapshot.CurrentIndex;
+        // Otherwise move skipping would immediately return us to the same decision.
+        while (
+            Study.Enabled
+            && index > 0
+            && session.StepAt(index)?.Kind == FullRunReplayStepKind.MoveItem
+        )
+            index--;
+        Manual(() => session.JumpToStepAsync(Math.Max(0, index - 1)));
+    }
 
     public void Next() => Manual(() => session.StepNextAsync());
 
@@ -166,6 +185,7 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
 
     public void Reset()
     {
+        Study.Reset();
         Auto.Pause();
         Drawer.Collapse();
         ScrubIndex = null;
@@ -174,6 +194,7 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
     private void Manual(Func<Task> action)
     {
         Auto.Pause();
+        Study.CancelPending();
         ScrubIndex = null;
         _ = ObserveAsync(action());
     }

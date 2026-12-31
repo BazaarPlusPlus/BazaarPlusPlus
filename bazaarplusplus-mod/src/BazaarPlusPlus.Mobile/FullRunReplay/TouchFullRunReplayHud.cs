@@ -21,6 +21,7 @@ internal sealed class TouchFullRunReplayHud(
     Func<string, string?> resolveCardName,
     Func<FullRunReplayTargetHint, bool> isVisible,
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
+    Func<Func<Vector2, bool>, FullRunReplayStudyGuess?> readTap,
     Func<TouchRect?> clockPanel
 ) : IFullRunReplayHud
 {
@@ -80,6 +81,11 @@ internal sealed class TouchFullRunReplayHud(
 
     public bool TryCollapseDrawer() => transport.Drawer.TryCollapse();
 
+    private bool IsPointerOverReplayHud(Vector2 point) =>
+        RectTransformUtility.RectangleContainsScreenPoint(plaque, point)
+        || RectTransformUtility.RectangleContainsScreenPoint(action, point)
+        || RectTransformUtility.RectangleContainsScreenPoint(exitRect, point);
+
     public void Tick()
     {
         var snapshot = session.Snapshot;
@@ -133,7 +139,16 @@ internal sealed class TouchFullRunReplayHud(
             expanded = transport.Drawer.IsExpanded;
             _shown = snapshot;
         }
-        var hint = snapshot.TargetHint(_chinese, isVisible);
+        if (
+            FullRunReplayStudyController.CanReadTouchInput(
+                transport.Study.AwaitingGuess,
+                expanded,
+                port.OpenPanelId,
+                port.ReadNativeHud().HasPopup
+            ) && readTap(IsPointerOverReplayHud) is { } guess
+        )
+            transport.Study.Tap(guess, Time.unscaledTime, resolveCardName);
+        var hint = transport.Study.TargetHint(_chinese, isVisible);
         updateNativeHighlight(hint);
         upper.Tick(snapshot, hint);
         _progress.Set(
@@ -251,7 +266,7 @@ internal sealed class TouchFullRunReplayHud(
         TextMeshProUGUI Text(RectTransform box)
         {
             var text = Label(box, font, m.Sp(12), InGameTheme.Ink);
-            MobilePlatform.Port.SetWordWrapping(text, false);
+            MobilePlatform.Port.SetWordWrapping(text, true);
             text.maxVisibleLines = 1;
             return text;
         }

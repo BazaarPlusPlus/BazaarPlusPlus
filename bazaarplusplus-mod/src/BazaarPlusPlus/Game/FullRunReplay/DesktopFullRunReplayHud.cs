@@ -52,6 +52,17 @@ internal sealed class DesktopFullRunReplayHud(
     private KitButton _prev = null!;
     private KitButton _next = null!;
 
+    private bool IsPointerOverReplayHud(Vector2 point)
+    {
+        var uiCamera =
+            _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay
+                ? null
+                : _canvas.worldCamera;
+        return RectTransformUtility.RectangleContainsScreenPoint(_plaque, point, uiCamera)
+            || RectTransformUtility.RectangleContainsScreenPoint(_upper, point, uiCamera)
+            || exitButton?.Contains(point, uiCamera) == true;
+    }
+
     public void Tick()
     {
         var snapshot = session.Snapshot;
@@ -95,7 +106,17 @@ internal sealed class DesktopFullRunReplayHud(
             _shown = snapshot;
             expanded = transport.Drawer.IsExpanded;
         }
-        var hint = snapshot.TargetHint(_chinese, DesktopFullRunReplayHighlightAdapter.IsVisible);
+        if (
+            transport.Study.AwaitingGuess
+            && !expanded
+            && !OverlayOwnsEscape
+            && DesktopFullRunReplayStudyInput.Click(IsPointerOverReplayHud) is { } guess
+        )
+            transport.Study.SubmitGuess(guess, DesktopFullRunReplayHost.TryResolveCardName);
+        var hint = transport.Study.TargetHint(
+            _chinese,
+            DesktopFullRunReplayHighlightAdapter.IsVisible
+        );
         updateNativeHighlight(hint);
         upperRow.Tick(snapshot, hint);
         _progress.Set(
@@ -354,7 +375,7 @@ internal sealed class DesktopFullRunReplayHud(
             DesktopKit.Fill(label.rectTransform);
             label.fontSize = 15;
             label.richText = false;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.textWrappingMode = TextWrappingModes.Normal;
             label.overflowMode = TextOverflowModes.Ellipsis;
             StyleHudText(label, .14f);
             return label;

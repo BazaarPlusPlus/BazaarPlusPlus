@@ -40,6 +40,28 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         return button != null && button.isActiveAndEnabled ? button : null;
     }
 
+    private static readonly System.Reflection.PropertyInfo? ExitButton =
+        typeof(BoardButtonsManager).GetProperty("Exit");
+
+    public Component? ResolveExit()
+    {
+        try
+        {
+            var board = Singleton<BoardManager>.Instance;
+            if (board != null && ActiveButtons?.GetValue(board) is BoardButtonsManager buttons)
+                return
+                    ExitButton?.GetValue(buttons) is Behaviour exit
+                    && exit != null
+                    && exit.isActiveAndEnabled
+                    ? exit
+                    : null;
+        }
+        catch (Exception)
+        { /* Optional across game versions. */
+        }
+        return null;
+    }
+
     private static readonly System.Reflection.PropertyInfo? ActiveButtons =
         typeof(BoardManager).GetProperty(
             "ActiveBoardButtons",
