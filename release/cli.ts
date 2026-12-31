@@ -18,7 +18,7 @@ import {
   payloadPaths,
   assertBuildOwner,
   assertReleaseBuildArgs
-} from './payload.ts';
+} from './payload/payload.ts';
 import {
   uploadPlatform,
   uploadAndroidPlatform,
@@ -27,26 +27,26 @@ import {
   promoteRelease
 } from './publish.ts';
 import { candidateBuildId, parseBuildId } from './manifest.ts';
-import { verifyMainlandMirrors } from './mirror.ts';
-import type { RunSsh } from './mirror.ts';
-import { r2StoreFromEnvironment } from './r2-store.ts';
-import type { FetchImpl } from './r2-store.ts';
-import { gameLibsStoreFromEnvironment } from './game-assembly-snapshot.ts';
-import type { ManagedLockProvenance } from './game-assembly-snapshot.ts';
+import { verifyMainlandMirrors } from './storage/mirror.ts';
+import type { RunSsh } from './storage/mirror.ts';
+import { r2StoreFromEnvironment } from './storage/r2-store.ts';
+import type { FetchImpl } from './storage/r2-store.ts';
+import { gameLibsStoreFromEnvironment } from './snapshots/game-assembly-snapshot.ts';
+import type { ManagedLockProvenance } from './snapshots/game-assembly-snapshot.ts';
 import {
   androidPaths,
   buildAndroidRelease,
   prepareAndroidPayload
-} from './android-release.ts';
+} from './android/android-release.ts';
 import {
   RELEASE_PLATFORMS,
   releasePlatform,
   resolveBuildPlatform
 } from './release-platforms.ts';
 import type { BuildPlatform } from './release-platforms.ts';
-import type { ObjectStore } from './r2-store.ts';
-import type { PayloadBuildRecord } from './payload.ts';
-import { purgeCdnUrls } from './cf-purge.ts';
+import type { ObjectStore } from './storage/r2-store.ts';
+import type { PayloadBuildRecord } from './payload/payload.ts';
+import { purgeCdnUrls } from './storage/cf-purge.ts';
 
 export type ReleaseCommand =
   | 'sync'

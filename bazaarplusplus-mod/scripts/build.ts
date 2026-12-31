@@ -2,15 +2,15 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { previewBehindOnline } from '../../release/game-assembly-snapshot.ts';
+import { previewBehindOnline } from '../../release/snapshots/game-assembly-snapshot.ts';
 import {
   managedEntries,
   readGameLibsLock
-} from '../../release/snapshot-lock.ts';
+} from '../../release/snapshots/snapshot-lock.ts';
 import type {
   ManagedPlatform,
   SnapshotChannel
-} from '../../release/snapshot-lock.ts';
+} from '../../release/snapshots/snapshot-lock.ts';
 import { withBuildLock } from './build-lock.ts';
 import {
   MOD_ROOT,

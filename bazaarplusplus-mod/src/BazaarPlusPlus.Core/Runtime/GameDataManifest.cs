@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 namespace BazaarPlusPlus.Core.Runtime;
 
 // The game writes the cache manifest before rebuilding its data manager and updates it before Events.RunStarted.
-// Strip HTTP quotes to match the ETag form used by release/card-art.ts.
+// Strip HTTP quotes to match the ETag form used by release/snapshots/card-art.ts.
 public static class GameDataManifest
 {
     public const string FileName = "manifest.json";

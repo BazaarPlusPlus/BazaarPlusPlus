@@ -25,7 +25,7 @@ BPP 是官方合作的 mod 开发商。合作方授权两件事：在 BPP 的 Ap
 - 每个适配都要单独编译。同一份 mod 源码不一定能对每个 interop 编译。能编译时，签名、重载或 enum 值的变化也会让 DLL 在别的 interop 上运行出错。
 - 快照锁每个来源一个固定键：`android-publisher` 与 `android-play`（快照锁见 [ADR 0004](0004-snapshot-lock.md)）。这两个键就是维护列表。来源出了新版本，就替换这个键。这个来源的旧版本进"请先更新游戏"档，用户可以从同一来源更新。
 - 两个键钉同一个 Loader Release 和同一组 `nativeLibs`，因为 Android App 只带一份运行时。发布时核对所有适配的运行时摘要相同。
-- 每个来源的游戏签名证书钉在 `release/android-manifest.ts` 的 `ANDROID_GAME_SIGNERS`，由平台清单发给 Android App。Android App 按已装游戏的签名证书判断来源，不按安装器包名判断：用 adb 装的 Play split，安装器不是 Play。
+- 每个来源的游戏签名证书钉在 `release/android/android-manifest.ts` 的 `ANDROID_GAME_SIGNERS`，由平台清单发给 Android App。Android App 按已装游戏的签名证书判断来源，不按安装器包名判断：用 adb 装的 Play split，安装器不是 Play。
 - master 对某个来源编译失败时，发布停止，先修 mod。Android App 只接受 `adaptations` 恰好有 `publisher` 与 `play` 两项的清单。所以删除一个来源，要先发布一个改了这条规则的 Android App。
 - 发行商来源由 `android-apk-watch.yml` 自动采集。CI 拿不到 Play 的 APK，Play 来源由人从设备上取 APK 再采集（见 ADR 0004）。
 
@@ -59,7 +59,7 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 - Managed Payload 由 minisign 签名，由 Updater 验证（mod [ADR-0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。
 - 平台键 `android-aarch64` 是永久线上契约。平台表（`release/release-platforms.ts`）里 Android 是 `kind: 'android'`，没有任何 Tauri 字段。
 - Android 不在 `latest.json` 的 lockstep 集合（`LOCKSTEP_PLATFORM_KEYS`）里，可以跳过版本，只写自己的 Platform Release Manifest。候选构建与按平台提升见 [ADR 0001](0001-product-release-promotion.md)。大陆镜像的规则与桌面相同（[ADR 0002](0002-mainland-mirror-check.md)）。
-- 平台清单的格式由 `release/android-manifest.ts` 拥有。每个来源在 `adaptations` 里有一项：签名证书、游戏、interop、Managed Payload。顶层的 `game`、`interop`、`managedPayload` 等于 `adaptations.publisher` 的，因为已安装的旧 Android App 与旧 mod 只读顶层字段。
+- 平台清单的格式由 `release/android/android-manifest.ts` 拥有。每个来源在 `adaptations` 里有一项：签名证书、游戏、interop、Managed Payload。顶层的 `game`、`interop`、`managedPayload` 等于 `adaptations.publisher` 的，因为已安装的旧 Android App 与旧 mod 只读顶层字段。
 - Payload Inventory 用 `melonloader` 宿主列出游戏存储里的 Mods，用生产者 `android-app` 列出 Android App APK 里的运行时文件。Android 不另写一份清单。
 
 ### interop 声明

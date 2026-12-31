@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { cliMain as gameLibsMain } from '../../release/game-libs.ts';
+import { cliMain as gameLibsMain } from '../../release/snapshots/game-libs.ts';
 import {
   MOD_ROOT,
   collectProps,

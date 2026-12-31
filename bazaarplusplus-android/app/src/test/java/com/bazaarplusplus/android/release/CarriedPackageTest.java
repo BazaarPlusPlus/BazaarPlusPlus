@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 public class CarriedPackageTest {
-    // release/android-app.test.ts holds the packages this fixture was staged from.
+    // release/android/android-app.test.ts holds the packages this fixture was staged from.
     private static final File FIXTURE = new File("../../release/fixtures/android-carried-packages");
     private static final String PUBLISHER = "a".repeat(64);
 

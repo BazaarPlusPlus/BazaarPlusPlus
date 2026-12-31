@@ -6,7 +6,7 @@
 
 ## 决定
 
-**自建服务器，只作兜底。** 镜像放在自建服务器上（`release/mirror.ts` 的 `MAINLAND_MIRROR`）。它只是手动下载的兜底，不是第二个发布来源。它只放桌面安装包和 Android App APK（`release/manifest.ts` 的 `mirrorArtifact`），不放 updater 包。`UPDATER_ENDPOINTS` 只指向 CDN。
+**自建服务器，只作兜底。** 镜像放在自建服务器上（`release/storage/mirror.ts` 的 `MAINLAND_MIRROR`）。它只是手动下载的兜底，不是第二个发布来源。它只放桌面安装包和 Android App APK（`release/manifest.ts` 的 `mirrorArtifact`），不放 updater 包。`UPDATER_ENDPOINTS` 只指向 CDN。
 
 **每个平台一条记录，包括 Android。** `mirror` 一次处理一个平台的候选构建。发布端通过 SSH 请求镜像主机从 R2 的固定候选路径拉取产物。镜像主机核对落盘文件的大小和 SHA-256 与 fragment 一致后才发布。发布端再从镜像的 HTTPS 地址完整读回，独立核对大小和 SHA-256 后记录地址。
 

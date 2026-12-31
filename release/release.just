@@ -16,7 +16,7 @@ test:
 
 # Inspect reference-aware R2 retention. The command is read-only unless --apply is explicit.
 r2-gc *args:
-    bun scripts/workspace.ts run release -- bun release/r2-gc.ts "$@"
+    bun scripts/workspace.ts run release -- bun release/storage/r2-gc.ts "$@"
 
 # Prepare one platform Payload; optional arguments are MSBuild properties.
 [arg('platform', pattern='macos|windows|android')]
@@ -49,9 +49,9 @@ promote *args:
 # Card Art (.github/workflows/card-art.yml): stale <previous index.json>, download <dir> or publish <dir>.
 [arg('command', pattern='stale|download|publish')]
 card-art command path:
-    bun scripts/workspace.ts run release -- bun release/card-art.ts "$1" "$2"
+    bun scripts/workspace.ts run release -- bun release/snapshots/card-art.ts "$1" "$2"
 
 # Upload maintainer data (supporters, voice-lines or zh-names) to mod-data/ in the public bucket.
 [arg('name', pattern='supporters|voice-lines|zh-names')]
 mod-data name file:
-    bun scripts/workspace.ts run release -- bun release/mod-data.ts "$1" "$2"
+    bun scripts/workspace.ts run release -- bun release/snapshots/mod-data.ts "$1" "$2"

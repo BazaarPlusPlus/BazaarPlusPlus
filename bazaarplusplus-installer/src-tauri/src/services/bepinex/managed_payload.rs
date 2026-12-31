@@ -44,7 +44,7 @@ struct ManagedPayloadFile {
 }
 
 /// Keep validation in sync with the Updater's `ManagedPayloadManifest.Parse`.
-/// The line format is owned by `release/managed-payload.ts`.
+/// The line format is owned by `release/payload/managed-payload.ts`.
 #[derive(Debug)]
 struct ManagedPayloadManifest {
     version: ProductVersion,

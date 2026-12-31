@@ -133,7 +133,7 @@ export interface StagedSigningEntry {
 }
 
 // Signing files staged into BPP_SIGNING_SECRETS_DIR for bundle.ts (desktop) and
-// release/android-release.ts (android). APPLE_API_KEY_PATH is inferred from
+// release/android/android-release.ts (android). APPLE_API_KEY_PATH is inferred from
 // AuthKey_<APPLE_API_KEY>.p8.
 export function stagedSigningEntries(
   platform: GithubSecretReleasePlatform

@@ -625,9 +625,9 @@ test('Android App inputs select only the android lane, while non-contract projec
 
 test('release, workspace scripts and agent configs select only their real consumers', () => {
   for (const file of [
-    'release/card-art.ts',
-    'release/android-release.ts',
-    'release/mirror.ts',
+    'release/snapshots/card-art.ts',
+    'release/android/android-release.ts',
+    'release/storage/mirror.ts',
     'release/publish.ts',
     'release/payload.test.ts',
     'scripts/workspace.ts',
@@ -659,7 +659,7 @@ test('release, workspace scripts and agent configs select only their real consum
     ['release/fixtures/managed-payload/manifest.txt'],
     ['release', 'android', 'installer', 'mod']
   );
-  expectScopes(['release/game-libs.ts'], ['release', 'mod']);
+  expectScopes(['release/snapshots/game-libs.ts'], ['release', 'mod']);
   expectScopes(['release/projections.ts'], ['release', 'installer']);
   expectScopes(
     ['scripts/test-support/git-fixture.ts'],

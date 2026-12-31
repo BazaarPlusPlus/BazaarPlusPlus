@@ -16,8 +16,8 @@ Product versioning, isolated Payload preparation, immutable uploads and complete
 - Workspace `VERSION` is the authored product version. `synchronizeVersions` in `../release/version-sync.ts` projects it into package.json, Tauri and Cargo; `assertVersionsAreAligned` rejects drift.
 - `RELEASE_PLATFORMS` in `../release/release-platforms.ts` owns target triples, bundle layout, Tauri overlays, resource ZIPs and updater keys.
 - The workspace Payload Inventory drives managed copying, ZIP admission and Rust file ownership. Runtime-only and retired entries cannot ship; dependency ownership does not authorize deleting user data or foreign plugins.
-- `ensureNativeRecorderInput` in `../release/native-recorder-input.ts` reuses current native inputs or invokes the mod-owned producer in isolated staging. `verifyNativeRecorderInput` validates the final artifact inventory before the product coordinator promotes any Payload directories.
-- `listPayloadFiles`, `buildZipBuffer` and `writeDeterministicZip` in `../release/payload-zip.ts` create deterministic unsigned ZIPs and checksum manifests. `validatePayloadZip` enforces staging/archive agreement. The coordinator additionally seals source, Managed, seed and output hashes in the Payload build receipt; regenerating a ZIP cannot make stale provenance current.
+- `ensureNativeRecorderInput` in `../release/desktop/native-recorder-input.ts` reuses current native inputs or invokes the mod-owned producer in isolated staging. `verifyNativeRecorderInput` validates the final artifact inventory before the product coordinator promotes any Payload directories.
+- `listPayloadFiles`, `buildZipBuffer` and `writeDeterministicZip` in `../release/payload/payload-zip.ts` create deterministic unsigned ZIPs and checksum manifests. `validatePayloadZip` enforces staging/archive agreement. The coordinator additionally seals source, Managed, seed and output hashes in the Payload build receipt; regenerating a ZIP cannot make stale provenance current.
 
 ## Packaging And Signing
 
@@ -29,7 +29,7 @@ On macOS, producer inputs are arm64, deployment target 12.0, system-linked, ABI-
 
 ## Artifact And Upload Contract
 
-`createArtifactManifest` in `../release/artifact-manifest.ts` is called by the product coordinator only after packaging and source/Git revalidation. It records one complete installer/updater pair and the signed Managed Payload zip for every desktop release, the sealed Payload receipt, Git identity, sizes, hashes and signature content. Failed builds remove the previous receipt; there is no standalone command to create a receipt for leftover bundles.
+`createArtifactManifest` in `../release/desktop/artifact-manifest.ts` is called by the product coordinator only after packaging and source/Git revalidation. It records one complete installer/updater pair and the signed Managed Payload zip for every desktop release, the sealed Payload receipt, Git identity, sizes, hashes and signature content. Failed builds remove the previous receipt; there is no standalone command to create a receipt for leftover bundles.
 
 `validateArtifactManifest` rejects dirty or changed release inputs, mismatched versions/commits, and modified artifacts before upload. The uploader freezes every file before making any remote write. Platform uploads publish nothing; the workspace coordinator promotes both Lockstep Platforms (Windows and macOS) together, or one platform (`promote --platform`), as specified in the [product release guide](../../docs/release.md).
 

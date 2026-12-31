@@ -89,7 +89,7 @@ jobs:
           previous=()
           if [ -f "$RUNNER_TEMP/previous.json" ]; then
             previous=(--previous "$RUNNER_TEMP/previous.json")
-            files="$(bun release/card-art.ts previous-files "$RUNNER_TEMP/previous.json")"
+            files="$(bun release/snapshots/card-art.ts previous-files "$RUNNER_TEMP/previous.json")"
             while IFS= read -r file; do
               [ -z "$file" ] || curl -fsS "https://cdn.bazaarplusplus.com/card-art/$file" -o "$RUNNER_TEMP/$file"
             done <<< "$files"

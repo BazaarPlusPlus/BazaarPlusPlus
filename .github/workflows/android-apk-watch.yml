@@ -42,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPDATE_ASSIGNEE: ${{ vars.ANDROID_UPDATE_ASSIGNEE }}
         run: |
-          if ! check="$(bun release/game-libs.ts play-store-check)"; then
+          if ! check="$(bun release/snapshots/game-libs.ts play-store-check)"; then
             echo "Google Play version check failed. See the job log." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -103,7 +103,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CI_READ_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          state="$(bun release/game-libs.ts official-apk)"
+          state="$(bun release/snapshots/game-libs.ts official-apk)"
           if [[ "$FORCE" == true ]]; then state=changed; fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "Official APK: $state (force: $FORCE)" >> "$GITHUB_STEP_SUMMARY"
@@ -112,10 +112,10 @@ jobs:
         id: download
         run: |
           sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
-          url="$(bun release/game-libs.ts official-apk-url)"
+          url="$(bun release/snapshots/game-libs.ts official-apk-url)"
           curl --fail --location --retry 5 --retry-all-errors --dump-header "$RUNNER_TEMP/apk.headers" --output "$RUNNER_TEMP/TheBazaar.apk" "$url"
-          # capture, etag or none (release/official-apk.ts downloadedApkKind).
-          apk="$(bun release/game-libs.ts downloaded-apk --apk "$RUNNER_TEMP/TheBazaar.apk" --headers "$RUNNER_TEMP/apk.headers")"
+          # capture, etag or none (release/android/official-apk.ts downloadedApkKind).
+          apk="$(bun release/snapshots/game-libs.ts downloaded-apk --apk "$RUNNER_TEMP/TheBazaar.apk" --headers "$RUNNER_TEMP/apk.headers")"
           kind="$(jq -r .kind <<< "$apk")"
           etag="$(jq -r '.etag // ""' <<< "$apk")"
           echo "etag=$etag" >> "$GITHUB_OUTPUT"
@@ -139,7 +139,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           sudo rm -rf /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
-          bun release/game-libs.ts fetch-apks --sha256s "$PLAY_APKS" > "$RUNNER_TEMP/play-apks.txt"
+          bun release/snapshots/game-libs.ts fetch-apks --sha256s "$PLAY_APKS" > "$RUNNER_TEMP/play-apks.txt"
           echo "Google Play APKs: $PLAY_APKS" >> "$GITHUB_STEP_SUMMARY"
       # No NuGet cache: a Play capture of the locked APKs ends unchanged before
       # any restore, and setup-dotnet's cache step then fails the job on the
@@ -157,7 +157,7 @@ jobs:
         env:
           ETAG: ${{ steps.download.outputs.etag }}
         run: |
-          bun release/game-libs.ts record-apk-etag --apk "$RUNNER_TEMP/TheBazaar.apk" --apk-etag "$ETAG"
+          bun release/snapshots/game-libs.ts record-apk-etag --apk "$RUNNER_TEMP/TheBazaar.apk" --apk-etag "$ETAG"
       - if: steps.download.outputs.kind == 'capture' || steps.play.outcome == 'success'
         name: Capture the new Android entry
         id: capture
@@ -175,8 +175,8 @@ jobs:
             source=publisher
             just mod::snapshot-android "$RUNNER_TEMP/TheBazaar.apk" ${ETAG:+--apk-etag "$ETAG"}
           fi
-          change="$(bun release/game-libs.ts android-change --source "$source" --previous "$RUNNER_TEMP/previous-lock.json")"
-          entry="$(bun release/game-libs.ts android-entry --source "$source")"
+          change="$(bun release/snapshots/game-libs.ts android-change --source "$source" --previous "$RUNNER_TEMP/previous-lock.json")"
+          entry="$(bun release/snapshots/game-libs.ts android-entry --source "$source")"
           game="$(jq -r .gameVersion <<< "$entry")"
           code="$(jq -r .versionCode <<< "$entry")"
           echo "Captured $game ($source): $change change, interop $(jq -r .interopSha256 <<< "$entry")" >> "$GITHUB_STEP_SUMMARY"
@@ -244,7 +244,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun release/game-libs.ts android-game-status
+        run: bun release/snapshots/game-libs.ts android-game-status
 
   publish:
     name: Publish Android watcher branch and pull request

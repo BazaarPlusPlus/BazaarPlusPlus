@@ -8,7 +8,7 @@ import type {
   PutOptions,
   StoredObject,
   StoredObjectHead
-} from '../r2-store.ts';
+} from '../storage/r2-store.ts';
 
 export class MemoryStore implements ObjectStore {
   objects = new Map<string, StoredObject>();

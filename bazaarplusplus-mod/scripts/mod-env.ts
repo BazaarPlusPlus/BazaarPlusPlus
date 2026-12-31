@@ -5,14 +5,17 @@ import process from 'node:process';
 import {
   fetchSnapshot,
   gameLibsStoreFromEnvironment
-} from '../../release/game-assembly-snapshot.ts';
-import { fetchInteropSnapshot } from '../../release/interop-snapshot.ts';
-import { isInteropPlatform, lockKey } from '../../release/snapshot-lock.ts';
+} from '../../release/snapshots/game-assembly-snapshot.ts';
+import { fetchInteropSnapshot } from '../../release/snapshots/interop-snapshot.ts';
+import {
+  isInteropPlatform,
+  lockKey
+} from '../../release/snapshots/snapshot-lock.ts';
 import type {
   AndroidSource,
   ManagedPlatform,
   SnapshotChannel
-} from '../../release/snapshot-lock.ts';
+} from '../../release/snapshots/snapshot-lock.ts';
 
 export const MOD_ROOT = path.resolve(import.meta.dirname, '..');
 export const WORKSPACE_ROOT = path.resolve(MOD_ROOT, '..');

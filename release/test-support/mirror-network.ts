@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { MAINLAND_MIRROR } from '../mirror.ts';
-import type { FetchImpl } from '../r2-store.ts';
+import { MAINLAND_MIRROR } from '../storage/mirror.ts';
+import type { FetchImpl } from '../storage/r2-store.ts';
 import type { MemoryStore } from './memory-store.ts';
 
 interface MirrorPull {

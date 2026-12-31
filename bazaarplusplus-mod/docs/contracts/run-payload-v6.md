@@ -46,7 +46,7 @@ not recorded, and absent from a payload sealed before the key existed:
   (`NetMessageRunInitialized`), as text. It is not the Steam build id or the client version.
 - `23` `GameDataEtag`: the ETag of the `GameData.db` the game had loaded, from the manifest the
   game keeps beside that file, without its HTTP quotes: the form `sourceEtag` in
-  `release/card-art.ts` reads from the public GameData URL. Both Desktop and Android Hosts read it.
+  `release/snapshots/card-art.ts` reads from the public GameData URL. Both Desktop and Android Hosts read it.
 - `24` `BundlerVersion`: the mod version that sealed the Bundle (may differ from `ModVersion` when
   the mod updated between starting and sealing the Run).
 - `25` `Platform`: the sealing host platform (`desktop`, `android`, or `ios`).

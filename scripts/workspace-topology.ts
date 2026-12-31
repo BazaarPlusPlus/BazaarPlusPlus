@@ -111,8 +111,8 @@ export const SHARED_INPUTS: [string, string[]][] = [
   ['bazaarplusplus-mod/build/game-libs.lock.json', ['release', 'site']],
   // Generated snapshots are gitignored. Preserve the Site check if one enters a diff.
   ['bazaarplusplus-mod/game-libs/', ['site']],
-  // release/snapshot-lock.test.ts pins GAME_VERSION_PATTERN to the first and
-  // release/game-libs-interop.test.ts evaluates the second against a captured
+  // release/snapshots/snapshot-lock.test.ts pins GAME_VERSION_PATTERN to the first and
+  // release/snapshots/game-libs-interop.test.ts evaluates the second against a captured
   // lock.
   ['bazaarplusplus-mod/build/ManagedPath.props', ['release']],
   ['bazaarplusplus-mod/build/InteropPath.props', ['release']],

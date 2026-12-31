@@ -6,10 +6,10 @@
 
 公开文件只放在 `bazaarplusplus-public` 一个桶，只挂 `cdn.bazaarplusplus.com` 一个域名。第一层目录按写入方划分，每条流水线只写自己的前缀：
 
-- `installer/`：发版流程（`release/r2-store.ts`，`RELEASE_BASE_URL`）。
+- `installer/`：发版流程（`release/storage/r2-store.ts`，`RELEASE_BASE_URL`）。
 - `metrics/v6/`：analyzer。契约换版本时并排加 `metrics/v7/`，不新建桶或域名。
 - `game-status/`：Steam 与 Android 的游戏监视工作流（[ADR 0004](0004-snapshot-lock.md)、[ADR 0016](0016-one-game-compatibility-rule.md)）。
-- `mod-data/`：维护者用 `just release::mod-data` 上传的支持者名单、台词和中文名（`release/mod-data.ts`）。
+- `mod-data/`：维护者用 `just release::mod-data` 上传的支持者名单、台词和中文名（`release/snapshots/mod-data.ts`）。
 - `card-art/`：Card Catalog（[ADR 0020](0020-card-catalog.md)）。
 
 私有数据按"谁能读"分桶，不按用途分：

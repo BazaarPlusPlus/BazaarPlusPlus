@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { tauriPlatform } from '../release-platforms.ts';
-import { PAYLOAD_BUILD_RECORD_SCHEMA_VERSION } from '../artifact-manifest.ts';
-import type { ManagedPayloadArtifact } from '../artifact-manifest.ts';
+import { PAYLOAD_BUILD_RECORD_SCHEMA_VERSION } from '../desktop/artifact-manifest.ts';
+import type { ManagedPayloadArtifact } from '../desktop/artifact-manifest.ts';
 import type { TauriBuildPlatform } from '../release-platforms.ts';
 import type { ProductVersion } from '../product.ts';
 

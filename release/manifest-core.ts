@@ -7,7 +7,7 @@ import type {
   ManagedPayloadChunkIndexDownload,
   ManagedPayloadDownload
 } from './downloads.ts';
-import { MANAGED_CHUNKS_PREFIX } from './managed-payload-chunks.ts';
+import { MANAGED_CHUNKS_PREFIX } from './payload/managed-payload-chunks.ts';
 
 export interface FragmentIdentity {
   schemaVersion: 1;

@@ -13,7 +13,7 @@ mod 编译依赖游戏本身：
 
 ### 一份锁，一个私有桶
 
-游戏派生的构建输入都钉在一份提交的快照锁里：`bazaarplusplus-mod/build/game-libs.lock.json`，格式由 `release/snapshot-lock.ts` 校验。
+游戏派生的构建输入都钉在一份提交的快照锁里：`bazaarplusplus-mod/build/game-libs.lock.json`，格式由 `release/snapshots/snapshot-lock.ts` 校验。
 
 | 键 | 钉住什么 |
 |---|---|

@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vite-plus/test';
 
-import { RELEASE_SOURCE_PATHS } from './artifact-manifest.ts';
-import { PAYLOAD_TOOLING_INPUTS } from './payload.ts';
+import { RELEASE_SOURCE_PATHS } from './desktop/artifact-manifest.ts';
+import { PAYLOAD_TOOLING_INPUTS } from './payload/payload.ts';
 
 const workspaceRoot = path.resolve(import.meta.dirname, '..');
 const installerRoot = path.join(workspaceRoot, 'bazaarplusplus-installer');

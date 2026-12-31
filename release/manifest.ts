@@ -6,18 +6,18 @@ import {
   releasePlatformByKey
 } from './release-platforms.ts';
 import type { ManagedPayloadDownload } from './downloads.ts';
-import * as android from './android-manifest.ts';
+import * as android from './android/android-manifest.ts';
 import type {
   AndroidCarriedRelease,
   AndroidCarriedReleaseOptions,
   AndroidPlatformFragment,
   AndroidPlatformManifest
-} from './android-manifest.ts';
-import * as desktop from './desktop-manifest.ts';
+} from './android/android-manifest.ts';
+import * as desktop from './desktop/desktop-manifest.ts';
 import type {
   DesktopPlatformFragment,
   DesktopPlatformManifest
-} from './desktop-manifest.ts';
+} from './desktop/desktop-manifest.ts';
 import {
   assertReleaseOrigin,
   assertBuildId,
@@ -36,7 +36,7 @@ import type {
 export {
   MANAGED_CHUNKS_PREFIX,
   managedChunkKey
-} from './managed-payload-chunks.ts';
+} from './payload/managed-payload-chunks.ts';
 export {
   RELEASE_MANIFEST_PATH,
   modManifestPath,
@@ -78,7 +78,7 @@ export {
   releaseManifestPlatformCommit,
   buildPlatformFragment,
   mergeReleaseManifest
-} from './desktop-manifest.ts';
+} from './desktop/desktop-manifest.ts';
 export type {
   UpdaterArtifact,
   DesktopSelfUpdateFacts,
@@ -89,7 +89,7 @@ export type {
   ReleaseManifest,
   BuildPlatformFragmentOptions,
   MergeReleaseManifestOptions
-} from './desktop-manifest.ts';
+} from './desktop/desktop-manifest.ts';
 export {
   ANDROID_GAME_SIGNERS,
   androidNonManagedPayloadDigest,
@@ -99,7 +99,7 @@ export {
   androidManagedPayloadKey,
   androidManagedPayloadChunkIndexKey,
   buildAndroidFragment
-} from './android-manifest.ts';
+} from './android/android-manifest.ts';
 export type {
   AndroidLoader,
   AndroidAdaptations,
@@ -113,7 +113,7 @@ export type {
   AndroidAdaptationFacts,
   BuildAndroidFragmentOptions,
   AndroidCarriedReleaseOptions
-} from './android-manifest.ts';
+} from './android/android-manifest.ts';
 
 export type PlatformFragment =
   | DesktopPlatformFragment

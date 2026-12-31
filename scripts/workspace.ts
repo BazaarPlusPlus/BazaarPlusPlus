@@ -102,7 +102,7 @@ resource overrides belong there. Fixed source and publication settings live in c
 server/analyzer profiles refresh managed projections before running the command.
 release exports [cloudflare] CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and
 MAINLAND_MIRROR_SSH_KEY from its keys/ file in release/github-secrets.json; the R2
-S3 pair every store needs is derived from the token (release/r2-store.ts).
+S3 pair every store needs is derived from the token (release/storage/r2-store.ts).
 signing stages [signing] and keys/ into a private temporary BPP_SIGNING_SECRETS_DIR
 removed after the command; an exported BPP_SIGNING_SECRETS_DIR is used as given.
 Edit config.toml, then rerun setup --skip-deps. Local projection edits conflict.

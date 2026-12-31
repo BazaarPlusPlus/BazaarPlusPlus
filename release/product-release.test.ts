@@ -35,10 +35,10 @@ import {
 import { assertProductVersion } from './product.ts';
 import type { ProductVersion } from './product.ts';
 import { LOCKSTEP_PLATFORM_KEYS } from './release-platforms.ts';
-import { MAINLAND_MIRROR, mainlandMirrorUrl } from './mirror.ts';
-import { putImmutable } from './r2-store.ts';
-import { ANDROID_SOURCES } from './snapshot-lock.ts';
-import { createArtifactManifest } from './artifact-manifest.ts';
+import { MAINLAND_MIRROR, mainlandMirrorUrl } from './storage/mirror.ts';
+import { putImmutable } from './storage/r2-store.ts';
+import { ANDROID_SOURCES } from './snapshots/snapshot-lock.ts';
+import { createArtifactManifest } from './desktop/artifact-manifest.ts';
 import { MemoryStore } from './test-support/memory-store.ts';
 import { uploadAndroid } from './test-support/android-fixture.ts';
 import { mirrorNetwork } from './test-support/mirror-network.ts';

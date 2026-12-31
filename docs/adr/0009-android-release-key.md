@@ -15,7 +15,7 @@ Android 只允许签名证书相同的 APK 覆盖安装。BPP 的 Android App（
 
 ### 两层签名检查
 
-`upload` 与 `promote --platform android` 都检查 Android App APK 的签名证书（`release/android-publish.ts` 的 `assertAndroidSigner`）：
+`upload` 与 `promote --platform android` 都检查 Android App APK 的签名证书（`release/android/android-publish.ts` 的 `assertAndroidSigner`）：
 
 - 第一层：证书必须等于发布代码钉住的 `ANDROID_RELEASE_SIGNER_SHA256`。Android App 内置的发布证书也由测试钉到同一个值。
 - 第二层：已提升的平台清单里，`app.signerSha256` 必须与新 APK 的证书相同。
