@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -538,6 +539,137 @@ int main(int argc, const char **argv) {
             check_environment(None, b'0')
             check_environment('true', b'0')
             check_environment('1', b'1')
+
+    def test_apns_localizations_valid_and_wired_in_xcodeproj(self):
+        title_key = 'New Ghost Battle'
+        body_key = 'A player faced your ghost board. Tap to watch the replay.'
+        expected = {
+            'en': {
+                title_key: 'New Ghost Battle',
+                body_key: 'A player faced your ghost board. Tap to watch the replay.',
+            },
+            'zh-Hans': {
+                title_key: '新的幽灵战报',
+                body_key: '有玩家遭遇了你的幽灵阵容，点击查看回放。',
+            },
+            'zh-Hant': {
+                title_key: '新的幽靈戰報',
+                body_key: '有玩家遭遇了你的幽靈陣容，點擊查看回放。',
+            },
+        }
+
+        def parse_strings_file(text: str) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for raw_line in text.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                match = re.fullmatch(r'"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;', line)
+                self.assertIsNotNone(match, f'Malformed .strings entry: {raw_line!r}')
+                assert match is not None
+                key = re.sub(r'\\(["\\])', r'\1', match.group(1))
+                val = re.sub(r'\\(["\\])', r'\1', match.group(2))
+                self.assertNotIn(key, out, f'Duplicate .strings key: {key!r}')
+                out[key] = val
+            return out
+
+        for lang, table in expected.items():
+            strings_path = ROOT / f'app/Resources/{lang}.lproj/Localizable.strings'
+            self.assertTrue(strings_path.is_file(), f'Missing {strings_path}')
+            self.assertEqual(parse_strings_file(strings_path.read_text(encoding='utf-8')), table)
+            if shutil.which('plutil') is not None:
+                xml = subprocess.check_output(['plutil', '-convert', 'xml1', '-o', '-', str(strings_path)])
+                self.assertEqual(plistlib.loads(xml), table)
+
+        pbxproj = plistlib.loads((ROOT / 'app/BazaarPlusPlus.xcodeproj/project.pbxproj').read_bytes())
+        objects = pbxproj['objects']
+        project = objects[pbxproj['rootObject']]
+        for lang in expected:
+            self.assertIn(lang, project['knownRegions'])
+
+        variant_groups = []
+        for obj in objects.values():
+            if obj.get('isa') == 'PBXResourcesBuildPhase':
+                for build_file_id in obj.get('files', []):
+                    ref = objects[objects[build_file_id]['fileRef']]
+                    if ref.get('isa') == 'PBXVariantGroup' and ref.get('name') == 'Localizable.strings':
+                        variant_groups.append(ref)
+        self.assertEqual(len(variant_groups), 1)
+        child_paths = {objects[cid]['path'] for cid in variant_groups[0]['children']}
+        self.assertEqual(
+            child_paths,
+            {f'Resources/{lang}.lproj/Localizable.strings' for lang in expected},
+        )
+
+        # Verify Foundation bundle lookup resolves every localization using real macOS/iOS CFBundle APIs.
+        if shutil.which('xcrun') is not None:
+            with tempfile.TemporaryDirectory() as tmp:
+                bundle = Path(tmp) / 'Probe.bundle'
+                contents = bundle / 'Contents'
+                res = contents / 'Resources'
+                res.mkdir(parents=True)
+                (contents / 'Info.plist').write_bytes(plistlib.dumps({
+                    'CFBundleIdentifier': 'com.bazaarplusplus.ios.l10n.test',
+                    'CFBundleName': 'Probe',
+                    'CFBundleDevelopmentRegion': 'en',
+                }))
+                for lang in expected:
+                    dst = res / f'{lang}.lproj'
+                    dst.mkdir()
+                    shutil.copy2(ROOT / f'app/Resources/{lang}.lproj/Localizable.strings', dst / 'Localizable.strings')
+                driver = Path(tmp) / 'check_l10n.m'
+                binary = Path(tmp) / 'check_l10n'
+                driver.write_text(
+                    r"""
+#import <Foundation/Foundation.h>
+#import <assert.h>
+
+int main(int argc, const char **argv) {
+    @autoreleasepool {
+        assert(argc == 2);
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]];
+        CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (__bridge CFURLRef)url);
+        assert(bundle != NULL);
+        NSString *titleKey = @"New Ghost Battle";
+        NSString *bodyKey = @"A player faced your ghost board. Tap to watch the replay.";
+
+        NSDictionary<NSString *, NSArray<NSString *> *> *cases = @{
+            @"en": @[@"New Ghost Battle", @"A player faced your ghost board. Tap to watch the replay."],
+            @"zh-Hans": @[@"新的幽灵战报", @"有玩家遭遇了你的幽灵阵容，点击查看回放。"],
+            @"zh-Hant": @[@"新的幽靈戰報", @"有玩家遭遇了你的幽靈陣容，點擊查看回放。"],
+        };
+        for (NSString *lang in cases) {
+            NSArray<NSString *> *langs = @[lang];
+            NSString *title = (__bridge_transfer NSString *)CFBundleCopyLocalizedStringForLocalizations(
+                bundle, (__bridge CFStringRef)titleKey, (__bridge CFStringRef)titleKey,
+                CFSTR("Localizable"), (__bridge CFArrayRef)langs);
+            NSString *body = (__bridge_transfer NSString *)CFBundleCopyLocalizedStringForLocalizations(
+                bundle, (__bridge CFStringRef)bodyKey, (__bridge CFStringRef)bodyKey,
+                CFSTR("Localizable"), (__bridge CFArrayRef)langs);
+            assert([title isEqualToString:cases[lang][0]]);
+            assert([body isEqualToString:cases[lang][1]]);
+        }
+        // Unmapped locale falls back cleanly to the English key strings.
+        NSString *fallbackTitle = (__bridge_transfer NSString *)CFBundleCopyLocalizedStringForLocalizations(
+            bundle, (__bridge CFStringRef)titleKey, (__bridge CFStringRef)titleKey,
+            CFSTR("Localizable"), (__bridge CFArrayRef)@[@"ja"]);
+        NSString *fallbackBody = (__bridge_transfer NSString *)CFBundleCopyLocalizedStringForLocalizations(
+            bundle, (__bridge CFStringRef)bodyKey, (__bridge CFStringRef)bodyKey,
+            CFSTR("Localizable"), (__bridge CFArrayRef)@[@"ja"]);
+        assert([fallbackTitle isEqualToString:titleKey]);
+        assert([fallbackBody isEqualToString:bodyKey]);
+        CFRelease(bundle);
+    }
+    return 0;
+}
+"""
+                )
+                subprocess.run(
+                    ['xcrun', 'clang', '-fobjc-arc', '-Wall', '-Wextra', '-Werror',
+                     '-framework', 'Foundation', str(driver), '-o', str(binary)],
+                    check=True,
+                )
+                subprocess.run([str(binary), str(bundle)], check=True)
 
 
 if __name__ == '__main__':

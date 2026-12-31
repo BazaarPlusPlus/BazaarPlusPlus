@@ -57,8 +57,15 @@ class AppMetadataTests(unittest.TestCase):
             if obj.get('isa') == 'PBXResourcesBuildPhase':
                 for build_file_id in obj.get('files', []):
                     file_ref_id = objects[build_file_id]['fileRef']
-                    resource_paths.add(objects[file_ref_id]['path'])
+                    ref = objects[file_ref_id]
+                    if 'path' in ref:
+                        resource_paths.add(ref['path'])
+                    elif ref.get('isa') == 'PBXVariantGroup':
+                        for child_id in ref.get('children', []):
+                            resource_paths.add(objects[child_id]['path'])
         self.assertIn('Resources/PrivacyInfo.xcprivacy', resource_paths)
+        for lang in ('en', 'zh-Hans', 'zh-Hant'):
+            self.assertIn(f'Resources/{lang}.lproj/Localizable.strings', resource_paths)
 
     def test_scene_orientation_and_recovery_hooks(self):
         src = (ROOT / 'app/Host/main.mm').read_text()
