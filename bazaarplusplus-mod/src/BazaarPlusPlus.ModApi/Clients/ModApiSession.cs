@@ -13,11 +13,23 @@ public sealed class ModApiSession : IDisposable
     private readonly PushRegistrationClient _pushRegistration;
     private int _disposed;
 
-    private ModApiSession(HttpClient httpClient, ModApiRoutes routes)
+    private ModApiSession(
+        HttpClient httpClient,
+        ModApiRoutes routes,
+        IClientAttestationSigner? signer,
+        string platformKey,
+        string productVersion
+    )
     {
         _httpClient = httpClient;
         _bundleUpload = new BundleUploadClient(httpClient, routes);
-        _ghostBattles = new GhostBattleClient(httpClient, routes);
+        _ghostBattles = new GhostBattleClient(
+            httpClient,
+            routes,
+            signer,
+            platformKey,
+            productVersion
+        );
         _health = new ModApiHealthClient(httpClient, routes);
         _accounts = new BppAccountClient(httpClient, routes);
         _pushRegistration = new PushRegistrationClient(httpClient, routes);
@@ -29,7 +41,8 @@ public sealed class ModApiSession : IDisposable
         string? platformKey,
         string userAgentSuffix,
         TimeSpan timeout,
-        HttpMessageHandler? handler = null
+        HttpMessageHandler? handler = null,
+        IClientAttestationSigner? attestationSigner = null
     )
     {
         var routes = ModApiRoutes.TryCreate(apiBaseUrl);
@@ -42,7 +55,13 @@ public sealed class ModApiSession : IDisposable
             timeout,
             handler
         );
-        return new ModApiSession(httpClient, routes);
+        return new ModApiSession(
+            httpClient,
+            routes,
+            attestationSigner,
+            platformKey ?? "",
+            productVersion
+        );
     }
 
     public Task<BundleUploadResponse> UploadBundleAsync(
@@ -90,7 +109,8 @@ public sealed class ModApiSession : IDisposable
         string platform,
         string flavor,
         CancellationToken cancellationToken,
-        string? authProvider = null
+        string? authProvider = null,
+        TimeSpan? sessionRequestTimeout = null
     ) =>
         _ghostBattles.CreateSessionAsync(
             gameToken,
@@ -98,7 +118,8 @@ public sealed class ModApiSession : IDisposable
             platform,
             flavor,
             cancellationToken,
-            authProvider
+            authProvider,
+            sessionRequestTimeout
         );
 
     public Task<GhostBattleQueryResult> QueryGhostBattlesAgainstMeAsync(

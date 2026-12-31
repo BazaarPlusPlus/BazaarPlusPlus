@@ -57,6 +57,7 @@ using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Previews;
+using BazaarPlusPlus.ModApi;
 using BazaarPlusPlus.ModApi.Clients;
 using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.Patches.PostCombatImpact;
@@ -98,6 +99,7 @@ internal sealed class DesktopComposition : IDisposable
     private readonly SupporterCatalogModule _supporterCatalogModule;
     private readonly IRemoteEmbeddedCatalog<TenWinBuildCorpus> _buildRecommendationCatalog;
     private readonly BuildRecommendationRepository _buildRecommendationRepository;
+    private readonly IClientAttestationSigner _attestationSigner;
     private ModApiSession? _modApiSessionRef;
     private BazaarDbLinkClient? _accountLinkClientRef;
     private PvpBattleCatalog? _pvpBattleCatalog;
@@ -128,6 +130,7 @@ internal sealed class DesktopComposition : IDisposable
         IBppSettingsStore settingsStore,
         GameBuildInfo gameBuild,
         IPathProvider paths,
+        IClientAttestationSigner attestationSigner,
         bool selfUpdate = true
     )
     {
@@ -138,6 +141,7 @@ internal sealed class DesktopComposition : IDisposable
 
         if (paths == null)
             throw new ArgumentNullException(nameof(paths));
+        _attestationSigner = attestationSigner;
         _core = new CoreComposition(
             settingsStore,
             paths,
@@ -375,7 +379,10 @@ internal sealed class DesktopComposition : IDisposable
         }
 
         _mountables.Register(
-            new UploadPumpMount(() => Integrity?.LatestReport.ToCompactHeaderValue())
+            new UploadPumpMount(
+                () => Integrity?.LatestReport.ToCompactHeaderValue(),
+                _attestationSigner
+            )
         );
         if (!TouchPlatform.IsMobile)
         {

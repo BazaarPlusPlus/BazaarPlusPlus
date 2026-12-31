@@ -28,7 +28,8 @@ public static class BundleUploadFeed
         string? platformKey,
         SqliteOpenOptions databaseOptions,
         Func<UploadAuthSnapshot?>? readUploadAuth = null,
-        Func<string?>? readEnvironmentIntegrityHeader = null
+        Func<string?>? readEnvironmentIntegrityHeader = null,
+        IClientAttestationSigner? attestationSigner = null
     ) =>
         new(
             services,
@@ -36,7 +37,8 @@ public static class BundleUploadFeed
             platformKey,
             databaseOptions,
             readUploadAuth,
-            readEnvironmentIntegrityHeader
+            readEnvironmentIntegrityHeader,
+            attestationSigner
         );
 
     /// <summary>jitterSample is a uniform sample in [0, 1).</summary>
@@ -84,7 +86,8 @@ public static class BundleUploadFeed
             string? platformKey,
             SqliteOpenOptions databaseOptions,
             Func<UploadAuthSnapshot?>? readUploadAuth = null,
-            Func<string?>? readEnvironmentIntegrityHeader = null
+            Func<string?>? readEnvironmentIntegrityHeader = null,
+            IClientAttestationSigner? attestationSigner = null
         )
         {
             _readUploadAuth = readUploadAuth;
@@ -99,7 +102,8 @@ public static class BundleUploadFeed
                     BppPluginVersion.Current,
                     platformKey,
                     "BundleUpload",
-                    TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds)
+                    TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds),
+                    attestationSigner: attestationSigner
                 ) ?? throw new InvalidOperationException("Mod API route is invalid.");
             _retryIntervalSeconds = cadence.RetryIntervalSeconds;
             _utcNow = static () => DateTimeOffset.UtcNow;
@@ -171,16 +175,15 @@ public static class BundleUploadFeed
                 return token;
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(2));
                 var result = await _modApiSession
                     .CreateGhostSessionAsync(
                         auth.AccessToken,
                         account,
                         auth.Platform,
                         auth.Flavor,
-                        timeout.Token,
-                        auth.IsSdk ? "sdk" : null
+                        ct,
+                        auth.IsSdk ? "sdk" : null,
+                        sessionRequestTimeout: TimeSpan.FromSeconds(2)
                     )
                     .ConfigureAwait(false);
                 if (

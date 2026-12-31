@@ -2,6 +2,7 @@
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.ModApi;
 using BazaarPlusPlus.Storage.Sqlite;
 using UnityEngine;
 
@@ -11,7 +12,11 @@ internal sealed class BackgroundUploadPump : MonoBehaviour
 {
     private UploadPump? _pump;
 
-    public void Initialize(IBppServices services, Func<string?> readEnvironmentIntegrityHeader)
+    public void Initialize(
+        IBppServices services,
+        Func<string?> readEnvironmentIntegrityHeader,
+        IClientAttestationSigner? signer = null
+    )
     {
         _pump = UploadPump.Start(
             services,
@@ -19,6 +24,7 @@ internal sealed class BackgroundUploadPump : MonoBehaviour
             Time.unscaledTime,
             SqliteOpenOptions.Default,
             readEnvironmentIntegrityHeader: readEnvironmentIntegrityHeader,
+            attestationSigner: signer,
             readUploadAuth: () =>
                 UploadAuthSnapshot.Create(
                     BppClientCacheBridge.TryGetProfileAccountId(),
