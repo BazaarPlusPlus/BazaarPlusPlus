@@ -351,10 +351,18 @@ export function createUpdaterMachine(
   };
 }
 
-// React StrictMode double-mounts the provider, but startup should check only once per launch.
+// React StrictMode double-mounts the provider, but startup should check only once per launch
+// and skip re-checking when the main window is recreated from the tray.
 let startupCheckClaimed = false;
 
 export function claimStartupCheck(): boolean {
+  if (
+    typeof window !== 'undefined' &&
+    window.__BPP_SKIP_STARTUP_UPDATE_CHECK__ === true
+  ) {
+    startupCheckClaimed = true;
+    return false;
+  }
   if (startupCheckClaimed) return false;
   startupCheckClaimed = true;
   return true;

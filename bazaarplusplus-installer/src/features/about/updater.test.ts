@@ -1,5 +1,5 @@
 import type { DownloadEvent } from '@tauri-apps/plugin-updater';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   createUpdaterMachine,
   initialUpdaterSnapshot,
@@ -455,5 +455,27 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
     await failed.machine.checkNow();
     failed.machine.dismiss();
     expect(failed.snapshot()).toEqual(initialUpdaterSnapshot);
+  });
+});
+
+describe('claimStartupCheck', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('skips startup checks when the main window was recreated from the tray', async () => {
+    vi.stubGlobal('window', { __BPP_SKIP_STARTUP_UPDATE_CHECK__: true });
+    vi.resetModules();
+    const { claimStartupCheck } = await import('./updater');
+    expect(claimStartupCheck()).toBe(false);
+  });
+
+  it('claims once per fresh launch when the skip flag is absent', async () => {
+    vi.stubGlobal('window', {});
+    vi.resetModules();
+    const { claimStartupCheck } = await import('./updater');
+    expect(claimStartupCheck()).toBe(true);
+    expect(claimStartupCheck()).toBe(false);
   });
 });

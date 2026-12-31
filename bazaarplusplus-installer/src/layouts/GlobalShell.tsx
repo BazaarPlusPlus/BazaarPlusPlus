@@ -10,9 +10,12 @@ import { ShellHeader } from './ShellHeader';
 import { ShellNavRail } from './ShellNavRail';
 import { ShellPaymentModal } from './ShellPaymentModal';
 import { ShellUpdateModal } from './ShellUpdateModal';
+import { commandClient } from '../api/commandClient';
+import { hasTauriRuntime } from '../api/runtime';
 import {
   ModalCoordinatorProvider,
-  ModalSource
+  ModalSource,
+  useHasBlockedModal
 } from '../components/ui/ModalCoordinator';
 import { ToastProvider, useToast } from '../components/ui/Toast';
 import { presentUpdaterProblem } from '../features/about/updaterProblems';
@@ -34,6 +37,7 @@ export default function GlobalShell() {
 }
 
 function GlobalShellContent() {
+  const location = useLocation();
   const mainRef = useRouteScroll();
   const [showBilibili, setShowBilibili] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
@@ -42,10 +46,20 @@ function GlobalShellContent() {
   const supportTriggerRef = useRef<HTMLButtonElement>(null);
   const app = useAppBootstrap();
   const updater = useUpdater();
+  const hasBlockedModal = useHasBlockedModal();
   const { t } = useI18n();
   const { showToast } = useToast();
   const updaterUi = getUpdaterUiContract(updater);
   const previousUpdaterPhase = useRef(updater.phase);
+  const currentRoute = `${location.pathname}${location.search}${location.hash}`;
+  const keepMounted = hasBlockedModal || updater.phase === 'ready-to-restart';
+
+  useEffect(() => {
+    if (!hasTauriRuntime()) return;
+    void commandClient
+      .syncMainWindowState(currentRoute, keepMounted)
+      .catch(() => undefined);
+  }, [currentRoute, keepMounted]);
 
   useEffect(() => {
     const changed = previousUpdaterPhase.current !== updater.phase;

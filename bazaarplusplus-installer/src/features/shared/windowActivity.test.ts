@@ -8,7 +8,8 @@ import { hasTauriRuntime } from '../../api/runtime';
 import {
   MAIN_WINDOW_HIDDEN_EVENT,
   observeWindowHidden,
-  observeWindowResume
+  observeWindowResume,
+  restoreTrayRoute
 } from './windowActivity';
 
 const windowApi = vi.hoisted(() => ({ onFocusChanged: vi.fn() }));
@@ -171,4 +172,32 @@ describe('window hidden', () => {
     await Promise.resolve();
     expect(stopped).toHaveBeenCalledOnce();
   });
+});
+
+describe('tray route restoration', () => {
+  afterEach(() => {
+    delete window.__BPP_RESTORE_ROUTE__;
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('applies and consumes a valid relative route injected for tray recreation', () => {
+    window.__BPP_RESTORE_ROUTE__ = '/history/run-42?tab=battles#summary';
+    expect(restoreTrayRoute()).toBe(true);
+    expect(window.location.pathname).toBe('/history/run-42');
+    expect(window.location.search).toBe('?tab=battles');
+    expect(window.location.hash).toBe('#summary');
+    expect(window.__BPP_RESTORE_ROUTE__).toBeUndefined();
+    expect(restoreTrayRoute()).toBe(false);
+  });
+
+  it.each(['', 'stream', '//evil.example/x', 'https://evil.example/x'])(
+    'ignores unsafe or non-relative route %j',
+    (route) => {
+      window.history.replaceState(null, '', '/');
+      window.__BPP_RESTORE_ROUTE__ = route;
+      expect(restoreTrayRoute()).toBe(false);
+      expect(window.location.pathname).toBe('/');
+      expect(window.__BPP_RESTORE_ROUTE__).toBeUndefined();
+    }
+  );
 });

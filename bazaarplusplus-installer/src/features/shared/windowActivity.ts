@@ -83,3 +83,22 @@ export function observeWindowHidden(onHidden: () => void): () => void {
     stopNative();
   };
 }
+
+/** Apply the route injected by Rust when recreating the main window from the tray. */
+export function restoreTrayRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const route = window.__BPP_RESTORE_ROUTE__;
+  delete window.__BPP_RESTORE_ROUTE__;
+  if (
+    typeof route !== 'string' ||
+    !route.startsWith('/') ||
+    route.startsWith('//')
+  ) {
+    return false;
+  }
+  const current =
+    window.location.pathname + window.location.search + window.location.hash;
+  if (route === current) return false;
+  window.history.replaceState(null, '', route);
+  return true;
+}

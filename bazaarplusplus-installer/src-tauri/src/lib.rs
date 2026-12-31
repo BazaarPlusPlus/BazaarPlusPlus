@@ -70,26 +70,15 @@ pub fn run() {
             },
         )
         .manage(TrayMenuState::default())
+        .manage(crate::main_window::MainWindowState::default())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             #[cfg(target_os = "windows")]
             {
                 let window = app
-                    .get_webview_window("main")
+                    .get_webview_window(crate::main_window::MAIN_WINDOW_LABEL)
                     .ok_or_else(|| std::io::Error::other("main window is unavailable"))?;
-                window.set_decorations(false)?;
-                crate::main_window::enforce_minimum_size(&window)?;
-
-                // Native Windows resize and restore events can bypass the WebView's configured minimum.
-                let size_window = window.clone();
-                window.on_window_event(move |event| {
-                    if matches!(event, WindowEvent::Resized(_)) {
-                        if let Err(error) = crate::main_window::enforce_minimum_size(&size_window) {
-                            eprintln!("failed to enforce the Windows window minimum: {error}");
-                        }
-                    }
-                });
-
+                crate::main_window::configure_main_window(&window)?;
                 window.show()?;
             }
 
@@ -113,28 +102,41 @@ pub fn run() {
             });
             Ok(())
         })
-        // Keep the process alive on window close while OBS still needs the overlay HTTP server.
+        // Keep the process alive in the tray while OBS still needs the overlay HTTP server,
+        // destroying the WebView unless an active update or maintenance operation requires it.
         .on_window_event(|window, event| {
-            if window.label() != "main" {
+            if window.label() != crate::main_window::MAIN_WINDOW_LABEL {
                 return;
             }
 
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let runtime = window.state::<crate::stream::runtime::StreamRuntime>();
-                if runtime.snapshot().running {
-                    api.prevent_close();
-                    crate::main_window::hide_to_tray(window);
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    crate::main_window::handle_close_requested(window, api);
                 }
+                WindowEvent::Destroyed => {
+                    window
+                        .state::<crate::main_window::MainWindowState>()
+                        .on_destroyed();
+                }
+                _ => {}
             }
         })
         .invoke_handler(command_builder.invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|_app_handle, _event| {
-        #[cfg(target_os = "macos")]
-        if matches!(_event, tauri::RunEvent::Reopen { .. }) {
-            crate::main_window::restore(_app_handle);
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested { api, code, .. }
+            if app_handle
+                .state::<crate::main_window::MainWindowState>()
+                .should_prevent_exit(code) =>
+        {
+            api.prevent_exit();
         }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => {
+            crate::main_window::restore(app_handle);
+        }
+        _ => {}
     });
 }
