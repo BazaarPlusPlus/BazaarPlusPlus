@@ -491,8 +491,7 @@ function validateManifest(
   if (!validObjectKey(objectKey)) {
     throw invalidBundle(
       'manifest_schema_invalid',
-      'Bundle object key is invalid',
-      'created_at_ms'
+      'Bundle object key is invalid'
     );
   }
   return {

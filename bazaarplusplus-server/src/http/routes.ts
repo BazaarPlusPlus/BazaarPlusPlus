@@ -229,7 +229,6 @@ export const ROUTES = [
       errors: [
         'invalid_content_length',
         'invalid_content_digest',
-        'invalid_body',
         'unauthorized',
         'bundle_id_conflict',
         'run_already_bundled',

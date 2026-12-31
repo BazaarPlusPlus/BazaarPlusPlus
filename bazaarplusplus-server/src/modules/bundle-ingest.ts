@@ -219,19 +219,7 @@ export async function ingestBundle(
   if (request.body === null) {
     throw apiError('invalid_content_length', 'Bundle body is missing');
   }
-  let opened: OpenedBundle;
-  try {
-    opened = await openBundle(request.body, contentLength, digest);
-  } catch (error) {
-    if (
-      error instanceof HttpError &&
-      error.code === 'invalid_bundle' &&
-      error.details?.field === 'created_at_ms'
-    ) {
-      throw apiError('invalid_body', error.message, { details: error.details });
-    }
-    throw error;
-  }
+  const opened = await openBundle(request.body, contentLength, digest);
   const manifestReadAt = Date.now();
   const { descriptor } = opened;
   if (descriptor.battles.length === 0) {
@@ -246,14 +234,14 @@ export async function ingestBundle(
   }
   const latest = startedAt + MAX_BUNDLE_FUTURE_SKEW_MS;
   if (descriptor.createdAtMs > latest) {
-    await opened.body.cancel('future Bundle');
+    await opened.body.cancel('future Bundle').catch(() => undefined);
     throw invalidBundle(
       'bundle_in_future',
       'Bundle creation time is too far in the future'
     );
   }
   if (descriptor.battles.some((battle) => battle.recorded_at_ms > latest)) {
-    await opened.body.cancel('future Battle');
+    await opened.body.cancel('future Battle').catch(() => undefined);
     throw invalidBundle(
       'battle_in_future',
       'Battle recording time is too far in the future'

@@ -178,7 +178,7 @@ First logical commit returns `201`:
 
 An identical stored Bundle returns `200` with `outcome: "duplicate"`.
 
-Uploads are limited to 20 per client per minute. A JSON manifest whose creation date cannot form a four-digit year in the object key returns `400 invalid_body` with reason `manifest_schema_invalid`. A creation time or Battle recording time more than 15 minutes ahead of the server returns `422 invalid_bundle` with reason `bundle_in_future` or `battle_in_future`, respectively.
+Uploads are limited to 20 per client per minute. A JSON manifest whose creation date cannot form a four-digit year in the object key returns `422 invalid_bundle` with `details.reason` set to `manifest_schema_invalid`. A creation time or Battle recording time more than 15 minutes ahead of the server returns `422 invalid_bundle` with reason `bundle_in_future` or `battle_in_future`, respectively.
 
 A Bundle whose `run.projection.battles` is empty returns `422 run_without_battles` before any storage access. The Bundle V6 format allows an empty list, but such a Run gives Ghost discovery nothing, and almost all are Runs the player left before the first fight, which would count as zero-win Runs in hero outcome rates.
 

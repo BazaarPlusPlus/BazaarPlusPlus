@@ -16,27 +16,20 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('POST /bundles', () => {
   test.each([
-    [
-      253_402_300_800_000,
-      FIXTURE_CREATED_AT_MS,
-      400,
-      'manifest_schema_invalid'
-    ],
+    [253_402_300_800_000, FIXTURE_CREATED_AT_MS, 'manifest_schema_invalid'],
     [
       FIXTURE_CREATED_AT_MS + 16 * 60_000,
       FIXTURE_CREATED_AT_MS,
-      422,
       'bundle_in_future'
     ],
     [
       FIXTURE_CREATED_AT_MS,
       FIXTURE_CREATED_AT_MS + 16 * 60_000,
-      422,
       'battle_in_future'
     ]
   ] as const)(
-    'rejects %s / %s before storage (%s %s)',
-    async (createdAtMs, recordedAtMs, status, reason) => {
+    'rejects %s / %s before storage (%s)',
+    async (createdAtMs, recordedAtMs, reason) => {
       const fixture = await makeBundleFixture({ createdAtMs, recordedAtMs });
       const put = vi.spyOn(env.BUNDLE_BUCKET, 'put');
       const prepare = vi.spyOn(env.DB, 'prepare');
@@ -44,9 +37,9 @@ describe('POST /bundles', () => {
         uploadRequest(fixture.body, fixture.headers),
         env
       );
-      expect(res.status).toBe(status);
+      expect(res.status).toBe(422);
       expect(await res.json()).toMatchObject({
-        error: { details: { reason } }
+        error: { code: 'invalid_bundle', details: { reason } }
       });
       expect(put).not.toHaveBeenCalled();
       expect(prepare).not.toHaveBeenCalled();
@@ -60,7 +53,7 @@ describe('POST /bundles', () => {
   test('year 10000 leaves both listings usable after a five-minute skew upload', async () => {
     const origin = 'https://mod-api-v6.bazaarplusplus.com';
     for (const [createdAtMs, status] of [
-      [253_402_300_800_000, 400],
+      [253_402_300_800_000, 422],
       [FIXTURE_CREATED_AT_MS + 300_000, 201]
     ] as const) {
       const fixture = await makeBundleFixture({ createdAtMs });
