@@ -227,6 +227,13 @@ export const RequiredGhostAuthHeaders = z.object({
   })
 });
 
+export const RequiredGhostPollAuthHeaders = z.object({
+  Authorization: z.string().meta({
+    description:
+      'Required read-only poll Bearer token (`Bearer bppp1.…`) minted by `POST /push/poll/register`'
+  })
+});
+
 export const IngestHeaders = z.object({
   Authorization: z.string().optional().meta({
     description:
@@ -472,6 +479,118 @@ export const PushRevokeRequest = z
     SdkGhostSessionRequest
   ])
   .meta({ id: 'PushRevokeRequest' });
+
+const pushPollRegistrationFields = {
+  installation_id: installationId,
+  revoke_hash: sha256Hex.meta({
+    description:
+      'Lowercase hex SHA-256 of the device-held revoke secret used with `DELETE /push/poll/register`'
+  }),
+  replace: z.boolean().optional().meta({
+    description:
+      'When true, replaces another active poll installation bound to this account and rotates `generation`'
+  }),
+  expected_generation: opaqueLocator.optional().meta({
+    description:
+      'Optional renewal-only CAS guard; must be omitted or used with `replace` omitted/false so stale renewals fail closed with `409 push_device_conflict`'
+  })
+};
+
+const LegacyPushPollRegisterRequest = z
+  .strictObject({
+    ...LegacyGhostSessionRequest.shape,
+    ...pushPollRegistrationFields
+  })
+  .meta({ id: 'LegacyPushPollRegisterRequest' });
+
+const SdkPushPollRegisterRequest = z
+  .strictObject({
+    ...SdkGhostSessionRequest.shape,
+    ...pushPollRegistrationFields
+  })
+  .meta({ id: 'SdkPushPollRegisterRequest' });
+
+export const PushPollRegisterRequest = z
+  .xor([LegacyPushPollRegisterRequest, SdkPushPollRegisterRequest])
+  .meta({ id: 'PushPollRegisterRequest' });
+
+export const PushPollRegisterResponse = z
+  .strictObject({
+    poll_token: z
+      .string()
+      .regex(/^bppp1\.[A-Za-z0-9_-]{43}$/)
+      .meta({
+        description:
+          'Case-sensitive read-only Bearer token scoped strictly to `GET /ghost-battles/inbox/poll`'
+      }),
+    generation: opaqueLocator.meta({
+      description: 'Active poll grant generation bound to this installation'
+    }),
+    registration_version: z.int().min(1),
+    expires_at_ms: unixMs,
+    poll_interval_seconds: z.int().min(60),
+    initial_cursor: z.string().min(1).max(128).meta({
+      description:
+        'Account- and generation-bound HMAC cursor anchored at the current inbox high-water mark'
+    })
+  })
+  .meta({ id: 'PushPollRegisterResponse' });
+export type PushPollRegisterResponse = z.infer<typeof PushPollRegisterResponse>;
+
+const DevicePushPollRevokeRequest = z
+  .strictObject({
+    installation_id: installationId,
+    generation: opaqueLocator.optional().meta({
+      description:
+        'Optional poll grant generation guard; omit when revoking an interrupted registration whose response was not received'
+    }),
+    revoke_secret: z.string().min(32).max(128).meta({
+      description: 'Plaintext secret whose SHA-256 matches `revoke_hash`'
+    })
+  })
+  .meta({ id: 'DevicePushPollRevokeRequest' });
+
+export const PushPollRevokeRequest = z
+  .xor([
+    DevicePushPollRevokeRequest,
+    LegacyGhostSessionRequest,
+    SdkGhostSessionRequest
+  ])
+  .meta({ id: 'PushPollRevokeRequest' });
+
+export const GhostPollInboxQuery = z.strictObject({
+  after: z.string().min(1).max(128).meta({
+    description:
+      'Required account- and generation-bound signed poll cursor from `POST /push/poll/register` or the previous poll response'
+  })
+});
+
+export const GhostPollInboxItem = z
+  .strictObject({
+    id: opaqueLocator.meta({
+      description:
+        'Opaque inbox locator passed to `POST /ghost-battles/resolve` once signed into the game'
+    }),
+    seq: z.int().positive(),
+    created_at_ms: unixMs,
+    expires_at_ms: unixMs
+  })
+  .meta({ id: 'GhostPollInboxItem' });
+
+export const GhostPollInboxResponse = z
+  .strictObject({
+    latest: GhostPollInboxItem.nullable().meta({
+      description:
+        'Newest unexpired inbox item within the bounded raw-row scan window, or null'
+    }),
+    next_cursor: z.string().min(1).max(128).meta({
+      description:
+        'Signed cursor anchored at the last scanned row (or the input `after` cursor when no newer rows existed)'
+    }),
+    has_more: z.boolean()
+  })
+  .meta({ id: 'GhostPollInboxResponse' });
+export type GhostPollInboxResponse = z.infer<typeof GhostPollInboxResponse>;
 
 export const GhostInboxQuery = z.strictObject({
   after: z.string().min(1).max(128).optional().meta({

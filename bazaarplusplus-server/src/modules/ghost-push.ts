@@ -649,6 +649,17 @@ export function buildRevokePushStatementsForWebAccount(
           guard.expectedGameAccountId,
           nextGeneration,
           nowMs
+        ),
+      db
+        .prepare(
+          `DELETE FROM ghost_poll_grants
+           WHERE ${accountCondition}
+             AND account_id IN (${identitySubquery})`
+        )
+        .bind(
+          bppAccountId,
+          guard.expectedLinkedAtMs,
+          guard.expectedGameAccountId
         )
     ];
   }
@@ -679,7 +690,13 @@ export function buildRevokePushStatementsForWebAccount(
              expires_at_ms = ?3
          WHERE account_id IN (${identitySubquery})`
       )
-      .bind(bppAccountId, nextGeneration, nowMs)
+      .bind(bppAccountId, nextGeneration, nowMs),
+    db
+      .prepare(
+        `DELETE FROM ghost_poll_grants
+         WHERE account_id IN (${identitySubquery})`
+      )
+      .bind(bppAccountId)
   ];
 }
 

@@ -16,9 +16,12 @@ The Worker exposes exactly these routes:
 | `POST` | `/ghost-battles/session` | Official game access token in JSON body; per-client rate limited |
 | `GET` | `/ghost-battles` | Ghost session Bearer token; per-client rate limited |
 | `GET` | `/ghost-battles/inbox` | Ghost session Bearer token; per-client rate limited |
+| `GET` | `/ghost-battles/inbox/poll` | Read-only poll Bearer token (`bppp1.…`); per-client and per-token rate limited |
 | `POST` | `/ghost-battles/resolve` | Ghost session Bearer token; per-client rate limited |
 | `POST` | `/push/register` | Official game access token in JSON body; per-client rate limited |
 | `DELETE` | `/push/register` | Device revoke credentials or official game access token; per-client rate limited |
+| `POST` | `/push/poll/register` | Official game access token in JSON body; per-client rate limited |
+| `DELETE` | `/push/poll/register` | Device revoke credentials or official game access token; per-client rate limited |
 | `GET` | `/bazaardb/bundles` | `BAZAARDB_DELIVERY_TOKEN` |
 | `GET` | `/bot/players` | `BOT_STATS_TOKEN` |
 | `GET` | `/bot/bundles` | `BOT_STATS_TOKEN` |
@@ -147,7 +150,7 @@ Response `200`:
 
 ## `POST /bundles`
 
-Optional `Authorization: Bearer bppg1.…` enables Ghost notifications only when the session matches the uploader. Missing, expired, invalid or mismatched credentials leave storage and retry responses unchanged. Notification failures do not roll back storage.
+Optional `Authorization: Bearer bppg1.…` enables Ghost notifications only when the session matches the uploader. Missing, expired, invalid or mismatched Ghost session credentials leave storage and retry responses unchanged, except read-only `Authorization: Bearer bppp1.…` poll tokens which are explicitly rejected with `401 unauthorized` before reading the body. Notification failures do not roll back storage.
 
 Only newly inserted summaries qualify. Exclude self, zero UUID, battles at least five days old and timestamps more than five minutes ahead. Keep the highest day, hour, recording time and battle ID per opponent, then take the newest 15 by recording time and descending battle ID. Skip uploader–receiver pairs with an inbox entry in the preceding six hours. Without an active push grant, the entry appears only in the inbox.
 
@@ -361,6 +364,14 @@ Manages the single active iOS APNs push delivery grant per game account. Both ro
 - `DELETE /push/register`: accepts either device revoke credentials (`{ installation_id, generation, revoke_secret }`) or an official game account claim. Clears the encrypted APNs token and installation binding, rotates `generation`, skips pending APNs deliveries, preserves same-day quota accounting, and returns `204` with `Cache-Control: no-store` idempotently.
 
 Web account unlink (`POST /api/unlink`), account deletion (`POST /api/account/delete`), and legacy UUID to Bazaar.Sdk `int64` upgrades (`POST /account/bind`) automatically revoke associated push grants in the same D1 batch. Production checks pending APNs deliveries every minute.
+
+## `POST /push/poll/register`, `DELETE /push/poll/register`, and `GET /ghost-battles/inbox/poll`
+
+Manages a separate single-device, strictly read-only background inbox poll grant per game account (used by platforms such as Android `JobScheduler` without requiring Firebase/GMS or displacing an iOS APNs push grant).
+
+- `POST /push/poll/register`: rate limited per client via `PUSH_RATE_LIMITER` before parsing. Verifies an official game account claim together with `{ installation_id, revoke_hash, replace?, expected_generation? }`. Mints a case-sensitive opaque `bppp1.…` Bearer poll token (stored only as SHA-256 `token_hash`, valid for 30 days) and returns `{ poll_token, generation, registration_version, expires_at_ms, poll_interval_seconds, initial_cursor }`. Renewals may pass `expected_generation` (with `replace` omitted or `false`) so a stale renewal fails closed with `409 push_device_conflict` (`details.reason = "stale_renewal"`) instead of recreating a revoked grant; renewing an active same-installation grant preserves `generation` so the device cursor remains valid. Switching installations requires `replace: true`, which rotates `generation`. `409 push_device_conflict` distinguishes `details.reason` among `stale_renewal`, `other_device_active`, `installation_in_use` (never bypassed by `replace: true`), and `concurrent_update`. `initial_cursor` is an account- and generation-bound HMAC-SHA256 cursor at the account's current `MAX(seq)` (or `0` when empty), preventing initial-enable backfill floods.
+- `DELETE /push/poll/register`: rate limited per client via `PUSH_RATE_LIMITER` before parsing. Accepts either `{ installation_id, revoke_secret, generation? }` (allowing pre-staged revocation of an interrupted registration whose response was not received) or an official game account claim, deletes the matching poll grant, and returns `204` idempotently. Web account unlink/delete and legacy UUID upgrades also delete associated poll grants in the same D1 batch.
+- `GET /ghost-battles/inbox/poll?after=<cursor>`: rate limited by both client IP/prefix and poll token hash via `GHOST_INBOX_RATE_LIMITER` before any D1 read. Accepts only `Authorization: Bearer bppp1.…` (never valid for `POST /bundles`, `GET /ghost-battles`, `GET /ghost-battles/inbox`, `POST /ghost-battles/resolve`, or `game_token` fields; `POST /bundles` explicitly rejects `Bearer bppp1.…` with `401 unauthorized`). Requires the HMAC-signed `after` cursor. Scans a strictly bounded 100-row raw window ordered by `seq ASC`, selects the newest unexpired item in memory, and returns `{ latest: { id, seq, created_at_ms, expires_at_ms } | null, next_cursor, has_more }` with zero D1 writes, zero battle summaries, and zero R2 presigning. An expired-row window may return `latest: null` with `has_more: true` and an advanced `next_cursor`; callers always save `next_cursor`.
 
 ## `GET /bazaardb/bundles`
 

@@ -134,14 +134,19 @@ export async function pruneExpiredReviews(
 export async function pruneExpiredPushState(
   db: D1Database,
   scheduledAtMs: number
-): Promise<{ deletedInbox: number; deletedGrants: number }> {
+): Promise<{
+  deletedInbox: number;
+  deletedGrants: number;
+  deletedPollGrants: number;
+}> {
   const today = utcQuotaDay(scheduledAtMs);
   let deletedInbox = 0;
   let deletedGrants = 0;
+  let deletedPollGrants = 0;
   try {
     for (let batch = 0; batch < D1_RETENTION_MAX_BATCHES; batch += 1) {
       // oxlint-disable-next-line no-await-in-loop -- bounded batches commit independently
-      const [inbox, grants] = await db.batch([
+      const [inbox, grants, pollGrants, pollRevocations] = await db.batch([
         db
           .prepare(
             `DELETE FROM ghost_inbox
@@ -167,13 +172,40 @@ export async function pruneExpiredPushState(
              )
              RETURNING account_id`
           )
-          .bind(scheduledAtMs, today, D1_RETENTION_BATCH_SIZE)
+          .bind(scheduledAtMs, today, D1_RETENTION_BATCH_SIZE),
+        db
+          .prepare(
+            `DELETE FROM ghost_poll_grants
+             WHERE account_id IN (
+               SELECT account_id FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires
+               WHERE expires_at_ms <= ?1
+               ORDER BY expires_at_ms ASC, account_id ASC
+               LIMIT ?2
+             )
+             RETURNING account_id`
+          )
+          .bind(scheduledAtMs, D1_RETENTION_BATCH_SIZE),
+        db
+          .prepare(
+            `DELETE FROM ghost_poll_revocations
+             WHERE (installation_id, revoke_hash) IN (
+               SELECT installation_id, revoke_hash
+               FROM ghost_poll_revocations INDEXED BY idx_ghost_poll_revocations_expires
+               WHERE expires_at_ms <= ?1
+               ORDER BY expires_at_ms ASC, installation_id ASC, revoke_hash ASC
+               LIMIT ?2
+             )`
+          )
+          .bind(scheduledAtMs, D1_RETENTION_BATCH_SIZE)
       ]);
       deletedInbox += inbox.results.length;
       deletedGrants += grants.results.length;
+      deletedPollGrants += pollGrants.results.length;
       if (
         inbox.results.length < D1_RETENTION_BATCH_SIZE &&
-        grants.results.length < D1_RETENTION_BATCH_SIZE
+        grants.results.length < D1_RETENTION_BATCH_SIZE &&
+        pollGrants.results.length < D1_RETENTION_BATCH_SIZE &&
+        (pollRevocations.meta.changes ?? 0) < D1_RETENTION_BATCH_SIZE
       ) {
         break;
       }
@@ -182,14 +214,16 @@ export async function pruneExpiredPushState(
     logError('d1.push_retention.failed', {
       scheduled_at_ms: scheduledAtMs,
       deleted_inbox: deletedInbox,
-      deleted_grants: deletedGrants
+      deleted_grants: deletedGrants,
+      deleted_poll_grants: deletedPollGrants
     });
     throw error;
   }
   logEvent('d1.push_retention', {
     scheduled_at_ms: scheduledAtMs,
     deleted_inbox: deletedInbox,
-    deleted_grants: deletedGrants
+    deleted_grants: deletedGrants,
+    deleted_poll_grants: deletedPollGrants
   });
-  return { deletedInbox, deletedGrants };
+  return { deletedInbox, deletedGrants, deletedPollGrants };
 }

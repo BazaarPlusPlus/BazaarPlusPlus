@@ -251,7 +251,12 @@ test('registers, mints, uploads, dispatches only a locator and resolves a presig
   const [url, init] = fetchSpy.mock.calls[2];
   expect(url).toBe('https://api.push.apple.com/3/device/' + device);
   expect(JSON.parse(init?.body as string)).toEqual({
-    aps: { alert: '有一场新的幽灵战报，点开看回放。' },
+    aps: {
+      alert: {
+        'title-loc-key': 'New Ghost Battle',
+        'loc-key': 'A player faced your ghost board. Tap to watch the replay.'
+      }
+    },
     v: 1,
     id
   });
