@@ -189,7 +189,7 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     public bool TryReadInRunWallClock(float referenceHeight, out TouchWallClockAnchor clock) =>
         AndroidNativeHud.TryReadInRunWallClock(referenceHeight, out clock);
 
-    public float BackbufferScaleRatio => 1f;
+    public float BackbufferScaleRatio => Game.AndroidBackbufferScale.CurrentScaleRatio;
 }
 
 internal sealed class FrameSnapshot<T>

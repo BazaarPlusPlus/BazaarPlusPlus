@@ -47,6 +47,7 @@ internal sealed class AndroidHostRuntime
     private BppLogField[]? _lastSummary;
     private readonly Action _tickTouchUi;
     private readonly Action _flushHaptics;
+    private readonly Action _tickBackbufferScale;
     private Action? _tickFrameStats;
     private AndroidFrameStats? _frameStats;
     private readonly AndroidInteractionLifecycle _interaction;
@@ -61,6 +62,7 @@ internal sealed class AndroidHostRuntime
     private Game.AndroidPowerGovernor? _power;
     internal bool ShouldDeferBackgroundWork => _power?.ShouldDeferBackgroundWork == true;
     private Game.AndroidFrameRatePriority? _frameRate;
+    private Game.AndroidBackbufferScale? _backbufferScale;
     private Game.AndroidRenderScale? _renderScale;
     private Game.Screenshots.AndroidEndOfRunCapture? _endOfRunCapture;
     private TouchHistoryEntry? _historyPanel;
@@ -76,6 +78,7 @@ internal sealed class AndroidHostRuntime
     {
         // Cached once: a lambda over this would allocate a delegate every frame.
         _flushHaptics = () => _haptics?.FlushFrame();
+        _tickBackbufferScale = () => _backbufferScale?.Tick(Time.unscaledTime);
         _tickTouchUi = () =>
         {
             _touchUi?.Tick();
@@ -135,7 +138,11 @@ internal sealed class AndroidHostRuntime
                 SceneHeroPortraits = () => AndroidPatchHost.Features?.HeroPortraits.OnSceneLoaded(),
                 EndOfRun = () => AndroidPatchHost.Features?.EndOfRunCapture?.Tick(),
                 FrameRate = () => _frameRate?.Tick(Time.unscaledTime),
-                RenderScale = () => _renderScale?.Tick(Time.unscaledTime),
+                RenderScale = () =>
+                {
+                    Guarded("backbuffer_scale", _tickBackbufferScale);
+                    _renderScale?.Tick(Time.unscaledTime);
+                },
                 Font = AndroidGameFont.Tick,
                 Settings = () => AndroidNativeSettingsSection.Tick(Time.unscaledTime),
                 Rental = AndroidCardRental.Tick,
@@ -381,6 +388,8 @@ internal sealed class AndroidHostRuntime
         _frameRate = null;
         Guarded("render_scale_stop", () => _renderScale?.Dispose());
         _renderScale = null;
+        Guarded("backbuffer_scale_stop", () => _backbufferScale?.Dispose());
+        _backbufferScale = null;
     }
 
     private void StopTouch()
@@ -434,6 +443,7 @@ internal sealed class AndroidHostRuntime
                 _power = power;
                 Guarded("power_start", power.Start);
                 _frameRate = new Game.AndroidFrameRatePriority(android, power);
+                _backbufferScale ??= new Game.AndroidBackbufferScale();
                 _renderScale = new Game.AndroidRenderScale(
                     () => android.RenderScale.Value,
                     () => power.BatterySaver,
