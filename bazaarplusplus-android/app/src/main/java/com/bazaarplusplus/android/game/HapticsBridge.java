@@ -712,9 +712,9 @@ public final class HapticsBridge {
 
     static int toWaveformAmplitude(float intensity) {
         float clamped = clampUnit(intensity, 0.05f);
-        // Linear curve over [75, 255] keeps crisp ticks audible near native LRA tap strength
-        // while preserving headroom for heavy drops and combat impacts up to 255.
-        int amp = roundHalfAwayFromZero(75.0f + 180.0f * clamped);
+        // Linear curve over [110, 255] gives foldable/tablet-mass Android LRA motors crisp,
+        // perceptible micro-ticks while preserving dynamic headroom up to 255 for heavy slams.
+        int amp = roundHalfAwayFromZero(110.0f + 145.0f * clamped);
         if (amp < 1) return 1;
         if (amp > 255) return 255;
         return amp;
@@ -726,9 +726,9 @@ public final class HapticsBridge {
 
     /**
      * Synthesizes an amplitude-controlled waveform aligned to haptics_ios.m for LRA motors without
-     * AOSP composition primitives. Pulse widths span crisp ticks (10ms), balanced clicks (14-24ms),
-     * and resonant heavy impacts (52-54ms), matching iOS impact+body envelopes and ColorOS O-Haptics
-     * short/medium/heavy prebaked duration buckets with clean inter-beat silent gaps.
+     * AOSP composition primitives. Pulse widths span crisp ticks (12ms, staying at the ColorOS
+     * O-Haptics crisp-tap ceiling), balanced clicks (14-24ms), and resonant heavy impacts
+     * (52-54ms), matching iOS impact+body envelopes with clean inter-beat silent gaps.
      */
     static WaveformSpec resolveWaveform(int cue, float intensityScale, float sharpnessBias) {
         float scale = isFixedCue(cue) ? 1.0f : clampScale(intensityScale);
@@ -737,37 +737,37 @@ public final class HapticsBridge {
         WaveformBuilder wf = new WaveformBuilder();
         switch (cue) {
             case CUE_SOFT_TICK:
-                wf.pulse(10, mod(0.58f, scale));
+                wf.pulse(12, mod(0.58f, scale));
                 return wf.build();
             case CUE_BUTTON_TAP:
-                wf.pulse(10, mod(0.72f, scale));
+                wf.pulse(12, mod(0.72f, scale));
                 return wf.build();
             case CUE_EVENT_SELECT:
                 wf.pulse(16, mod(0.84f, scale));
                 wf.pause(28);
-                wf.pulse(10, mod(0.44f, scale));
+                wf.pulse(12, mod(0.44f, scale));
                 return wf.build();
             case CUE_CARD_DROP: {
-                int dur = bias >= 0.16f ? 10 : (bias >= 0.05f ? 18 : 52);
+                int dur = bias >= 0.16f ? 12 : (bias >= 0.05f ? 18 : 52);
                 wf.pulse(dur, mod(0.94f, scale));
                 return wf.build();
             }
             case CUE_COIN_CLINK:
-                wf.pulse(10, mod(0.76f, scale));
+                wf.pulse(12, mod(0.76f, scale));
                 wf.pause(50);
-                wf.pulse(10, mod(0.58f, scale));
+                wf.pulse(12, mod(0.58f, scale));
                 return wf.build();
             case CUE_REROLL:
-                wf.pulse(10, mod(0.56f, scale));
+                wf.pulse(12, mod(0.56f, scale));
                 wf.pause(40);
-                wf.pulse(10, mod(0.72f, scale));
+                wf.pulse(12, mod(0.72f, scale));
                 wf.pause(44);
                 wf.pulse(16, mod(0.90f, scale));
                 return wf.build();
             case CUE_UPGRADE_SPARK:
-                wf.pulse(10, 0.36f);
+                wf.pulse(12, 0.36f);
                 wf.pause(36);
-                wf.pulse(10, 0.64f);
+                wf.pulse(12, 0.64f);
                 wf.pause(46);
                 wf.pulse(18, 0.96f);
                 return wf.build();
@@ -779,21 +779,21 @@ public final class HapticsBridge {
             case CUE_COMBAT_IMPACT_WIN:
                 wf.pulse(54, 1.00f);
                 wf.pause(24);
-                wf.pulse(10, 0.54f);
+                wf.pulse(12, 0.54f);
                 return wf.build();
             case CUE_COMBAT_IMPACT_LOSS:
                 wf.pulse(54, 0.88f);
                 wf.pause(26);
-                wf.pulse(10, 0.38f);
+                wf.pulse(12, 0.38f);
                 return wf.build();
             case CUE_VICTORY_BANNER:
-                wf.pulse(10, 0.62f);
+                wf.pulse(12, 0.62f);
                 wf.pause(75);
                 wf.pulse(16, 0.82f);
                 wf.pause(74);
                 wf.pulse(18, 1.00f);
                 wf.pause(28);
-                wf.pulse(10, 0.38f);
+                wf.pulse(12, 0.38f);
                 return wf.build();
             case CUE_DEFEAT_BANNER:
                 wf.pause(183);
@@ -802,19 +802,19 @@ public final class HapticsBridge {
                 wf.pulse(18, 0.46f);
                 return wf.build();
             case CUE_STORAGE_OPEN:
-                wf.pulse(10, mod(0.60f, scale));
+                wf.pulse(12, mod(0.60f, scale));
                 wf.pause(236);
                 wf.pulse(24, mod(0.78f, scale));
                 return wf.build();
             case CUE_STORAGE_CLOSE:
-                wf.pulse(10, mod(0.54f, scale));
+                wf.pulse(12, mod(0.54f, scale));
                 wf.pause(157);
                 wf.pulse(22, mod(0.84f, scale));
                 wf.pause(24);
-                wf.pulse(10, mod(0.46f, scale));
+                wf.pulse(12, mod(0.46f, scale));
                 return wf.build();
             case CUE_CARD_LAND: {
-                int dur = bias >= 0.20f ? 10 : (bias >= 0.08f ? 14 : 24);
+                int dur = bias >= 0.20f ? 12 : (bias >= 0.08f ? 14 : 24);
                 wf.pulse(dur, mod(0.74f, scale));
                 return wf.build();
             }
@@ -822,21 +822,21 @@ public final class HapticsBridge {
                 int primaryDur = bias >= 0.08f ? 18 : 54;
                 wf.pulse(primaryDur, mod(0.98f, scale));
                 wf.pause(36);
-                wf.pulse(10, mod(0.42f, scale));
+                wf.pulse(12, mod(0.42f, scale));
                 return wf.build();
             }
             case CUE_SKILL_SLAM:
-                wf.pulse(10, mod(0.92f, scale));
+                wf.pulse(12, mod(0.92f, scale));
                 wf.pause(24);
-                wf.pulse(10, mod(0.30f, scale));
+                wf.pulse(12, mod(0.30f, scale));
                 wf.pause(140);
-                wf.pulse(10, mod(0.42f, scale));
+                wf.pulse(12, mod(0.42f, scale));
                 return wf.build();
             case CUE_COMBAT_HEAVY_HIT: {
                 int primaryDur = bias >= 0.06f ? 18 : 54;
                 wf.pulse(primaryDur, mod(0.96f, scale));
                 wf.pause(24);
-                wf.pulse(10, mod(0.46f, scale));
+                wf.pulse(12, mod(0.46f, scale));
                 return wf.build();
             }
             default:

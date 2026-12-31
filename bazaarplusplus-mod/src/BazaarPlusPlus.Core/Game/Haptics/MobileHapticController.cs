@@ -8,10 +8,15 @@ public sealed class MobileHapticController
     public const long DefaultPostOutcomeQuietMs = 300;
     public const long DefaultBannerWindowMs = 6000;
     public const long DefaultPrewarmCooldownMs = 350;
-    public const long DefaultCardLandCooldownMs = 150;
+    public const long DefaultCardLandCooldownMs = 85;
     public const long DefaultPortraitAppearCooldownMs = 100;
     public const long DefaultCardLandWaveWindowMs = 1500;
-    public const int DefaultCardLandMaxPerWave = 3;
+    public const int DefaultCardLandMaxPerWave = 6;
+    public const int DefaultPortraitWaveMax = 3;
+    public const long DefaultCardDealToLandDedupeMs = 260;
+    public const long DefaultSkillRevealDedupeMs = 800;
+    public const long DefaultSkillRevealLeadMs = 120;
+    public const long DefaultSkillRevealStaggerMs = 140;
     public const long DefaultManualDropLandSuppressMs = 650;
     public const long DefaultEncounterClickSlamMs = 667;
     public const long DefaultMagicMirrorClickSlamMs = 1295;
@@ -23,15 +28,39 @@ public sealed class MobileHapticController
     public const long DefaultHeavySlamCooldownMs = 300;
     public const long DefaultStashFlashCooldownMs = 180;
     public const long DefaultCombatHeavyHitCooldownMs = 350;
+    public const long DefaultCombatTriggerCooldownMs = 190;
+    public const long DefaultCombatFastForwardTriggerCooldownMs = 300;
+    public const long DefaultCombatCritCooldownMs = 220;
+    public const long DefaultSandstormTickCooldownMs = 450;
+    public const long DefaultCombatLightRhythmGapMs = 120;
+    public const long DefaultSandstormDeferWindowMs = 600;
     public const long DefaultLevelUpCooldownMs = 2000;
     public const double ScheduledPrewarmLeadMs = 140.0;
     public const double MaxScheduledOvershootMs = 250.0;
 
-    private const int MaxScheduledImpacts = 8;
+    private const int MaxScheduledImpacts = 12;
+    private const int PriorityCombatSandstormStart = 4;
     private const byte TagNone = 0;
     private const byte TagEncounterSlam = 1;
     private const byte TagLevelUpBurst = 2;
     private const byte TagSkillSlam = 3;
+
+    private enum CombatRhythmKind : byte
+    {
+        None = 0,
+        Trigger = 1,
+        SandstormTick = 2,
+        Crit = 3,
+    }
+
+    private struct PendingCombatRhythm
+    {
+        public CombatRhythmKind Kind;
+        public HapticCue Cue;
+        public float IntensityScale;
+        public float SharpnessBias;
+        public bool IsFastForward;
+    }
 
     private struct ScheduledImpact
     {
@@ -45,6 +74,7 @@ public sealed class MobileHapticController
         public byte DedupeTag;
         public int EnqueuedFrame;
         public Func<bool>? IsValid;
+        public string? CardInstanceId;
     }
 
     private readonly Func<bool> _isEnabled;
@@ -63,10 +93,24 @@ public sealed class MobileHapticController
     private long _lastCardLandAtMs = long.MinValue;
     private long _cardLandWaveStartMs = long.MinValue;
     private int _cardLandWaveCount;
+    private long _lastCardDealAtMs = long.MinValue;
+    private long _cardDealWaveStartMs = long.MinValue;
+    private int _cardDealWaveCount;
     private long _lastFusionBurstAtMs = long.MinValue;
     private long _lastHeavySlamAtMs = long.MinValue;
     private long _lastStashFlashAtMs = long.MinValue;
     private long _lastCombatHeavyHitAtMs = long.MinValue;
+    private long _lastCombatTriggerAtMs = long.MinValue;
+    private long _lastCombatCritAtMs = long.MinValue;
+    private long _lastSandstormTickAtMs = long.MinValue;
+    private long _lastCombatLightRhythmAtMs = long.MinValue;
+    private PendingCombatRhythm _pendingCombatRhythm;
+    private long _pendingSandstormCountdownRemainingMs = -1;
+    private long _pendingSandstormStartRemainingMs = -1;
+    private bool _armedSandstormCountdownThisFrame;
+    private bool _armedSandstormStartThisFrame;
+    private bool _sandstormCountdownFired;
+    private bool _sandstormStartedFired;
     private long _lastLevelUpBurstAtMs = long.MinValue;
     private string? _suppressedFusionSkillTemplateId;
     private string? _lastBoardSuppressedSkillTemplateId;
@@ -74,6 +118,8 @@ public sealed class MobileHapticController
     private readonly Dictionary<string, long> _suppressedLandUntilByCard = new(
         StringComparer.Ordinal
     );
+    private readonly Dictionary<string, long> _recentCardDealAtByCard = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _recentCardLandAtByCard = new(StringComparer.Ordinal);
 
     private HapticCombatResult? _pendingCombatOutcome;
     private bool _combatOutcomeConsumed;
@@ -118,7 +164,10 @@ public sealed class MobileHapticController
         || _combatDeadInFrame != 0
         || _pendingBannerCue.HasValue
         || _wasBannerAnimating
-        || _scheduledCount > 0;
+        || _scheduledCount > 0
+        || _pendingCombatRhythm.Kind != CombatRhythmKind.None
+        || _pendingSandstormCountdownRemainingMs >= 0
+        || _pendingSandstormStartRemainingMs >= 0;
 
     public bool HasPendingBannerWork =>
         _anyDeathInFrame
@@ -128,6 +177,9 @@ public sealed class MobileHapticController
 
     public bool HasCancellableWork =>
         _scheduledCount > 0
+        || _pendingCombatRhythm.Kind != CombatRhythmKind.None
+        || _pendingSandstormCountdownRemainingMs >= 0
+        || _pendingSandstormStartRemainingMs >= 0
         || _activeDrag.HasValue
         || _draggingCardId != null
         || _suppressedFusionSkillTemplateId != null
@@ -319,8 +371,139 @@ public sealed class MobileHapticController
                 return;
             if (IsCardLandSuppressed(cardInstanceId, now))
                 return;
+            if (
+                IsRecentCardTimestamp(
+                    _recentCardDealAtByCard,
+                    cardInstanceId,
+                    now,
+                    DefaultCardDealToLandDedupeMs
+                )
+            )
+                return;
+            if (
+                IsRecentCardTimestamp(
+                    _recentCardLandAtByCard,
+                    cardInstanceId,
+                    now,
+                    DefaultSkillRevealDedupeMs
+                )
+            )
+                return;
         }
-        TryEmitWaveLand(now, liveNonCombatAllowed, cardSize, cardTier, isPortrait: false);
+        if (
+            TryEmitWaveLand(
+                now,
+                liveNonCombatAllowed,
+                cardSize,
+                cardTier,
+                isPortrait: false,
+                isReward: false
+            ) && !string.IsNullOrEmpty(cardInstanceId)
+        )
+        {
+            RecordCardTimestamp(_recentCardLandAtByCard, cardInstanceId!, now);
+            CancelScheduledCardLand(cardInstanceId!);
+        }
+    }
+
+    public void OnCardDealt(
+        bool liveNonCombatAllowed,
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        if (!liveNonCombatAllowed || !IsReady)
+            return;
+
+        var now = _nowMs();
+        if (!string.IsNullOrEmpty(cardInstanceId))
+        {
+            if (string.Equals(cardInstanceId, _draggingCardId, StringComparison.Ordinal))
+                return;
+            if (IsCardLandSuppressed(cardInstanceId, now))
+                return;
+        }
+
+        if (
+            _lastCardDealAtMs != long.MinValue
+            && now - _lastCardDealAtMs < DefaultCardLandCooldownMs
+        )
+            return;
+
+        if (
+            _cardDealWaveStartMs == long.MinValue
+            || now - _cardDealWaveStartMs >= DefaultCardLandWaveWindowMs
+        )
+        {
+            _cardDealWaveStartMs = now;
+            _cardDealWaveCount = 0;
+        }
+        if (_cardDealWaveCount >= DefaultCardLandMaxPerWave)
+            return;
+
+        var (baseScale, baseSharp) = CardLandModulation(
+            cardSize,
+            cardTier,
+            WaveFade(_cardDealWaveCount)
+        );
+        var scale = Math.Clamp(baseScale * 0.86f, 0.42f, 0.92f);
+        var sharpness = Math.Clamp(baseSharp + 0.08f, -0.10f, 0.32f);
+        if (
+            TryEmitImmediate(
+                HapticCue.CardLand,
+                liveNonCombatAllowed,
+                isDomainEvent: false,
+                intensityScale: scale,
+                sharpnessBias: sharpness
+            )
+        )
+        {
+            _lastCardDealAtMs = now;
+            _cardDealWaveCount++;
+            if (!string.IsNullOrEmpty(cardInstanceId))
+                RecordCardTimestamp(_recentCardDealAtByCard, cardInstanceId!, now);
+        }
+    }
+
+    public void OnSkillRevealCard(
+        int index,
+        int cardTier,
+        bool liveNonCombatAllowed,
+        string? cardInstanceId = null,
+        int currentFrame = -1
+    )
+    {
+        if (!liveNonCombatAllowed || !IsReady || index < 0 || index >= DefaultCardLandMaxPerWave)
+            return;
+
+        var (scale, sharpness) = CardLandModulation(cardSize: 2, cardTier, WaveFade(index));
+        var delayMs = DefaultSkillRevealLeadMs + index * DefaultSkillRevealStaggerMs;
+        ScheduleImpact(
+            HapticCue.CardLand,
+            delayMs,
+            intensityScale: scale,
+            sharpnessBias: sharpness,
+            requiresCombat: false,
+            requiresNonCombat: true,
+            enqueuedFrame: currentFrame,
+            cardInstanceId: cardInstanceId
+        );
+    }
+
+    public void OnRewardAppeared(bool liveNonCombatAllowed)
+    {
+        if (!liveNonCombatAllowed || !IsReady)
+            return;
+
+        TryEmitWaveLand(
+            _nowMs(),
+            liveNonCombatAllowed,
+            cardSize: 2,
+            cardTier: 1,
+            isPortrait: false,
+            isReward: true
+        );
     }
 
     public void OnPortraitAppeared(bool liveNonCombatAllowed)
@@ -328,7 +511,14 @@ public sealed class MobileHapticController
         if (!liveNonCombatAllowed || !IsReady)
             return;
 
-        TryEmitWaveLand(_nowMs(), liveNonCombatAllowed, cardSize: 2, cardTier: 1, isPortrait: true);
+        TryEmitWaveLand(
+            _nowMs(),
+            liveNonCombatAllowed,
+            cardSize: 2,
+            cardTier: 1,
+            isPortrait: true,
+            isReward: false
+        );
     }
 
     public void OnEncounterClickPresentationStarted(
@@ -590,7 +780,14 @@ public sealed class MobileHapticController
         int currentFrame = -1
     )
     {
-        if (!liveCombatAllowed || !IsReady || _combatOutcomeConsumed || isLethal)
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+            || isLethal
+        )
             return;
 
         var delayMs = float.IsFinite(travelTimeSec)
@@ -610,9 +807,139 @@ public sealed class MobileHapticController
         );
     }
 
+    public void OnCombatItemTriggered(
+        bool isPlayerOwned,
+        int cardSize,
+        bool isFastForward,
+        bool liveCombatAllowed
+    )
+    {
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+        )
+            return;
+
+        var (scale, sharpness) = isPlayerOwned
+            ? (cardSize >= 3 ? 0.56f : (cardSize == 2 ? 0.48f : 0.40f), 0.16f)
+            : (0.32f, 0.06f);
+        if (
+            _pendingCombatRhythm.Kind < CombatRhythmKind.Trigger
+            || (
+                _pendingCombatRhythm.Kind == CombatRhythmKind.Trigger
+                && scale > _pendingCombatRhythm.IntensityScale
+            )
+        )
+        {
+            _pendingCombatRhythm = new PendingCombatRhythm
+            {
+                Kind = CombatRhythmKind.Trigger,
+                Cue = HapticCue.SoftTick,
+                IntensityScale = scale,
+                SharpnessBias = sharpness,
+                IsFastForward = isFastForward,
+            };
+        }
+    }
+
+    public void OnCombatCriticalHit(bool isPlayerDealt, bool liveCombatAllowed)
+    {
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+        )
+            return;
+
+        var (scale, sharpness) = isPlayerDealt ? (0.86f, 0.26f) : (0.76f, 0.12f);
+        if (
+            _pendingCombatRhythm.Kind < CombatRhythmKind.Crit
+            || (
+                _pendingCombatRhythm.Kind == CombatRhythmKind.Crit
+                && scale > _pendingCombatRhythm.IntensityScale
+            )
+        )
+        {
+            _pendingCombatRhythm = new PendingCombatRhythm
+            {
+                Kind = CombatRhythmKind.Crit,
+                Cue = HapticCue.CardDrop,
+                IntensityScale = scale,
+                SharpnessBias = sharpness,
+            };
+        }
+    }
+
+    public void OnSandstormCountdownStarted(bool liveCombatAllowed)
+    {
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+            || _sandstormCountdownFired
+            || _sandstormStartedFired
+            || _pendingSandstormCountdownRemainingMs >= 0
+            || _pendingSandstormStartRemainingMs >= 0
+        )
+            return;
+
+        _pendingSandstormCountdownRemainingMs = DefaultSandstormDeferWindowMs;
+        _armedSandstormCountdownThisFrame = true;
+    }
+
+    public void OnSandstormStarted(bool liveCombatAllowed)
+    {
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+            || _sandstormStartedFired
+            || _pendingSandstormStartRemainingMs >= 0
+        )
+            return;
+
+        _pendingSandstormCountdownRemainingMs = -1;
+        _armedSandstormCountdownThisFrame = false;
+        _pendingSandstormStartRemainingMs = DefaultSandstormDeferWindowMs;
+        _armedSandstormStartThisFrame = true;
+    }
+
+    public void OnSandstormTick(bool liveCombatAllowed)
+    {
+        if (
+            !liveCombatAllowed
+            || !IsReady
+            || _combatOutcomeConsumed
+            || _anyDeathInFrame
+            || _combatDeadInFrame != 0
+        )
+            return;
+
+        if (_pendingCombatRhythm.Kind < CombatRhythmKind.SandstormTick)
+        {
+            _pendingCombatRhythm = new PendingCombatRhythm
+            {
+                Kind = CombatRhythmKind.SandstormTick,
+                Cue = HapticCue.CardLand,
+                IntensityScale = 0.54f,
+                SharpnessBias = -0.18f,
+            };
+        }
+    }
+
     public void OnAnimationQueueCancelled()
     {
         ClearScheduled();
+        ClearPendingCombatRhythm();
         _suppressedFusionSkillTemplateId = null;
         _lastBoardSuppressedSkillTemplateId = null;
         _lastBoardSuppressedSkillFrame = -1;
@@ -654,11 +981,18 @@ public sealed class MobileHapticController
     public void OnCombatSimReceived(HapticCombatResult result, bool liveCombatAllowed)
     {
         ClearDragState();
+        ClearPendingCombatRhythm();
         _combatDeadInFrame = 0;
         _anyDeathInFrame = false;
         _combatOutcomeConsumed = false;
         _pendingBannerCue = null;
         _pendingBannerRemainingMs = 0;
+        _lastCombatTriggerAtMs = long.MinValue;
+        _lastCombatCritAtMs = long.MinValue;
+        _lastSandstormTickAtMs = long.MinValue;
+        _lastCombatLightRhythmAtMs = long.MinValue;
+        _sandstormCountdownFired = false;
+        _sandstormStartedFired = false;
         _pendingCombatOutcome =
             liveCombatAllowed && !result.IsDraw && result.Winner != result.Loser ? result : null;
     }
@@ -666,6 +1000,7 @@ public sealed class MobileHapticController
     public void OnCombatantDied(HapticCombatant deadCombatant, bool liveCombatAllowed)
     {
         CancelScheduledCue(HapticCue.CombatHeavyHit);
+        ClearPendingCombatRhythm();
         if (!liveCombatAllowed || !IsReady || _combatOutcomeConsumed)
             return;
 
@@ -679,16 +1014,24 @@ public sealed class MobileHapticController
     public void OnCombatEnded()
     {
         CancelScheduledCue(HapticCue.CombatHeavyHit);
+        ClearPendingCombatRhythm();
         _pendingCombatOutcome = null;
         _combatOutcomeConsumed = false;
         _combatDeadInFrame = 0;
         _anyDeathInFrame = false;
+        _lastCombatTriggerAtMs = long.MinValue;
+        _lastCombatCritAtMs = long.MinValue;
+        _lastSandstormTickAtMs = long.MinValue;
+        _lastCombatLightRhythmAtMs = long.MinValue;
+        _sandstormCountdownFired = false;
+        _sandstormStartedFired = false;
     }
 
     public void OnAppSuspended()
     {
         ClearDragState();
         ClearScheduled();
+        ClearPendingCombatRhythm();
         _combatDeadInFrame = 0;
         _anyDeathInFrame = false;
         _pendingBannerCue = null;
@@ -698,15 +1041,26 @@ public sealed class MobileHapticController
         _lastCardLandAtMs = long.MinValue;
         _cardLandWaveStartMs = long.MinValue;
         _cardLandWaveCount = 0;
+        _lastCardDealAtMs = long.MinValue;
+        _cardDealWaveStartMs = long.MinValue;
+        _cardDealWaveCount = 0;
         _lastFusionBurstAtMs = long.MinValue;
         _lastHeavySlamAtMs = long.MinValue;
         _lastStashFlashAtMs = long.MinValue;
         _lastCombatHeavyHitAtMs = long.MinValue;
+        _lastCombatTriggerAtMs = long.MinValue;
+        _lastCombatCritAtMs = long.MinValue;
+        _lastSandstormTickAtMs = long.MinValue;
+        _lastCombatLightRhythmAtMs = long.MinValue;
+        _sandstormCountdownFired = false;
+        _sandstormStartedFired = false;
         _lastLevelUpBurstAtMs = long.MinValue;
         _suppressedFusionSkillTemplateId = null;
         _lastBoardSuppressedSkillTemplateId = null;
         _lastBoardSuppressedSkillFrame = -1;
         _suppressedLandUntilByCard.Clear();
+        _recentCardDealAtByCard.Clear();
+        _recentCardLandAtByCard.Clear();
         _wasBannerAnimating = false;
         _wasGamePaused = false;
     }
@@ -745,6 +1099,12 @@ public sealed class MobileHapticController
         var deadMask = _combatDeadInFrame;
         _anyDeathInFrame = false;
         _combatDeadInFrame = 0;
+        var pendingRhythm = _pendingCombatRhythm;
+        _pendingCombatRhythm = default;
+        var armedSandstormCountdownThisFrame = _armedSandstormCountdownThisFrame;
+        var armedSandstormStartThisFrame = _armedSandstormStartThisFrame;
+        _armedSandstormCountdownThisFrame = false;
+        _armedSandstormStartThisFrame = false;
 
         if (isGamePaused)
         {
@@ -752,6 +1112,7 @@ public sealed class MobileHapticController
             {
                 _combatOutcomeConsumed = true;
                 CancelScheduledCue(HapticCue.CombatHeavyHit);
+                ClearPendingCombatRhythm();
             }
             return;
         }
@@ -768,6 +1129,7 @@ public sealed class MobileHapticController
         {
             _combatOutcomeConsumed = true;
             CancelScheduledCue(HapticCue.CombatHeavyHit);
+            ClearPendingCombatRhythm();
             var expectedLoserBit = CombatantBit(result.Loser);
             if (deadMask == expectedLoserBit)
             {
@@ -783,6 +1145,7 @@ public sealed class MobileHapticController
         {
             _combatOutcomeConsumed = true;
             CancelScheduledCue(HapticCue.CombatHeavyHit);
+            ClearPendingCombatRhythm();
         }
 
         if (_pendingBannerCue is { } bannerCue)
@@ -820,6 +1183,179 @@ public sealed class MobileHapticController
                 ? (double.IsFinite(deltaGameMs) ? deltaGameMs : 0.0)
                 : (wasGamePaused ? 0.0 : (double)deltaMs);
         TickScheduledImpacts(now, effectiveGameDelta, canEmit, isCombatActive, currentFrame);
+        FlushPendingCombatRhythm(
+            now,
+            deltaMs,
+            wasGamePaused,
+            armedSandstormCountdownThisFrame,
+            armedSandstormStartThisFrame,
+            pendingRhythm,
+            canEmit,
+            isCombatActive
+        );
+    }
+
+    private void ClearPendingCombatRhythm()
+    {
+        _pendingCombatRhythm = default;
+        _pendingSandstormCountdownRemainingMs = -1;
+        _pendingSandstormStartRemainingMs = -1;
+        _armedSandstormCountdownThisFrame = false;
+        _armedSandstormStartThisFrame = false;
+    }
+
+    private void FlushPendingCombatRhythm(
+        long now,
+        long deltaMs,
+        bool wasGamePaused,
+        bool armedSandstormCountdownThisFrame,
+        bool armedSandstormStartThisFrame,
+        PendingCombatRhythm pendingRhythm,
+        bool canEmit,
+        bool isCombatActive
+    )
+    {
+        if (!isCombatActive || _combatOutcomeConsumed)
+        {
+            _pendingSandstormCountdownRemainingMs = -1;
+            _pendingSandstormStartRemainingMs = -1;
+            return;
+        }
+
+        if (_pendingSandstormStartRemainingMs >= 0)
+        {
+            if (!armedSandstormStartThisFrame && !wasGamePaused)
+                _pendingSandstormStartRemainingMs -= deltaMs;
+            if (_pendingSandstormStartRemainingMs < 0)
+                _pendingSandstormStartRemainingMs = -1;
+        }
+
+        if (_pendingSandstormCountdownRemainingMs >= 0)
+        {
+            if (!armedSandstormCountdownThisFrame && !wasGamePaused)
+                _pendingSandstormCountdownRemainingMs -= deltaMs;
+            if (_pendingSandstormCountdownRemainingMs < 0)
+                _pendingSandstormCountdownRemainingMs = -1;
+        }
+
+        if (!canEmit || !IsReady)
+            return;
+
+        if (_pendingSandstormStartRemainingMs >= 0)
+        {
+            if (
+                TryEmitImmediate(
+                    HapticCue.BoardSlam,
+                    canEmit: true,
+                    isDomainEvent: false,
+                    intensityScale: 0.90f,
+                    sharpnessBias: -0.18f,
+                    priorityOverride: PriorityCombatSandstormStart
+                )
+            )
+            {
+                _sandstormStartedFired = true;
+                _pendingSandstormStartRemainingMs = -1;
+                _pendingSandstormCountdownRemainingMs = -1;
+            }
+            return;
+        }
+
+        if (pendingRhythm.Kind == CombatRhythmKind.Crit)
+        {
+            if (
+                _lastCombatCritAtMs == long.MinValue
+                || now - _lastCombatCritAtMs >= DefaultCombatCritCooldownMs
+            )
+            {
+                if (
+                    TryEmitImmediate(
+                        pendingRhythm.Cue,
+                        canEmit: true,
+                        isDomainEvent: false,
+                        intensityScale: pendingRhythm.IntensityScale,
+                        sharpnessBias: pendingRhythm.SharpnessBias
+                    )
+                )
+                {
+                    _lastCombatCritAtMs = now;
+                    _lastCombatLightRhythmAtMs = now;
+                    return;
+                }
+            }
+        }
+
+        if (_pendingSandstormCountdownRemainingMs >= 0)
+        {
+            if (
+                TryEmitImmediate(
+                    HapticCue.SoftReject,
+                    canEmit: true,
+                    isDomainEvent: false,
+                    intensityScale: 0.65f,
+                    sharpnessBias: -0.10f
+                )
+            )
+            {
+                _sandstormCountdownFired = true;
+                _pendingSandstormCountdownRemainingMs = -1;
+                return;
+            }
+        }
+
+        if (pendingRhythm.Kind == CombatRhythmKind.SandstormTick)
+        {
+            if (
+                (
+                    _lastSandstormTickAtMs == long.MinValue
+                    || now - _lastSandstormTickAtMs >= DefaultSandstormTickCooldownMs
+                )
+                && (
+                    _lastCombatLightRhythmAtMs == long.MinValue
+                    || now - _lastCombatLightRhythmAtMs >= DefaultCombatLightRhythmGapMs
+                )
+                && TryEmitImmediate(
+                    pendingRhythm.Cue,
+                    canEmit: true,
+                    isDomainEvent: false,
+                    intensityScale: pendingRhythm.IntensityScale,
+                    sharpnessBias: pendingRhythm.SharpnessBias
+                )
+            )
+            {
+                _lastSandstormTickAtMs = now;
+                _lastCombatLightRhythmAtMs = now;
+            }
+            return;
+        }
+
+        if (pendingRhythm.Kind == CombatRhythmKind.Trigger)
+        {
+            var cooldownMs = pendingRhythm.IsFastForward
+                ? DefaultCombatFastForwardTriggerCooldownMs
+                : DefaultCombatTriggerCooldownMs;
+            if (
+                (
+                    _lastCombatTriggerAtMs == long.MinValue
+                    || now - _lastCombatTriggerAtMs >= cooldownMs
+                )
+                && (
+                    _lastCombatLightRhythmAtMs == long.MinValue
+                    || now - _lastCombatLightRhythmAtMs >= DefaultCombatLightRhythmGapMs
+                )
+                && TryEmitImmediate(
+                    pendingRhythm.Cue,
+                    canEmit: true,
+                    isDomainEvent: false,
+                    intensityScale: pendingRhythm.IntensityScale,
+                    sharpnessBias: pendingRhythm.SharpnessBias
+                )
+            )
+            {
+                _lastCombatTriggerAtMs = now;
+                _lastCombatLightRhythmAtMs = now;
+            }
+        }
     }
 
     private void SuppressManualCardLand(string? cardInstanceId)
@@ -869,7 +1405,8 @@ public sealed class MobileHapticController
         bool canEmit,
         bool isDomainEvent,
         float intensityScale = 1f,
-        float sharpnessBias = 0f
+        float sharpnessBias = 0f,
+        int? priorityOverride = null
     )
     {
         if (!canEmit || !IsReady)
@@ -882,25 +1419,91 @@ public sealed class MobileHapticController
         if (_quietLightUntilMs != long.MinValue && now < _quietLightUntilMs)
             return false;
 
-        if (IsBlockedByHold(now, Priority(cue)))
+        var priority = priorityOverride ?? Priority(cue);
+        if (IsBlockedByHold(now, priority))
             return false;
 
-        RecordEmission(now, cue);
+        RecordEmission(now, cue, priority);
         _sink.Trigger(cue, intensityScale, sharpnessBias);
         return true;
     }
 
-    private void TryEmitWaveLand(
+    private static void RecordCardTimestamp(
+        Dictionary<string, long> map,
+        string cardInstanceId,
+        long now
+    )
+    {
+        if (map.Count >= 12)
+        {
+            List<string>? expired = null;
+            foreach (var pair in map)
+            {
+                if (now - pair.Value >= 1000L)
+                    (expired ??= new List<string>()).Add(pair.Key);
+            }
+            if (expired != null)
+            {
+                for (var i = 0; i < expired.Count; i++)
+                    map.Remove(expired[i]);
+            }
+            if (map.Count >= 16 && !map.ContainsKey(cardInstanceId))
+            {
+                string? oldestKey = null;
+                var oldestAt = long.MaxValue;
+                foreach (var pair in map)
+                {
+                    if (pair.Value < oldestAt)
+                    {
+                        oldestAt = pair.Value;
+                        oldestKey = pair.Key;
+                    }
+                }
+                if (oldestKey != null)
+                    map.Remove(oldestKey);
+            }
+        }
+        map[cardInstanceId] = now;
+    }
+
+    private static bool IsRecentCardTimestamp(
+        Dictionary<string, long> map,
+        string cardInstanceId,
+        long now,
+        long windowMs
+    )
+    {
+        if (!map.TryGetValue(cardInstanceId, out var atMs))
+            return false;
+        if (now - atMs < windowMs)
+            return true;
+        map.Remove(cardInstanceId);
+        return false;
+    }
+
+    private static float WaveFade(int count) =>
+        count switch
+        {
+            0 => 1.00f,
+            1 => 0.90f,
+            2 => 0.82f,
+            3 => 0.75f,
+            4 => 0.68f,
+            _ => 0.62f,
+        };
+
+    private bool TryEmitWaveLand(
         long now,
         bool liveNonCombatAllowed,
         int cardSize,
         int cardTier,
-        bool isPortrait
+        bool isPortrait,
+        bool isReward
     )
     {
         var cooldownMs = isPortrait ? DefaultPortraitAppearCooldownMs : DefaultCardLandCooldownMs;
         if (_lastCardLandAtMs != long.MinValue && now - _lastCardLandAtMs < cooldownMs)
-            return;
+            return false;
 
         if (
             _cardLandWaveStartMs == long.MinValue
@@ -910,17 +1513,14 @@ public sealed class MobileHapticController
             _cardLandWaveStartMs = now;
             _cardLandWaveCount = 0;
         }
-        if (_cardLandWaveCount >= DefaultCardLandMaxPerWave)
-            return;
+        var maxPerWave = isPortrait ? DefaultPortraitWaveMax : DefaultCardLandMaxPerWave;
+        if (_cardLandWaveCount >= maxPerWave)
+            return false;
 
-        var waveFade = _cardLandWaveCount switch
-        {
-            0 => 1.00f,
-            1 => 0.86f,
-            _ => 0.72f,
-        };
-        var (scale, sharpness) = isPortrait
-            ? (Math.Clamp(0.82f * waveFade, 0.50f, 1.00f), -0.04f)
+        var waveFade = WaveFade(_cardLandWaveCount);
+        var (scale, sharpness) =
+            isPortrait ? (Math.Clamp(0.82f * waveFade, 0.50f, 1.00f), -0.04f)
+            : isReward ? (Math.Clamp(0.86f * waveFade, 0.50f, 1.00f), 0.10f)
             : CardLandModulation(cardSize, cardTier, waveFade);
         if (
             TryEmitImmediate(
@@ -934,7 +1534,9 @@ public sealed class MobileHapticController
         {
             _lastCardLandAtMs = now;
             _cardLandWaveCount++;
+            return true;
         }
+        return false;
     }
 
     private void ScheduleImpact(
@@ -947,7 +1549,8 @@ public sealed class MobileHapticController
         byte dedupeTag = TagNone,
         bool preserveExistingOnDedupe = false,
         Func<bool>? isValid = null,
-        int enqueuedFrame = -1
+        int enqueuedFrame = -1,
+        string? cardInstanceId = null
     )
     {
         if (dedupeTag != TagNone && preserveExistingOnDedupe)
@@ -982,6 +1585,7 @@ public sealed class MobileHapticController
             DedupeTag = dedupeTag,
             EnqueuedFrame = enqueuedFrame,
             IsValid = isValid,
+            CardInstanceId = cardInstanceId,
         };
 
         if (dedupeTag != TagNone)
@@ -1036,6 +1640,23 @@ public sealed class MobileHapticController
         _scheduledCount = write;
     }
 
+    private void CancelScheduledCardLand(string cardInstanceId)
+    {
+        var write = 0;
+        for (var read = 0; read < _scheduledCount; read++)
+        {
+            var item = _scheduled[read];
+            if (
+                item.Cue != HapticCue.CardLand
+                || !string.Equals(item.CardInstanceId, cardInstanceId, StringComparison.Ordinal)
+            )
+                _scheduled[write++] = item;
+        }
+        if (write < _scheduledCount)
+            Array.Clear(_scheduled, write, _scheduledCount - write);
+        _scheduledCount = write;
+    }
+
     private void TickScheduledImpacts(
         long now,
         double deltaGameMs,
@@ -1068,13 +1689,25 @@ public sealed class MobileHapticController
                 item.RemainingGameMs -= deltaGameMs;
             if (item.RemainingGameMs <= 0.001)
             {
-                if (
-                    item.RemainingGameMs >= -MaxScheduledOvershootMs
-                    && (!hasCandidate || Priority(item.Cue) > Priority(best.Cue))
-                )
+                if (item.RemainingGameMs >= -MaxScheduledOvershootMs)
                 {
-                    best = item;
-                    hasCandidate = true;
+                    var isDuplicateCardLand =
+                        item.Cue == HapticCue.CardLand
+                        && !string.IsNullOrEmpty(item.CardInstanceId)
+                        && IsRecentCardTimestamp(
+                            _recentCardLandAtByCard,
+                            item.CardInstanceId!,
+                            now,
+                            DefaultSkillRevealDedupeMs
+                        );
+                    if (
+                        !isDuplicateCardLand
+                        && (!hasCandidate || Priority(item.Cue) > Priority(best.Cue))
+                    )
+                    {
+                        best = item;
+                        hasCandidate = true;
+                    }
                 }
                 continue;
             }
@@ -1133,6 +1766,8 @@ public sealed class MobileHapticController
                 _lastCombatHeavyHitAtMs = now;
             else if (best.DedupeTag == TagLevelUpBurst)
                 _lastLevelUpBurstAtMs = now;
+            else if (best.Cue == HapticCue.CardLand && !string.IsNullOrEmpty(best.CardInstanceId))
+                RecordCardTimestamp(_recentCardLandAtByCard, best.CardInstanceId!, now);
         }
     }
 
@@ -1208,11 +1843,11 @@ public sealed class MobileHapticController
         && now < _lastInteractionHoldUntilMs
         && priority <= _lastInteractionPriority;
 
-    private void RecordEmission(long now, HapticCue cue)
+    private void RecordEmission(long now, HapticCue cue, int? priorityOverride = null)
     {
         var holdMs = Math.Max(_interactionCooldownMs, HoldWindowMs(cue));
         _lastInteractionHoldUntilMs = now + holdMs;
-        _lastInteractionPriority = Priority(cue);
+        _lastInteractionPriority = priorityOverride ?? Priority(cue);
     }
 
     private static long HoldWindowMs(HapticCue cue) =>
@@ -1237,14 +1872,14 @@ public sealed class MobileHapticController
     private static int Priority(HapticCue cue) =>
         cue switch
         {
-            HapticCue.VictoryBanner or HapticCue.DefeatBanner => 6,
-            HapticCue.CombatImpactWin or HapticCue.CombatImpactLoss => 5,
+            HapticCue.VictoryBanner or HapticCue.DefeatBanner => 7,
+            HapticCue.CombatImpactWin or HapticCue.CombatImpactLoss => 6,
             HapticCue.CoinClink
             or HapticCue.Reroll
             or HapticCue.UpgradeSpark
             or HapticCue.BoardSlam
             or HapticCue.SkillSlam
-            or HapticCue.CombatHeavyHit => 4,
+            or HapticCue.CombatHeavyHit => 5,
             HapticCue.EventSelect
             or HapticCue.CardDrop
             or HapticCue.StorageOpen

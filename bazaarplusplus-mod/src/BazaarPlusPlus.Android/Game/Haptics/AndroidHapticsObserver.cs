@@ -44,6 +44,10 @@ internal sealed class AndroidHapticsObserver : IDisposable
     private readonly Il2CppSystem.Action<CombatSim> _combatSimReceived;
     private readonly Il2CppSystem.Action<CombatSimEventCombatantDied> _combatantDied;
     private readonly Il2CppSystem.Action _combatEnded;
+    private readonly Il2CppSystem.Action<EffectTriggeredEvent> _effectTriggered;
+    private readonly Il2CppSystem.Action<PlayerHealthChangedEvent> _playerHealthChanged;
+    private readonly Il2CppSystem.Action<CombatSimEventSandstormCountdownStarted> _sandstormCountdownStarted;
+    private readonly Il2CppSystem.Action<CombatSimEventSandstormStarted> _sandstormStarted;
     private readonly Il2CppSystem.Action _contextInterrupted;
     private readonly Il2CppSystem.Action<TournamentSpectateSessionDto> _spectateStarted;
     private readonly Il2CppSystem.Action<InputScheme> _inputSchemeChanged;
@@ -107,6 +111,19 @@ internal sealed class AndroidHapticsObserver : IDisposable
             new Action<CombatSimEventCombatantDied>(OnCombatantDied)
         );
         _combatEnded = Convert<Il2CppSystem.Action>(new Action(OnCombatEnded));
+        _effectTriggered = Convert<Il2CppSystem.Action<EffectTriggeredEvent>>(
+            new Action<EffectTriggeredEvent>(OnEffectTriggered)
+        );
+        _playerHealthChanged = Convert<Il2CppSystem.Action<PlayerHealthChangedEvent>>(
+            new Action<PlayerHealthChangedEvent>(OnPlayerHealthChanged)
+        );
+        _sandstormCountdownStarted =
+            Convert<Il2CppSystem.Action<CombatSimEventSandstormCountdownStarted>>(
+                new Action<CombatSimEventSandstormCountdownStarted>(OnSandstormCountdownStarted)
+            );
+        _sandstormStarted = Convert<Il2CppSystem.Action<CombatSimEventSandstormStarted>>(
+            new Action<CombatSimEventSandstormStarted>(OnSandstormStarted)
+        );
         _contextInterrupted = Convert<Il2CppSystem.Action>(new Action(OnContextInterrupted));
         _spectateStarted = Convert<Il2CppSystem.Action<TournamentSpectateSessionDto>>(
             new Action<TournamentSpectateSessionDto>(_ => OnContextInterrupted())
@@ -136,6 +153,10 @@ internal sealed class AndroidHapticsObserver : IDisposable
             Events.CombatSimReceived.AddListener(_combatSimReceived, null);
             Events.CombatantDied.AddListener(_combatantDied, null);
             Events.CombatEnded.AddListener(_combatEnded, null);
+            Events.EffectTriggered.AddListener(_effectTriggered, null);
+            Events.PlayerHealthChanged.AddListener(_playerHealthChanged, null);
+            Events.SandstormCountdownStarted.AddListener(_sandstormCountdownStarted, null);
+            Events.SandstormStarted.AddListener(_sandstormStarted, null);
             Events.ReplayStarted.AddListener(_contextInterrupted, null);
             Events.RecapStarted.AddListener(_contextInterrupted, null);
             Events.RunEnded.AddListener(_contextInterrupted, null);
@@ -223,6 +244,67 @@ internal sealed class AndroidHapticsObserver : IDisposable
                 cardTier,
                 cardInstanceId
             );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyCardDealt(
+        int cardSize = 2,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene || IsGamePaused())
+                return;
+            current._controller.OnCardDealt(
+                current.IsLiveNonCombatAllowed(),
+                cardSize,
+                cardTier,
+                cardInstanceId
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifySkillRevealCard(
+        int index,
+        int cardTier = 0,
+        string? cardInstanceId = null
+    )
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene)
+                return;
+            current._controller.OnSkillRevealCard(
+                index,
+                cardTier,
+                current.IsLiveNonCombatAllowed(),
+                cardInstanceId,
+                Time.frameCount
+            );
+        }
+        catch (Exception) { }
+    }
+
+    internal static void NotifyRewardAppeared()
+    {
+        var current = _current;
+        if (current == null || current._disposed || !current._controller.IsEnabled)
+            return;
+        try
+        {
+            if (AndroidNativeHud.IsChangingScene || IsGamePaused())
+                return;
+            current._controller.OnRewardAppeared(current.IsLiveNonCombatAllowed());
         }
         catch (Exception) { }
     }
@@ -513,6 +595,17 @@ internal sealed class AndroidHapticsObserver : IDisposable
                 _controller.OnDragEnded();
             _wasAnyCardDragging = dragging;
 
+            if (AndroidNativeHud.IsChangingScene)
+            {
+                if (_controller.HasCancellableWork)
+                    _controller.OnAnimationQueueCancelled();
+                if (!_controller.HasPendingFrameWork)
+                {
+                    _controller.TickIdleFrame(Time.frameCount);
+                    return;
+                }
+            }
+
             if (!_controller.HasPendingFrameWork)
             {
                 _controller.TickIdleFrame(Time.frameCount);
@@ -523,12 +616,14 @@ internal sealed class AndroidHapticsObserver : IDisposable
             var state = AppState.CurrentState;
             var stateAlive = state is { WasCollected: false } && state != null;
             var isCombatActive = stateAlive && state!.TryCast<CombatState>() != null;
-            var canEmit = IsLiveGameplayAllowed(
-                boardAlive ? board : null,
-                socketLost,
-                syncingRun,
-                stateAlive ? state : null
-            );
+            var canEmit =
+                !AndroidNativeHud.IsChangingScene
+                && IsLiveGameplayAllowed(
+                    boardAlive ? board : null,
+                    socketLost,
+                    syncingRun,
+                    stateAlive ? state : null
+                );
             var isBannerAnimating =
                 _controller.HasPendingBannerWork && IsEndBattleBannerAnimating();
             _controller.FlushFrame(
@@ -567,6 +662,10 @@ internal sealed class AndroidHapticsObserver : IDisposable
         Safe(() => Events.RunEnded.RemoveListener(_contextInterrupted));
         Safe(() => Events.RecapStarted.RemoveListener(_contextInterrupted));
         Safe(() => Events.ReplayStarted.RemoveListener(_contextInterrupted));
+        Safe(() => Events.SandstormStarted.RemoveListener(_sandstormStarted));
+        Safe(() => Events.SandstormCountdownStarted.RemoveListener(_sandstormCountdownStarted));
+        Safe(() => Events.PlayerHealthChanged.RemoveListener(_playerHealthChanged));
+        Safe(() => Events.EffectTriggered.RemoveListener(_effectTriggered));
         Safe(() => Events.CombatEnded.RemoveListener(_combatEnded));
         Safe(() => Events.CombatantDied.RemoveListener(_combatantDied));
         Safe(() => Events.CombatSimReceived.RemoveListener(_combatSimReceived));
@@ -773,6 +872,82 @@ internal sealed class AndroidHapticsObserver : IDisposable
         try
         {
             _controller.OnCombatEnded();
+        }
+        catch (Exception) { }
+    }
+
+    private void OnEffectTriggered(EffectTriggeredEvent? evt)
+    {
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
+            return;
+        try
+        {
+            if (evt is not { WasCollected: false })
+                return;
+            var data = evt.Data;
+            if (data is not { WasCollected: false })
+                return;
+            var sourceCard = data.SourceCard;
+            if (sourceCard is not { WasCollected: false })
+                return;
+            if (sourceCard.TryCast<ItemCard>() == null)
+                return;
+            var owner = sourceCard.Owner;
+            var player = Data.Run?.Player;
+            var isPlayerOwned =
+                owner is { WasCollected: false }
+                && player is { WasCollected: false }
+                && owner.Pointer == player.Pointer;
+            _controller.OnCombatItemTriggered(
+                isPlayerOwned,
+                (int)sourceCard.Size,
+                CombatSimHandler.SpeedMultiplier > 1.5f,
+                IsLiveCombatAllowed()
+            );
+        }
+        catch (Exception) { }
+    }
+
+    private void OnPlayerHealthChanged(PlayerHealthChangedEvent? evt)
+    {
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
+            return;
+        try
+        {
+            if (evt is not { WasCollected: false })
+                return;
+            var update = evt.Update;
+            if (update is not { WasCollected: false } || update.Amount == 0)
+                return;
+            if (update.IsCrit && update.DamageType == EDamageType.Damage)
+                _controller.OnCombatCriticalHit(
+                    evt.CombatantId == ECombatantId.Opponent,
+                    IsLiveCombatAllowed()
+                );
+            else if (update.DamageType == EDamageType.Sandstorm)
+                _controller.OnSandstormTick(IsLiveCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    private void OnSandstormCountdownStarted(CombatSimEventSandstormCountdownStarted? _)
+    {
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
+            return;
+        try
+        {
+            _controller.OnSandstormCountdownStarted(IsLiveCombatAllowed());
+        }
+        catch (Exception) { }
+    }
+
+    private void OnSandstormStarted(CombatSimEventSandstormStarted? _)
+    {
+        if (_disposed || !_controller.IsEnabled || AndroidNativeHud.IsChangingScene)
+            return;
+        try
+        {
+            _controller.OnSandstormStarted(IsLiveCombatAllowed());
         }
         catch (Exception) { }
     }
