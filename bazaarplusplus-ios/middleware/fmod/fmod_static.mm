@@ -2,6 +2,7 @@
 // DSP descriptions stay opaque and are supplied by the matching Resonance archive.
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
+#include "audio_session_policy.h"
 #include <map>
 #include <mutex>
 #include <cstring>
@@ -76,23 +77,52 @@ struct AudioSystem { void *core; bool suspended; bool managedPaused; };
 static std::mutex audio_lock;
 static std::map<void *, AudioSystem> systems;
 static bool background = false, interrupted = false;
-static int reconcile_locked() {
-    if (systems.empty()) return 0;
-    bool needsActive = false;
-    for (const auto &entry : systems)
-        needsActive |= !background && !interrupted && !entry.second.managedPaused;
-    if (needsActive) {
-        NSError *error = nil;
-        if (![[AVAudioSession sharedInstance] setActive:YES error:&error]) {
-            fprintf(stderr, "FMOD_SESSION activate=fail code=%ld\n", (long)error.code);
-            return 51; // ERR_OUTPUT_INIT; retry on the next notification, never busy-wait.
+static bpp::AudioCategory classify_category(AVAudioSessionCategory category) {
+    if ([category isEqualToString:AVAudioSessionCategoryPlayback]) return bpp::AudioCategory::Playback;
+    if ([category isEqualToString:AVAudioSessionCategoryAmbient]) return bpp::AudioCategory::Ambient;
+    if ([category isEqualToString:AVAudioSessionCategorySoloAmbient]) return bpp::AudioCategory::SoloAmbient;
+    return bpp::AudioCategory::Other;
+}
+
+static bool mixes_with_others(AVAudioSession *session) {
+    return (session.categoryOptions & AVAudioSessionCategoryOptionMixWithOthers) != 0;
+}
+
+static bool configure_audio_session(bool activate) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    // Unity's Ambient category obeys Silent Mode. Preserve mixing with other apps.
+    if (bpp::needsPlaybackCategory(classify_category(session.category), mixes_with_others(session))) {
+        NSError *catError = nil;
+        if ([session setCategory:AVAudioSessionCategoryPlayback
+                    withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&catError]) {
+            fprintf(stderr, "FMOD_SESSION category=playback mix=1\n");
+        } else {
+            fprintf(stderr, "FMOD_SESSION category=fail code=%ld\n", (long)catError.code);
         }
     }
+    NSError *actError = nil;
+    if (activate && ![session setActive:YES error:&actError]) {
+        fprintf(stderr, "FMOD_SESSION activate=fail code=%ld\n", (long)actError.code);
+        return false;
+    }
+    return true;
+}
+
+static bool needs_active_locked() {
+    bool anyUnpaused = false;
+    for (const auto &entry : systems) anyUnpaused |= !entry.second.managedPaused;
+    return bpp::shouldSessionBeActive(background, interrupted, anyUnpaused);
+}
+
+static int reconcile_locked() {
+    if (systems.empty()) return 0;
+    if (needs_active_locked() && !configure_audio_session(true)) return 51; // ERR_OUTPUT_INIT
     int firstError = 0;
     for (auto &entry : systems) {
         auto &state = entry.second;
-        bool suspend = background || interrupted || state.managedPaused;
-        if (state.suspended == suspend) continue;
+        auto action = bpp::decideMixerAction({background, interrupted, state.managedPaused, state.suspended});
+        if (action == bpp::MixerAction::None) continue;
+        bool suspend = action == bpp::MixerAction::Suspend;
         int result = suspend ? FMOD5_System_MixerSuspend(state.core) : FMOD5_System_MixerResume(state.core);
         if (!result) state.suspended = suspend;
         else if (!firstError) firstError = result;
@@ -115,6 +145,18 @@ static void install_observers() {
             interrupted = [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
             reconcile_locked();
         }];
+        [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+            auto reason = (AVAudioSessionRouteChangeReason)[notification.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+            std::lock_guard<std::mutex> lock(audio_lock);
+            AVAudioSession *session = AVAudioSession.sharedInstance;
+            bool anySuspended = false;
+            for (const auto &entry : systems) anySuspended |= entry.second.suspended;
+            if (bpp::shouldReconcileOnRouteChange(reason == AVAudioSessionRouteChangeReasonCategoryChange,
+                                                  classify_category(session.category), mixes_with_others(session),
+                                                  anySuspended, needs_active_locked())) {
+                reconcile_locked();
+            }
+        }];
         [center addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
             std::lock_guard<std::mutex> lock(audio_lock);
             for (auto &entry : systems) {
@@ -125,6 +167,7 @@ static void install_observers() {
     });
 }
 EXPORT int bpp_fmod_studio_initialize(void *studio, int channels, unsigned studioFlags, unsigned flags, void *extra) {
+    configure_audio_session(true); // Best effort here. Lifecycle notifications retry activation.
     int result = FMOD_Studio_System_Initialize(studio, channels, studioFlags, flags, extra);
     if (result) return result;
     void *core = nullptr;
