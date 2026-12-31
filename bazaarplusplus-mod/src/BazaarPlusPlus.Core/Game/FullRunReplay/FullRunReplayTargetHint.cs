@@ -14,6 +14,7 @@ public enum FullRunReplayActionTag
     Pvp,
     Pve,
     Reroll,
+    Leave,
 }
 
 public readonly record struct FullRunReplayActionBadge(FullRunReplayActionTag Tag, string Label);
@@ -32,6 +33,7 @@ public readonly record struct FullRunReplayTargetHint(
             SellCard => FullRunReplayActionTag.Sell,
             MoveItem => FullRunReplayActionTag.Move,
             CommitToPedestal => FullRunReplayActionTag.Upgrade,
+            ExitState => FullRunReplayActionTag.Leave,
             Reroll => FullRunReplayActionTag.Reroll,
             _ => FullRunReplayActionTag.Pick,
         };
@@ -44,6 +46,8 @@ public readonly record struct FullRunReplayTargetHint(
         var id = step.TargetInstanceId;
         if (step.Kind == Reroll)
             return new(Reroll, null, chinese ? "刷新" : "REROLL");
+        if (step.Kind == ExitState)
+            return new(ExitState, null, chinese ? "离开" : "LEAVE");
         if (string.IsNullOrEmpty(id))
             return null;
         return step.Kind switch

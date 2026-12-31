@@ -30,31 +30,31 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
     }
 
     private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
-        hint.Kind == FullRunReplayStepKind.Reroll
-            ? Instance.ResolveReroll()
-            : Instance.ResolveLiveCard(hint.InstanceId!);
+        hint.Kind switch
+        {
+            FullRunReplayStepKind.Reroll => Instance.ResolveReroll(),
+            FullRunReplayStepKind.ExitState => Instance.ResolveExit(),
+            _ => Instance.ResolveLiveCard(hint.InstanceId!),
+        };
 
-    public Component? ResolveReroll()
+    private static BoardButtonsManager? ActiveButtons()
     {
         var board = BoardManager.Instance;
-        if (!IsUnityAlive(board))
-            return null;
-        var button = board.ActiveBoardButtons is { WasCollected: false } buttons
-            ? buttons.Reroll
-            : null;
-        return IsUnityAlive(button) && button.isActiveAndEnabled ? button : null;
+        var buttons = IsUnityAlive(board) ? board.ActiveBoardButtons : null;
+        return IsUnityAlive(buttons) ? buttons : null;
     }
 
-    public Component? ResolveExit()
-    {
-        var board = BoardManager.Instance;
-        if (!IsUnityAlive(board))
-            return null;
-        var button = board.ActiveBoardButtons is { WasCollected: false } buttons
-            ? buttons.Exit
+    private static Component? ActiveButton(BoardButton? button) =>
+        IsUnityAlive(button)
+        && IsUnityAlive(button.gameObject)
+        && button.gameObject.activeInHierarchy
+        && button.isActiveAndEnabled
+            ? button
             : null;
-        return IsUnityAlive(button) && button.isActiveAndEnabled ? button : null;
-    }
+
+    public Component? ResolveReroll() => ActiveButton(ActiveButtons()?.Reroll);
+
+    public Component? ResolveExit() => ActiveButton(ActiveButtons()?.Exit);
 
     internal static CardController? TryResolveCardController(string instanceId)
     {

@@ -31,19 +31,41 @@ internal static class AndroidFullRunReplayStudyInput
             var hits = Physics.RaycastAll(camera.ScreenPointToRay(point));
             if (hits is not { WasCollected: false })
                 return null;
+            var adapter = AndroidFullRunReplayHighlightAdapter.Instance;
+            var reroll = adapter.ResolveReroll();
+            var exit = adapter.ResolveExit();
+            FullRunReplayStepKind? buttonKind = null;
+            var buttonDistance = float.PositiveInfinity;
             CardController? nearest = null;
             var distance = float.PositiveInfinity;
             foreach (var hit in hits)
             {
                 if (
-                    hit.distance >= distance
+                    hit.distance >= buttonDistance
                     || hit.collider is not { WasCollected: false } collider
                     || collider == null
                 )
                     continue;
+                if (
+                    collider.GetComponentInParent<BoardButton>() is { WasCollected: false } button
+                    && button != null
+                )
+                {
+                    if (button == reroll || button == exit)
+                    {
+                        buttonKind =
+                            button == reroll
+                                ? FullRunReplayStepKind.Reroll
+                                : FullRunReplayStepKind.ExitState;
+                        buttonDistance = hit.distance;
+                    }
+                    continue;
+                }
+                if (buttonKind != null || hit.distance >= distance)
+                    continue;
                 var controller = collider.GetComponentInParent<CardController>();
                 if (
-                    !AndroidFullRunReplayHighlightAdapter.Instance.IsCardAlive(controller)
+                    !adapter.IsCardAlive(controller)
                     || !controller.isActiveAndEnabled
                     || controller.CardData is not { WasCollected: false }
                 )
@@ -51,6 +73,8 @@ internal static class AndroidFullRunReplayStudyInput
                 distance = hit.distance;
                 nearest = controller;
             }
+            if (buttonKind is { } kind)
+                return new(kind, null);
             if (
                 nearest is not { WasCollected: false }
                 || nearest.CardData is not { WasCollected: false } card

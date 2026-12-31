@@ -43,8 +43,6 @@ internal sealed class FullRunReplayCard
         auto,
         next,
         revealFooter,
-        leave,
-        reroll,
         pick;
     private readonly TextMeshProUGUI count,
         headline,
@@ -259,18 +257,6 @@ internal sealed class FullRunReplayCard
         ink = label(pill);
         FitText(ink, touch ? 11 : 14);
         choices = Box("Choices", inset);
-        leave = Button(
-            choices,
-            "Leave",
-            chinese ? "离开" : "Leave",
-            () => transport.Study.SubmitGuess(new(FullRunReplayStepKind.ExitState, null))
-        );
-        reroll = Button(
-            choices,
-            "Reroll",
-            chinese ? "刷新" : "Reroll",
-            () => transport.Study.SubmitGuess(new(FullRunReplayStepKind.Reroll, null))
-        );
         pick = Button(choices, "Confirm", "Pick", () => transport.Study.Confirm(resolve));
         track = Box("Progress", body);
         progress = new(track, 1, touch ? 16 : 12, snapshot, transport, bindScrub);
@@ -448,24 +434,16 @@ internal sealed class FullRunReplayCard
             feedback == null ? 6
             : touch ? 30
             : 36;
-        var buttons = feedback is { Confirm: not null } or { Leave: true } or { Reroll: true };
-        choices.gameObject.SetActive(buttons);
-        var choiceHeight = touch ? 40 : 30;
-        if (buttons && feedback != null)
+        const int choiceHeight = 40;
+        pill.gameObject.SetActive(action != null);
+        choices.gameObject.SetActive(feedback?.Confirm != null);
+        preview.gameObject.SetActive(feedback?.Confirm == null);
+        if (feedback?.Confirm is { } name)
         {
             Row(choices, top, choiceHeight, 4);
-            pick.Box.gameObject.SetActive(feedback.Confirm != null);
-            leave.Box.gameObject.SetActive(feedback.Leave);
-            reroll.Box.gameObject.SetActive(feedback.Reroll);
-            if (feedback.Confirm is { } name)
-                Set(pick.Label, name);
-            else
-            {
-                Column(leave.Box, 0, feedback.Reroll ? .5f : 1);
-                Column(reroll.Box, feedback.Leave ? .5f : 0, 1);
-            }
+            Set(pick.Label, name);
+            return top + choiceHeight + 6;
         }
-        pill.gameObject.SetActive(action != null);
         var left = 8f;
         if (action is { } value)
         {
@@ -477,17 +455,16 @@ internal sealed class FullRunReplayCard
             pill.anchoredPosition = new(left + width / 2, 0);
             left += width + 6;
         }
-        preview.gameObject.SetActive(!buttons);
-        if (buttons)
-            return top + choiceHeight + 6;
         Set(preview, text);
         preview.color =
             shown?.Phase == FullRunReplayPhase.Faulted
                 ? InGameTheme.Failure * 1.25f
                 : InGameTheme.InkBright;
         var available = (touch ? 268 : FullRunDock.CardWidth) - 2 * pad - left - 8;
+        // Reserve the same space for the board prompt and the touch confirmation.
+        var minimum = feedback != null ? top + choiceHeight + 6 : (touch ? 52 : 68);
         var height = Math.Max(
-            touch ? 52 : 68,
+            minimum,
             top + preview.GetPreferredValues(preview.text, available, 0).y + 8
         );
         preview.rectTransform.offsetMin = new(left, 6);
@@ -521,7 +498,8 @@ internal sealed class FullRunReplayCard
                 InGameTheme.Supporter3,
                 .7f
             ),
-            FullRunReplayActionTag.Reroll => InGameTheme.AccentBright,
+            FullRunReplayActionTag.Reroll or FullRunReplayActionTag.Leave =>
+                InGameTheme.AccentBright,
             _ => InGameTheme.ArtSelectedTint,
         };
 }

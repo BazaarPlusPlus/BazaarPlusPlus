@@ -13,7 +13,7 @@ internal static class DesktopFullRunReplayStudyInput
     {
         var touch = Touchscreen.current?.primaryTouch;
         return touch?.press.wasReleasedThisFrame == true
-            ? Read(touch.position.ReadValue(), overHud, false)
+            ? Read(touch.position.ReadValue(), overHud)
             : null;
     }
 
@@ -24,15 +24,11 @@ internal static class DesktopFullRunReplayStudyInput
             mouse?.leftButton.wasPressedThisFrame == true
             && !TouchNativeHud.HasPopup
             && TouchNativeHud.Popups?.HandledInputThisFrame != true
-            ? Read(mouse.position.ReadValue(), overHud, true)
+            ? Read(mouse.position.ReadValue(), overHud)
             : null;
     }
 
-    private static FullRunReplayStudyGuess? Read(
-        Vector2 point,
-        Func<Vector2, bool> overHud,
-        bool buttons
-    )
+    private static FullRunReplayStudyGuess? Read(Vector2 point, Func<Vector2, bool> overHud)
     {
         try
         {
@@ -40,17 +36,19 @@ internal static class DesktopFullRunReplayStudyInput
                 return null;
             var hits = Physics.RaycastAll(Camera.main.ScreenPointToRay(point));
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-            if (buttons)
+            var adapter = DesktopFullRunReplayHighlightAdapter.Instance;
+            var reroll = adapter.ResolveReroll();
+            var exit = adapter.ResolveExit();
+            foreach (var hit in hits)
             {
-                var adapter = DesktopFullRunReplayHighlightAdapter.Instance;
-                bool Hit(Component? button) =>
-                    button != null
-                    && hits.Any(h =>
-                        h.collider != null && h.collider.transform.IsChildOf(button.transform)
-                    );
-                if (Hit(adapter.ResolveReroll()))
+                if (hit.collider == null)
+                    continue;
+                var button = hit.collider.GetComponentInParent<BoardButton>();
+                if (button == null)
+                    continue;
+                if (button == reroll)
                     return new(FullRunReplayStepKind.Reroll, null);
-                if (Hit(adapter.ResolveExit()))
+                if (button == exit)
                     return new(FullRunReplayStepKind.ExitState, null);
             }
             foreach (var hit in hits)

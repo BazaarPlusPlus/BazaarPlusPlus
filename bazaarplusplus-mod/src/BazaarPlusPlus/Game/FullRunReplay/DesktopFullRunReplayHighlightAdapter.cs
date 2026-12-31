@@ -25,9 +25,12 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
     }
 
     private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
-        hint.Kind == FullRunReplayStepKind.Reroll
-            ? Instance.ResolveReroll()
-            : Instance.ResolveLiveCard(hint.InstanceId!);
+        hint.Kind switch
+        {
+            FullRunReplayStepKind.Reroll => Instance.ResolveReroll(),
+            FullRunReplayStepKind.ExitState => Instance.ResolveExit(),
+            _ => Instance.ResolveLiveCard(hint.InstanceId!),
+        };
 
     public Component? ResolveReroll()
     {
@@ -37,7 +40,9 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
         var button = ActiveButtons?.GetValue(board) is BoardButtonsManager buttons
             ? buttons.Reroll
             : null;
-        return button != null && button.isActiveAndEnabled ? button : null;
+        return button != null && button.gameObject.activeInHierarchy && button.isActiveAndEnabled
+            ? button
+            : null;
     }
 
     private static readonly System.Reflection.PropertyInfo? ExitButton =
@@ -52,6 +57,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
                 return
                     ExitButton?.GetValue(buttons) is Behaviour exit
                     && exit != null
+                    && exit.gameObject.activeInHierarchy
                     && exit.isActiveAndEnabled
                     ? exit
                     : null;
