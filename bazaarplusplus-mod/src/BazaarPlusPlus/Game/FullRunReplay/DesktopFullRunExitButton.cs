@@ -29,8 +29,9 @@ internal sealed class DesktopFullRunExitButton(GameObject _root, Canvas _canvas,
     private bool _exitUsingNativeRing;
     private DesktopExitPlacementKey? _lastExitPlacementKey;
 
-    internal bool Contains(Vector2 point) =>
-        _exitRect != null && RectTransformUtility.RectangleContainsScreenPoint(_exitRect, point);
+    internal bool Contains(Vector2 point, Camera? uiCamera) =>
+        _exitRect != null
+        && RectTransformUtility.RectangleContainsScreenPoint(_exitRect, point, uiCamera);
 
     internal void Build(DesktopKit kit)
     {

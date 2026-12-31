@@ -5,6 +5,29 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStudyVerdict;
 
 public sealed partial class FullRunReplayTests
 {
+    [Theory]
+    [InlineData(true, false, null, false, true)]
+    [InlineData(false, false, null, false, false)]
+    [InlineData(true, true, null, false, false)]
+    [InlineData(true, false, "settings", false, false)]
+    [InlineData(true, false, null, true, false)]
+    public void StudyTouchRequiresAnUnobstructedPendingGuess(
+        bool awaitingGuess,
+        bool drawerExpanded,
+        string? openPanelId,
+        bool hasPopup,
+        bool expected
+    ) =>
+        Assert.Equal(
+            expected,
+            FullRunReplayStudyController.CanReadTouchInput(
+                awaitingGuess,
+                drawerExpanded,
+                openPanelId,
+                hasPopup
+            )
+        );
+
     private sealed class Quiz
     {
         public readonly FullRunReplayStep[] Steps;

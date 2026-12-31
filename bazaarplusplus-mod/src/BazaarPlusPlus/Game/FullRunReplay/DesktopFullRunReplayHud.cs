@@ -52,10 +52,16 @@ internal sealed class DesktopFullRunReplayHud(
     private KitButton _prev = null!;
     private KitButton _next = null!;
 
-    private bool IsPointerOverReplayHud(Vector2 point) =>
-        RectTransformUtility.RectangleContainsScreenPoint(_plaque, point)
-        || RectTransformUtility.RectangleContainsScreenPoint(_upper, point)
-        || exitButton?.Contains(point) == true;
+    private bool IsPointerOverReplayHud(Vector2 point)
+    {
+        var uiCamera =
+            _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay
+                ? null
+                : _canvas.worldCamera;
+        return RectTransformUtility.RectangleContainsScreenPoint(_plaque, point, uiCamera)
+            || RectTransformUtility.RectangleContainsScreenPoint(_upper, point, uiCamera)
+            || exitButton?.Contains(point, uiCamera) == true;
+    }
 
     public void Tick()
     {

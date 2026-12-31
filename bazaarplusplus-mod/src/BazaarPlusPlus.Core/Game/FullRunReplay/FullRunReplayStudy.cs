@@ -79,6 +79,13 @@ public sealed class FullRunReplayStudyController(
     public string Score =>
         Answered == 0 ? "0/0" : $"{Matched}/{Answered} · {Math.Round(100d * Matched / Answered)}%";
 
+    public static bool CanReadTouchInput(
+        bool awaitingGuess,
+        bool drawerExpanded,
+        string? openPanelId,
+        bool hasPopup
+    ) => awaitingGuess && !drawerExpanded && openPanelId == null && !hasPopup;
+
     public static bool IsDecisionStep(FullRunReplayStep? step) =>
         step?.Kind
             is SelectEncounter

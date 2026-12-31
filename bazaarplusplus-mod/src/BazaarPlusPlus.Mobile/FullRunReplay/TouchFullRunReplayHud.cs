@@ -140,9 +140,12 @@ internal sealed class TouchFullRunReplayHud(
             _shown = snapshot;
         }
         if (
-            transport.Study.AwaitingGuess
-            && !expanded
-            && readTap(IsPointerOverReplayHud) is { } guess
+            FullRunReplayStudyController.CanReadTouchInput(
+                transport.Study.AwaitingGuess,
+                expanded,
+                port.OpenPanelId,
+                port.ReadNativeHud().HasPopup
+            ) && readTap(IsPointerOverReplayHud) is { } guess
         )
             transport.Study.Tap(guess, Time.unscaledTime, resolveCardName);
         var hint = transport.Study.TargetHint(_chinese, isVisible);
