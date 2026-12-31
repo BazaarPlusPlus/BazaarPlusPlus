@@ -1,3 +1,40 @@
+import { apiError, HttpError } from '../errors';
+
+export async function readBoundedText(
+  request: Request,
+  maxBytes: number
+): Promise<string> {
+  const reader = request.body?.getReader();
+  const tooLarge = () =>
+    apiError('invalid_body', `Request body exceeds ${maxBytes} bytes`);
+  try {
+    if (Number(request.headers.get('Content-Length')) > maxBytes) {
+      await reader?.cancel();
+      throw tooLarge();
+    }
+    if (!reader) return '';
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    let bytes = 0;
+    let text = '';
+    while (true) {
+      // oxlint-disable-next-line no-await-in-loop -- read chunks in order.
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        throw tooLarge();
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw apiError('invalid_body', 'Failed to read request body');
+  } finally {
+    reader?.releaseLock();
+  }
+}
+
 export function jsonResponse(
   body: unknown,
   init: ResponseInit & { requestId: string }

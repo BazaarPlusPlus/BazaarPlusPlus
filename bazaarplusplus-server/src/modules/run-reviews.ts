@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IDENTIFIER } from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
+import { readBoundedText } from '../http/json';
 import { oneQueryValue } from '../http/request';
 import {
   PublicReviewPayload,
@@ -88,9 +89,11 @@ export async function ingestRunReviews(
   request: Request,
   env: Env
 ): Promise<RunReviewBatchResponse> {
+  // Allow 200 base64-encoded 64 KiB payloads plus metadata.
+  const raw = await readBoundedText(request, 18 * 1024 * 1024);
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     logError('review.contract_rejection', { reason: 'invalid_json' });
     throw apiError('invalid_body', 'Request body is not valid JSON');
@@ -641,7 +644,7 @@ export async function mintReviewShare(
   const now = Date.now();
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      // The transaction rotates expired IDs and returns the winning ID on concurrent mints.
+      // The transaction rotates expired or transferred IDs and returns the winning ID on concurrent mints.
       // oxlint-disable-next-line no-await-in-loop -- retry only a random ID collision.
       const [, , share] = await db.batch<{
         shareId: string;
@@ -649,9 +652,9 @@ export async function mintReviewShare(
       }>([
         db
           .prepare(
-            'DELETE FROM review_shares WHERE run_id = ?1 AND expires_at_ms <= ?2'
+            'DELETE FROM review_shares WHERE run_id = ?1 AND (expires_at_ms <= ?2 OR owner_account_id <> ?3)'
           )
-          .bind(record.run_id, now),
+          .bind(record.run_id, now, ownerId),
         db
           .prepare(`INSERT INTO review_shares
           (share_id, run_id, owner_account_id, hero, wins, losses, prestige, days, created_at_ms, expires_at_ms)

@@ -41,6 +41,7 @@ function makeHarness(overrides: Partial<Env> = {}): Harness {
   const bindings: Env = {
     ...env,
     ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: true }) },
+    WEB_READ_RATE_LIMITER: { limit: async () => ({ success: true }) },
     LOGIN_EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
     EMAIL: {
       send: async (message: unknown) => {
@@ -534,7 +535,9 @@ describe('website registration, login, and password reset', () => {
 
   test('register start caps sends per email per hour and still answers 200', async () => {
     const harness = makeHarness();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     for (let index = 0; index < 6; index += 1) {
+      clock.mockReturnValue(Date.now() + 60_000);
       const response = await webPost(harness, '/api/register/start', {
         email: 'cap@example.com'
       });
@@ -631,7 +634,8 @@ describe('website registration, login, and password reset', () => {
     ).toBe(429);
     expect([...counts.keys()].sort()).toEqual([
       'ghost@example.com',
-      'limited@example.com'
+      'limited@example.com',
+      'otp-confirm:register:limited@example.com'
     ]);
   });
 
@@ -1587,6 +1591,91 @@ describe('website account API', () => {
     expect((await webGet(harness, '/api/me', linked.cookie)).status).toBe(401);
   });
 
+  test('logout counts streamed bytes and requires JSON only for nonempty bodies', async () => {
+    const h = makeHarness();
+    const logout = (
+      body: BodyInit | null,
+      headers: Record<string, string> = {}
+    ) =>
+      handleWebApiRequest(
+        new Request(SITE_ORIGIN + '/api/logout', {
+          method: 'POST',
+          headers: { Origin: SITE_ORIGIN, ...headers },
+          body
+        }),
+        h.bindings
+      );
+    expect((await logout(null)).status).toBe(200);
+    expect(
+      (await logout('{}', { 'Content-Type': 'application/jsonp' })).status
+    ).toBe(400);
+    const headers = { 'Content-Type': 'application/json; charset=utf-8' };
+    expect((await logout('{}'.padEnd(16384), headers)).status).toBe(200);
+    expect((await logout('{}'.padEnd(16385), headers)).status).toBe(400);
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode('{"x":"' + '界'.repeat(5459))
+          );
+          controller.enqueue(new TextEncoder().encode('"}'));
+        },
+        pull(controller) {
+          controller.close();
+        },
+        cancel
+      },
+      { highWaterMark: 0 }
+    );
+    expect((await logout(stream, headers)).status).toBe(400);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  test.each([
+    '/api/logout',
+    '/api/unlink',
+    '/api/runs/00000000-0000-4000-8000-000000000002/review/share'
+  ])('limits %s by client', async (path) => {
+    const h = makeHarness({
+      ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: false }) }
+    });
+    expect((await webPost(h, path)).status).toBe(429);
+  });
+
+  test('delete limits the session email before checking the password', async () => {
+    const h = makeHarness();
+    const cookie = await register(h, 'del-limit@example.com');
+    const limit = vi.fn(async () => ({ success: false }));
+    h.bindings.LOGIN_EMAIL_RATE_LIMITER = { limit };
+    const verify = vi.spyOn(accountCrypto, 'verifyPassword');
+    expect(
+      (
+        await webPost(
+          h,
+          '/api/account/delete',
+          { password: 'wrong-password' },
+          cookie
+        )
+      ).status
+    ).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: 'delete:del-limit@example.com' });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  test('logout clears the cookie but reports failed D1 revocation', async () => {
+    const h = makeHarness();
+    const cookie = await register(h, 'failed-logout@example.com');
+    h.bindings.DB = interleavedDb(/DELETE FROM bpp_web_sessions/i, async () => {
+      throw new Error('offline');
+    });
+    const out = await webPost(h, '/api/logout', {}, cookie);
+    expect(out.status).toBe(503);
+    expect(await errorCode(out)).toBe('storage_unavailable');
+    expect(out.headers.get('Set-Cookie')).toContain('Max-Age=0');
+    expect((await webGet(h, '/api/me', cookie)).status).toBe(200);
+  });
+
   test('logout deletes the session and clears the cookie', async () => {
     const harness = makeHarness();
     const cookie = await register(harness, 'logout@example.com');
@@ -2518,6 +2607,96 @@ describe('email challenge and session boundaries', () => {
     expect(response.status).toBe(401);
     expect(await errorCode(response)).toBe('invalid_verification_code');
   }
+  test('concurrent starts send once and resend opens at sixty seconds', async () => {
+    const h = makeHarness();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    await Promise.all([start(h), start(h)]);
+    clock.mockReturnValue(now + 59_999);
+    await start(h);
+    expect(h.sent).toHaveLength(1);
+    clock.mockReturnValue(now + 60_000);
+    await start(h);
+    expect(h.sent).toHaveLength(2);
+  });
+
+  test('a competing reset taking the final hourly slot suppresses registration delivery', async () => {
+    const h = makeHarness();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    for (let n = 0; n < 4; n++) {
+      await start(h);
+      clock.mockReturnValue(Date.now() + 61_000);
+    }
+    h.bindings.DB = interleavedDb(
+      /INSERT INTO bpp_email_challenges/i,
+      async () =>
+        env.DB.prepare(`INSERT INTO bpp_email_challenges
+        (challenge_id,purpose,email,code_hmac,attempts,created_at_ms,expires_at_ms)
+        VALUES ('competing','reset',?1,?2,0,?3,?4)`)
+          .bind(email, 'a'.repeat(64), Date.now(), Date.now() + 600_000)
+          .run()
+    );
+    await start(h);
+    expect(h.sent).toHaveLength(4);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS c FROM bpp_email_challenges WHERE email = ?1',
+        email
+      )
+    ).toBe(5);
+  });
+
+  test.each([
+    ['register', 'register'],
+    ['password/reset', 'reset']
+  ])(
+    'limits %s confirmation before reserving an attempt',
+    async (path, purpose) => {
+      const limit = vi.fn(async () => ({ success: false }));
+      const h = makeHarness({ LOGIN_EMAIL_RATE_LIMITER: { limit } });
+      const code = await start(h);
+      expect((await confirm(h, code, `/api/${path}/confirm`)).status).toBe(429);
+      expect(limit).toHaveBeenCalledWith({
+        key: `otp-confirm:${purpose}:${email}`
+      });
+      expect(
+        await env.DB.prepare(
+          'SELECT attempts FROM bpp_email_challenges WHERE email = ?1'
+        )
+          .bind(email)
+          .first('attempts')
+      ).toBe(0);
+    }
+  );
+
+  test('the correct fifth attempt reserves the last slot and succeeds', async () => {
+    const h = makeHarness();
+    const code = await start(h);
+    const wrong = code === '111111' ? '222222' : '111111';
+    for (let n = 0; n < 4; n++) await rejected(await confirm(h, wrong));
+    expect((await confirm(h, code)).status).toBe(200);
+    expect(
+      await env.DB.prepare(
+        'SELECT attempts FROM bpp_email_challenges WHERE email = ?1'
+      )
+        .bind(email)
+        .first('attempts')
+    ).toBe(5);
+  });
+
+  test('concurrent confirmations compare at most five codes', async () => {
+    const h = makeHarness();
+    const code = await start(h);
+    const wrong = code === '345678' ? '876543' : '345678';
+    const compare = vi.spyOn(accountCrypto, 'hmacVerificationCode');
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () => confirm(h, wrong))
+    );
+    for (const response of responses) await rejected(response);
+    expect(compare).toHaveBeenCalledTimes(5);
+    await rejected(await confirm(h, code));
+  });
+
   test('five failed attempts lock out even the correct code', async () => {
     const h = makeHarness();
     const code = await start(h);
@@ -2582,7 +2761,7 @@ describe('email challenge and session boundaries', () => {
       .mockReturnValueOnce('124567')
       .mockReturnValueOnce('853241');
     const first = await start(h);
-    clock.mockReturnValue(Date.now() + 1000);
+    clock.mockReturnValue(Date.now() + 60_000);
     const second = await start(h);
     expect([first, second]).toEqual(['124567', '853241']);
     await rejected(await confirm(h, first));
