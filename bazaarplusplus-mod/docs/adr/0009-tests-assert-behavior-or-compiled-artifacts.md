@@ -22,5 +22,5 @@ Accepted gaps: IL does not show which parameter slot received a value; a field's
 
 ## Evidence
 
-- Ban and `TestInputs`: `tests/BannedSymbols.txt`, `tests/Shared/TestFiles/TestInputs.cs`, `tests/Architecture.Tests/SourceTextBanTests.cs`
+- Ban and `TestInputs`: `tests/BannedSymbols.txt`, `tests/Shared/TestFiles/TestInputs.cs`, `tests/Architecture.Tests/Boundaries/SourceTextBanTests.cs`
 - Debt list: `tests/.editorconfig` (empty)

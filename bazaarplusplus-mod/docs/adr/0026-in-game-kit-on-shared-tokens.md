@@ -49,4 +49,4 @@ Nothing kept a new literal out, so each panel drifted a little from the tokens. 
 - Kit: `src/BazaarPlusPlus/Infrastructure/DesktopKit/`, `src/BazaarPlusPlus/Resources/DesktopKit/`, `../design/kit-art.ts`, `../design/components/InGameKit/art/material.png`
 - Gallery and captures: `Game/KitGallery/`, `Game/OverlayPanels/DesktopUiShot.cs`, `src/BazaarPlusPlus.Core/Game/OverlayPanels/WalkthroughControl.cs`, `just mod::ui-shots` (`../scripts/dev/desktop-shots.ts`)
 - Mobile: `src/BazaarPlusPlus.Mobile/Ui/InGameTheme.g.cs`, `src/BazaarPlusPlus.Mobile/Ui/UiKit.cs` (`HitArea`)
-- Rules: `tests/Architecture.Tests/InGameColourRule.cs`, `InGameUiColourTests.cs`, `tests/AndroidHost.Tests/MobileUiColourTests.cs`
+- Rules: `tests/Architecture.Tests/TestSupport/InGameColourRule.cs`, `InGameUiColourTests.cs`, `tests/AndroidHost.Tests/Ui/MobileUiColourTests.cs`

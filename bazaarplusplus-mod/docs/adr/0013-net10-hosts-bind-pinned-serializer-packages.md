@@ -23,6 +23,6 @@ ADR-0012 §5 made Core multi-target and narrowed ADR-0010 to the Mono target for
 
 ## Evidence
 
-- Bindings on both targets: `tests/Architecture.Tests/SharedLibraryBindingTests.cs`
+- Bindings on both targets: `tests/Architecture.Tests/BuildAndContracts/SharedLibraryBindingTests.cs`
 - Goldens on both targets: `tests/BundleV6Codec.Tests/` and `tests/Core.Net10.Tests/`; the history-database goldens in `tests/RuntimeIntegration.Tests/RunLoggingPipeline/` and `tests/Core.Net10.Tests/`
 - Tests default to the Mono target: `BppPinSharedProjectsToMonoTarget` in `tests/Directory.Build.targets`

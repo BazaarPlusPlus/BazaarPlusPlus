@@ -35,9 +35,9 @@ This decision adds no new boundary. It supplies the BPP-owned snapshot types tha
 ## Evidence
 
 - Facets and the map: `src/BazaarPlusPlus.Core/Cards/`
-- Adapters: `src/BazaarPlusPlus/GameInterop/Cards/DesktopCardFacets.cs`, `src/BazaarPlusPlus.Android/GameInterop/AndroidCardFacets.cs`
+- Adapters: `src/BazaarPlusPlus/GameInterop/Cards/DesktopCardFacets.cs`, `src/BazaarPlusPlus.Android/GameInterop/Cards/AndroidCardFacets.cs`
 - Desktop projection: `CollectionCardVmProjection` in `src/BazaarPlusPlus/Game/CollectionPanel/Data/`
 - Map behavior and the Collection core: `tests/Core.Tests/CollectionFilterEngine/`, `tests/Core.Tests/CollectionViewState/` (both exercise Core without a Managed snapshot)
-- Vocabulary pins: `tests/RuntimeIntegration.Tests/CollectionCardProjection/`, `tests/AndroidHost.Tests/AndroidCardFacetVocabularyTests.cs`
+- Vocabulary pins: `tests/RuntimeIntegration.Tests/CollectionCardProjection/`, `tests/AndroidHost.Tests/GameInterop/AndroidCardFacetVocabularyTests.cs`
 - Item boards: `src/BazaarPlusPlus.Core/Cards/ItemBoards/`, `src/BazaarPlusPlus.Core/Cards/LiveCards/` (`LiveCardSnapshotRead.cs` places the cards and applies the board fallbacks for both hosts), `src/BazaarPlusPlus.Core/Game/HistoryPanel/Data/HistoryBoardProjection.cs`; tests in `tests/Core.Tests/LiveBuildPanel/`, `tests/Core.Tests/LiveBuildRecommendationCore/`, `tests/RuntimeIntegration.Tests/HistoryPanelPreview/`
 - PvP battle model and its stored forms: `src/BazaarPlusPlus.Core/Game/PvpBattles/PvpBattleSnapshotsCodec.cs`; the size-less card through the database and the Bundle in `tests/BundlePipeline.Tests/BattleSnapshotShapeTests.cs`; payload files by name in `tests/Core.Tests/GhostBattleSync/PayloadFacetNameTests.cs`
