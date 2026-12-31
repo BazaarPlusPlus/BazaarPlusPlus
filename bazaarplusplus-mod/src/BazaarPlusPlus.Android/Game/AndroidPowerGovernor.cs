@@ -176,15 +176,15 @@ internal sealed class AndroidPowerPolicy
         if (signal)
         {
             _pendingUnload = true;
-            releaseCatalog();
+            AndroidPowerGovernor.TryLowMemoryStep("release_catalog", releaseCatalog);
         }
         if (!_pendingUnload || playback || end || panel || now < _nextUnload)
             return false;
-        if (isNativePopupOpen?.Invoke() == true)
+        if (AndroidPowerGovernor.TryReadNativePopupOpen(isNativePopupOpen))
             return false;
         // Collection may have been open when the signal arrived.
         if (!signal)
-            releaseCatalog();
+            AndroidPowerGovernor.TryLowMemoryStep("release_catalog", releaseCatalog);
         return true;
     }
 
@@ -247,6 +247,21 @@ internal sealed class AndroidPowerGovernor(
         Application.lowMemory += _callback;
     }
 
+    internal static bool TryReadNativePopupOpen(Func<bool>? isNativePopupOpen)
+    {
+        if (isNativePopupOpen == null)
+            return false;
+        try
+        {
+            return isNativePopupOpen();
+        }
+        catch (Exception exception)
+        {
+            LogLowMemoryStepFailure("native_popup_check", exception);
+            return false;
+        }
+    }
+
     internal static bool TryHandleLowMemory(
         AndroidPowerPolicy policy,
         float now,
@@ -263,23 +278,17 @@ internal sealed class AndroidPowerGovernor(
     {
         if (!signal && !policy.HasPendingUnload)
             return false;
-        Action safeCatalog = () => TryLowMemoryStep("release_catalog", releaseCatalog);
-        Func<bool>? safePopup =
-            isNativePopupOpen == null
-                ? null
-                : () =>
-                {
-                    try
-                    {
-                        return isNativePopupOpen();
-                    }
-                    catch (Exception exception)
-                    {
-                        LogLowMemoryStepFailure("native_popup_check", exception);
-                        return false;
-                    }
-                };
-        if (!policy.PrepareUnload(now, signal, playback, end, panel, safeCatalog, safePopup))
+        if (
+            !policy.PrepareUnload(
+                now,
+                signal,
+                playback,
+                end,
+                panel,
+                releaseCatalog,
+                isNativePopupOpen
+            )
+        )
             return false;
         using (policy.BeginUnload(now))
         {

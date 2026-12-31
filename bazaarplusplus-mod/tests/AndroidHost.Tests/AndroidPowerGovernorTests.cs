@@ -560,7 +560,11 @@ public sealed class AndroidPowerGovernorTests
                 steps.Add("unload");
                 throw new InvalidOperationException("unload boom");
             },
-            compactManagedHeap: () => steps.Add("compact")
+            compactManagedHeap: () =>
+            {
+                steps.Add("compact");
+                throw new InvalidOperationException("compact boom");
+            }
         );
 
         Assert.True(ran);
@@ -626,5 +630,82 @@ public sealed class AndroidPowerGovernorTests
             ],
             steps
         );
+    }
+
+    [Fact]
+    public void TryHandleLowMemory_allocates_zero_bytes_on_idle_and_blocked_pending_frames()
+    {
+        var policy = new AndroidPowerPolicy();
+        Func<bool> popupOpen = static () => true;
+        Action noop = static () => { };
+
+        // Warm up JIT and static paths.
+        Assert.False(
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                1f,
+                signal: false,
+                playback: false,
+                end: false,
+                panel: false,
+                popupOpen,
+                noop,
+                noop,
+                noop,
+                noop
+            )
+        );
+        var beforeIdle = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+            Assert.False(
+                AndroidPowerGovernor.TryHandleLowMemory(
+                    policy,
+                    2f + i,
+                    signal: false,
+                    playback: false,
+                    end: false,
+                    panel: false,
+                    popupOpen,
+                    noop,
+                    noop,
+                    noop,
+                    noop
+                )
+            );
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - beforeIdle);
+
+        Assert.False(
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                100f,
+                signal: true,
+                playback: false,
+                end: false,
+                panel: false,
+                popupOpen,
+                noop,
+                noop,
+                noop,
+                noop
+            )
+        );
+        var beforePending = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+            Assert.False(
+                AndroidPowerGovernor.TryHandleLowMemory(
+                    policy,
+                    101f + i,
+                    signal: false,
+                    playback: false,
+                    end: false,
+                    panel: false,
+                    popupOpen,
+                    noop,
+                    noop,
+                    noop,
+                    noop
+                )
+            );
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - beforePending);
     }
 }
