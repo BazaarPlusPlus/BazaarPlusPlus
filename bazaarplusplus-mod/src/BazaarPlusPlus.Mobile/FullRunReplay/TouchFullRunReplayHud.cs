@@ -211,7 +211,7 @@ internal sealed class TouchFullRunReplayHud(
         }
         foreach (var entry in plates)
             _skin.Select(entry.Plate, entry.Selected);
-        if (port.IsAlive(_dayToggle))
+        if (port.IsAlive(_dayToggle) && port.IsAlive(_builtArt.TagFrame))
             _dayToggle.targetGraphic.GetComponent<Image>().sprite = _builtArt.TagFrame;
         upper?.Shape(_builtArt.TagFrame);
         upper?.RefreshSelection();
@@ -499,8 +499,7 @@ internal sealed class TouchFullRunReplayHud(
 
         _prev.interactable = s.CanStepPrev;
         _next.interactable = s.CanStepNext || s.Phase.IsPlayingCombat();
-        _dayToggle.interactable =
-            session.Snapshot.DaySegments.Count > 0 && s.Phase is Ready or Faulted;
+        _dayToggle.interactable = session.Snapshot.DaySegments.Count > 0 && s.CanNavigate;
     }
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;

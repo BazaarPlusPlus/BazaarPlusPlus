@@ -257,7 +257,7 @@ internal sealed class FullRunUpperRow
         if (open && (!expanded || shown != s))
             foreach (var cell in cells)
             {
-                cell.Cell.Button.interactable = s.Phase is Ready or Faulted;
+                cell.Cell.Button.interactable = s.CanNavigate;
                 cell.Cell.Select(cell.Day == s.CurrentStep?.Day);
             }
         expanded = open;

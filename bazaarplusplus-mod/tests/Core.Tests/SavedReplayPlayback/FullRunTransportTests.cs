@@ -216,6 +216,48 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(ReplayBackAction.Exit, FullRunReplayTransport.Back(false, false, false));
     }
 
+    [Theory]
+    [InlineData(true, false, false, false, true, ReplayBackAction.Pass)]
+    [InlineData(false, true, false, true, true, ReplayBackAction.Pass)]
+    [InlineData(false, false, true, false, true, ReplayBackAction.Pass)]
+    [InlineData(false, false, false, false, false, ReplayBackAction.Exit)]
+    [InlineData(false, false, false, true, false, ReplayBackAction.Collapse)]
+    public void DesktopEscapeReservesBothDrawerAndBoardForHud(
+        bool popup,
+        bool settings,
+        bool overlay,
+        bool expanded,
+        bool passNative,
+        ReplayBackAction action
+    )
+    {
+        Assert.Equal(passNative, FullRunReplayTransport.PassNativeEscape(popup, settings, overlay));
+        Assert.Equal(action, FullRunReplayTransport.Back(overlay, popup || settings, expanded));
+    }
+
+    [Theory]
+    [InlineData(PlayingPvp)]
+    [InlineData(PlayingPve)]
+    public void DrawerCollapsesOnCombatEntryButStaysOpenAfterManualReopen(FullRunReplayPhase phase)
+    {
+        var transport = new FullRunReplayTransport(
+            new FullRunReplaySession(new Host()),
+            () => Task.CompletedTask
+        );
+        var combat = Navigation with { Phase = phase };
+        transport.UpdateDrawer(Navigation);
+        Assert.True(transport.Drawer.Toggle(6));
+        transport.UpdateDrawer(combat);
+        Assert.False(transport.Drawer.IsExpanded);
+        Assert.True(combat.CanNavigate);
+        Assert.True(transport.Drawer.Toggle(6));
+        transport.UpdateDrawer(combat with { CurrentIndex = 3 });
+        Assert.True(transport.Drawer.IsExpanded);
+        transport.UpdateDrawer(Navigation);
+        transport.UpdateDrawer(combat);
+        Assert.False(transport.Drawer.IsExpanded);
+    }
+
     [Fact]
     public void DayDrawerCanReopenForFaultRecovery()
     {

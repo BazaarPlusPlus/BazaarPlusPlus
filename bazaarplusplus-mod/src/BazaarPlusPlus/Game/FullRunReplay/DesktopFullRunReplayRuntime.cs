@@ -34,8 +34,6 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
     protected override bool SavedReplayAllowsStart =>
         CombatReplayRuntime.Instance?.SavedReplays is { HasSavedReplaySession: false };
 
-    internal bool DrawerExpanded => _hud.DrawerExpanded;
-
     internal Task<bool> StartAsync(string runId) => StartReplayAsync(runId);
 
     internal void Tick()

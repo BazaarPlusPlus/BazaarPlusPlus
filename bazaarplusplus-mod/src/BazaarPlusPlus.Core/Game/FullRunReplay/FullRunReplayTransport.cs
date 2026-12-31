@@ -107,6 +107,9 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
     public int? ScrubIndex { get; private set; }
     public FullRunReplayStep? Preview => ScrubIndex is int i ? session.StepAt(i) : null;
 
+    public static bool PassNativeEscape(bool popup, bool settings, bool overlay) =>
+        popup || settings || overlay;
+
     public static ReplayBackAction Back(bool overlay, bool native, bool expanded) =>
         overlay || native ? ReplayBackAction.Pass
         : expanded ? ReplayBackAction.Collapse

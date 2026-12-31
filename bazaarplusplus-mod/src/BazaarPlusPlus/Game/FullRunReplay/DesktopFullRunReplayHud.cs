@@ -37,7 +37,9 @@ internal sealed class DesktopFullRunReplayHud(
     private readonly TouchVaultBounds vault = new();
     private readonly ReplayKeyRepeat left = new(),
         right = new();
-    internal bool DrawerExpanded => transport.Drawer.IsExpanded;
+    internal static bool OverlayOwnsEscape =>
+        CombatReplayRuntime.Instance?.GetComponent<DesktopOverlayPanels>()?.OwnsEscapeThisFrame
+        == true;
     private bool expanded;
     private GameObject? _root;
     private Canvas? _canvas;
@@ -125,11 +127,9 @@ internal sealed class DesktopFullRunReplayHud(
             return;
         if (keys.escapeKey.wasPressedThisFrame)
         {
-            var overlay =
-                CombatReplayRuntime
-                    .Instance?.GetComponent<DesktopOverlayPanels>()
-                    ?.OwnsEscapeThisFrame == true;
-            switch (FullRunReplayTransport.Back(overlay, blocked, transport.Drawer.IsExpanded))
+            switch (
+                FullRunReplayTransport.Back(OverlayOwnsEscape, blocked, transport.Drawer.IsExpanded)
+            )
             {
                 case ReplayBackAction.Collapse:
                     transport.Drawer.Collapse();
@@ -402,8 +402,7 @@ internal sealed class DesktopFullRunReplayHud(
 
         _prev.interactable = s.CanStepPrev;
         _next.interactable = s.CanStepNext || s.Phase.IsPlayingCombat();
-        _dayToggle.interactable =
-            session.Snapshot.DaySegments.Count > 0 && s.Phase is Ready or Faulted;
+        _dayToggle.interactable = session.Snapshot.DaySegments.Count > 0 && s.CanNavigate;
     }
 
     private string Localize(string text) => _chinese ? L.ResolveChinese(text) : text;

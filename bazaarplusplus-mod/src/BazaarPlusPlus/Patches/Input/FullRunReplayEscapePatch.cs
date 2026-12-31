@@ -4,8 +4,8 @@ using UnityEngine.InputSystem;
 
 namespace BazaarPlusPlus.Patches.Input;
 
-// The native input callback runs before Update. Reserve keyboard Escape for the open
-// drawer so the same press cannot also open settings. Existing popups still get Back.
+// Native input runs before Update. Reserve Escape for drawer collapse or replay exit
+// so opening Settings cannot consume the press before the HUD sees it.
 [HarmonyPatch(typeof(PopupManager), nameof(PopupManager.HandleEscape))]
 internal static class FullRunReplayEscapePatch
 {
@@ -13,7 +13,5 @@ internal static class FullRunReplayEscapePatch
     private static bool Prefix(PopupManager __instance) =>
         !BppPatchHost.FullRunReplayActive
         || Keyboard.current?.escapeKey.wasPressedThisFrame != true
-        || __instance.IsAnyPopupOpen
-        || __instance.IsSettingsOpen
-        || !BppPatchHost.FullRunDrawerExpanded;
+        || BppPatchHost.PassFullRunEscape(__instance.IsAnyPopupOpen, __instance.IsSettingsOpen);
 }

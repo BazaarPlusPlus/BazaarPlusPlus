@@ -9,6 +9,8 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 /// </summary>
 public sealed class FullRunReplayDrawerState
 {
+    private FullRunReplayPhase previousPhase;
+
     public bool IsExpanded { get; private set; }
 
     public bool TryCollapse()
@@ -38,7 +40,9 @@ public sealed class FullRunReplayDrawerState
 
     public void OnPhaseChanged(FullRunReplayPhase phase)
     {
-        if (phase.IsPlayingCombat() || phase is Idle or Exiting)
+        var enteringCombat = phase != previousPhase && phase.IsPlayingCombat();
+        previousPhase = phase;
+        if (enteringCombat || phase is Idle or Exiting)
             IsExpanded = false;
     }
 }
