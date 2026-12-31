@@ -328,24 +328,57 @@ public sealed class FullRunReplayStudyController(
         var s = snapshot();
         var answer = answers[s.CurrentIndex];
         var step = s.UpcomingStep!;
-        var actual = step.FormatUpcomingAction(zh, resolve);
+        var guess = answer.Guess;
+        var namesOnly = answer.Verdict == Mismatch && guess?.Kind == step.Kind;
+        var actual = CompactAction(step, zh, namesOnly, resolve);
         if (answer.Verdict == Reveal)
             return zh ? $"答案：{actual}" : $"Answer: {actual}";
         if (answer.Verdict == Match)
-            return zh ? $"✓ 一致！原局也选择了 {actual}" : $"✓ Match! Player also chose {actual}";
-        var guess = answer.Guess!;
-        var yours = (
+            return zh ? $"一致！原局也选了 {actual}" : $"Match! {actual}";
+        var yours = CompactAction(
             step with
             {
-                Kind = guess.Kind,
+                Kind = guess!.Kind,
                 TargetInstanceId = guess.TargetInstanceId,
-            }
-        ).FormatUpcomingAction(zh, id => guess.TargetName ?? resolve(id));
+            },
+            zh,
+            namesOnly,
+            id => guess.TargetName ?? resolve(id)
+        );
         if (answer.Verdict == OrderDifference)
             return zh
-                ? $"≈ 顺序差异：原局先 {actual}，本回合稍后也选了 {yours}"
-                : $"≈ Order diff: actual did {actual} first, then {yours} later this visit";
-        return zh ? $"✗ 你选：{yours} ｜ 原局：{actual}" : $"✗ You: {yours} | Actual: {actual}";
+                ? $"顺序差异 · 原局先{actual}，稍后也选了{yours}"
+                : $"Order diff · Actual {actual} first, {yours} later";
+        return zh
+            ? $"不同 · 你选：{yours} ｜ 原局：{actual}"
+            : $"Miss · You: {yours} | Actual: {actual}";
+    }
+
+    private static string CompactAction(
+        FullRunReplayStep step,
+        bool zh,
+        bool namesOnly,
+        Func<string, string?> resolve
+    )
+    {
+        if (step.Kind == Reroll)
+            return zh ? "刷新" : "Reroll";
+        if (step.Kind == ExitState)
+            return zh ? "离开" : "Leave";
+        var verb = step.Kind switch
+        {
+            SelectEncounter => zh ? "选" : "Pick",
+            SelectItem when step.IsLoot => zh ? "拾取" : "Loot",
+            SelectItem => zh ? "买" : "Buy",
+            SellCard => zh ? "卖" : "Sell",
+            SelectSkill => zh ? "技能" : "Skill",
+            CommitToPedestal => zh ? "强化" : "Upgrade",
+            _ => step.FormatUpcomingAction(zh),
+        };
+        var name = step.TargetInstanceId is { } id ? resolve(id) : null;
+        if (string.IsNullOrWhiteSpace(name))
+            return verb;
+        return namesOnly ? name : $"{verb} {name}";
     }
 
     private string Summary(bool zh)

@@ -73,12 +73,7 @@ internal sealed partial class CombatStatusBar : MonoBehaviour
     private bool ShouldDraw()
     {
         EnsureConfigStateInitialized();
-        return FullRunReplay.FullRunDock.ShowClock(
-                FullRunReplay.FullRunReplayGuard.IsActive,
-                State.IsCombatPlaybackActive,
-                State.HasCompletedCombatPlayback
-            )
-            && _screenshotSuppressionCount == 0
+        return _screenshotSuppressionCount == 0
             && _services != null
             && CombatStatusBarState.ShouldRenderForState(
                 _services.Config.EnableCombatStatusBarConfig.Value,

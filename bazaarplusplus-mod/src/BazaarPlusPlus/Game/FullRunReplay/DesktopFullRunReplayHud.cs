@@ -34,7 +34,6 @@ internal sealed class DesktopFullRunReplayHud(
     private DesktopHudCanvas layering = new();
     private DesktopBronzePlaques plaques = new();
     private FullRunUpperRow upperRow = null!;
-    private readonly TouchVaultBounds vault = new();
     private readonly ReplayKeyRepeat left = new(),
         right = new();
     internal static bool OverlayOwnsEscape =>
@@ -239,10 +238,7 @@ internal sealed class DesktopFullRunReplayHud(
             viewport.center.x,
             viewport.yMin,
             viewport.xMax,
-            reference,
-            vault.TryRead(Screen.height, out var bank) && bank.Left > viewport.center.x
-                ? bank.Left
-                : null
+            reference
         );
         if (dock.Scale <= 0)
         {
