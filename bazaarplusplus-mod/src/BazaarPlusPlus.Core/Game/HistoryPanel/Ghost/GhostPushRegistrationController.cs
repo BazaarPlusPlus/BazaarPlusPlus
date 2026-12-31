@@ -61,9 +61,23 @@ public sealed class GhostPushRegistrationController
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _pendingCredentialClear;
+    private long _accountEpoch;
+    private bool _hasExplicitAccountObservation;
+    private string? _observedAccount;
+    private (string InstallationId, string Generation, string RevokeSecret)? _pendingInFlightRevoke;
     private (string Account, string TokenHash)? _conflict;
     private string? _lastToken;
     private string? _lastHash;
+
+    public bool IsAvailable => _bridge.IsAvailable;
+
+    public GhostPushPermissionState GetPermissionState() => _bridge.GetPermissionState();
+
+    public void RequestPermission() => _bridge.RequestPermissionAndRegister();
+
+    public bool HasPendingRevoke => _pendingInFlightRevoke.HasValue;
+
+    public bool NeedsMaintenance(string account) => NeedsRenewalOrTokenSync(account);
 
     private string TokenHash(string token)
     {
@@ -75,9 +89,9 @@ public sealed class GhostPushRegistrationController
         return _lastHash!;
     }
 
-    internal bool HasConflict(string account) => _conflict?.Account == account;
+    public bool HasConflict(string account) => _conflict?.Account == account;
 
-    internal bool HasActiveGrant(string account) =>
+    public bool HasActiveGrant(string account) =>
         !_pendingCredentialClear
         && _bridge.LoadStoredCredentials() is { } stored
         && stored.AccountId == account
@@ -85,9 +99,26 @@ public sealed class GhostPushRegistrationController
 
     public void ObserveAccount(string? account)
     {
-        if (_conflict?.Account != account)
+        var normalized = string.IsNullOrWhiteSpace(account) ? null : account!.Trim();
+        if (
+            !_hasExplicitAccountObservation
+            || !string.Equals(_observedAccount, normalized, StringComparison.Ordinal)
+        )
+        {
+            _hasExplicitAccountObservation = true;
+            _observedAccount = normalized;
+            _accountEpoch++;
+        }
+        if (_conflict?.Account != normalized)
             _conflict = null;
     }
+
+    private bool IsAccountChanged(long startEpoch, string expectedAccountId) =>
+        _accountEpoch != startEpoch
+        || (
+            _hasExplicitAccountObservation
+            && !string.Equals(_observedAccount, expectedAccountId, StringComparison.Ordinal)
+        );
 
     public GhostPushRegistrationController(
         ModApiSession modApiSession,
@@ -159,10 +190,28 @@ public sealed class GhostPushRegistrationController
         if (!_bridge.IsAvailable)
             return GhostPushRegistrationResult.Of(GhostPushRegistrationOutcome.PlatformUnavailable);
 
+        var normalizedAccountId = gameAccountId.Trim();
+        var startEpoch = _accountEpoch;
+        if (IsAccountChanged(startEpoch, normalizedAccountId))
+            return GhostPushRegistrationResult.Of(
+                GhostPushRegistrationOutcome.Revoked,
+                "account_changed_in_flight"
+            );
+
         // Preserve caller SynchronizationContext so all _bridge calls stay on Unity's main thread.
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            var flushInFlight = await TryFlushPendingInFlightRevokeLockedAsync(cancellationToken);
+            if (flushInFlight.HasValue)
+                return flushInFlight.Value;
+
+            if (IsAccountChanged(startEpoch, normalizedAccountId))
+                return GhostPushRegistrationResult.Of(
+                    GhostPushRegistrationOutcome.Revoked,
+                    "account_changed_in_flight"
+                );
+
             var permission = _bridge.GetPermissionState();
             if (permission == GhostPushPermissionState.Denied)
                 return GhostPushRegistrationResult.Of(
@@ -181,7 +230,6 @@ public sealed class GhostPushRegistrationController
 
             var normalizedToken = rawToken!.ToLowerInvariant();
             var tokenHash = TokenHash(normalizedToken);
-            var normalizedAccountId = gameAccountId.Trim();
             if (!replaceExisting && _conflict == (normalizedAccountId, tokenHash))
                 return GhostPushRegistrationResult.Of(
                     GhostPushRegistrationOutcome.ConflictRequiresReplace
@@ -222,6 +270,12 @@ public sealed class GhostPushRegistrationController
                 _pendingCredentialClear = false;
                 stored = null;
             }
+
+            if (IsAccountChanged(startEpoch, normalizedAccountId))
+                return GhostPushRegistrationResult.Of(
+                    GhostPushRegistrationOutcome.Revoked,
+                    "account_changed_in_flight"
+                );
 
             if (
                 stored != null
@@ -273,6 +327,44 @@ public sealed class GhostPushRegistrationController
                 );
             }
 
+            if (IsAccountChanged(startEpoch, normalizedAccountId))
+            {
+                // Player signed out or switched accounts while POST /push/register was in flight:
+                // never persist stale credentials; retry device-secret revoke until 204.
+                PushRevokeResult compensated;
+                try
+                {
+                    compensated = await _modApiSession.RevokePushByDeviceSecretAsync(
+                        installationId,
+                        registered.Generation!,
+                        revokeSecret,
+                        CancellationToken.None
+                    );
+                }
+                catch (Exception ex)
+                {
+                    compensated = PushRevokeResult.Failure(
+                        "transport_error",
+                        diagnosticException: ex
+                    );
+                }
+                if (compensated.Succeeded)
+                {
+                    return GhostPushRegistrationResult.Of(
+                        GhostPushRegistrationOutcome.Revoked,
+                        "account_changed_in_flight"
+                    );
+                }
+                _pendingInFlightRevoke = (installationId, registered.Generation!, revokeSecret);
+                return GhostPushRegistrationResult.Of(
+                    GhostPushRegistrationOutcome.Failed,
+                    "in_flight_revoke_failed",
+                    compensated.StatusCode,
+                    compensated.RetryAfterSeconds,
+                    compensated.DiagnosticException
+                );
+            }
+
             var updated = new GhostPushStoredCredentials(
                 installationId,
                 registered.Generation!,
@@ -284,17 +376,22 @@ public sealed class GhostPushRegistrationController
             );
             if (!_bridge.SaveStoredCredentials(updated))
             {
-                // Compensate best-effort so the server does not retain an unpersisted grant/secret.
+                // Compensate so the server does not retain an unpersisted grant/secret; retain
+                // in-memory retry material if DELETE also fails transiently.
+                var compensatedOk = false;
                 try
                 {
-                    await _modApiSession.RevokePushByDeviceSecretAsync(
+                    var compensated = await _modApiSession.RevokePushByDeviceSecretAsync(
                         installationId,
                         registered.Generation!,
                         revokeSecret,
                         CancellationToken.None
                     );
+                    compensatedOk = compensated.Succeeded;
                 }
                 catch { }
+                if (!compensatedOk)
+                    _pendingInFlightRevoke = (installationId, registered.Generation!, revokeSecret);
                 return GhostPushRegistrationResult.Of(
                     GhostPushRegistrationOutcome.Failed,
                     "credential_store_failed"
@@ -322,7 +419,30 @@ public sealed class GhostPushRegistrationController
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            // Device revoke already succeeded on the server; only retry local Keychain cleanup and
+            // never escalate to an account-wide game-claim revoke (possibly on a different account).
+            var flushedInFlight = false;
+            if (_pendingInFlightRevoke.HasValue)
+            {
+                var flushed = await TryFlushPendingInFlightRevokeLockedAsync(cancellationToken);
+                if (flushed.HasValue)
+                    return flushed.Value;
+                flushedInFlight = true;
+            }
+            if (_pendingCredentialClear)
+            {
+                if (!_bridge.ClearStoredCredentials())
+                    return GhostPushRegistrationResult.Of(
+                        GhostPushRegistrationOutcome.Failed,
+                        "credential_clear_failed"
+                    );
+                _pendingCredentialClear = false;
+                return GhostPushRegistrationResult.Of(GhostPushRegistrationOutcome.Revoked);
+            }
+
             var stored = _bridge.LoadStoredCredentials();
+            if (flushedInFlight && stored == null)
+                return GhostPushRegistrationResult.Of(GhostPushRegistrationOutcome.Revoked);
             if (stored != null)
             {
                 var revoked = await _modApiSession.RevokePushByDeviceSecretAsync(
@@ -396,6 +516,23 @@ public sealed class GhostPushRegistrationController
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (_pendingInFlightRevoke.HasValue)
+            {
+                var flushed = await TryFlushPendingInFlightRevokeLockedAsync(cancellationToken);
+                if (flushed.HasValue)
+                    return flushed.Value;
+            }
+            if (_pendingCredentialClear)
+            {
+                if (!_bridge.ClearStoredCredentials())
+                    return GhostPushRegistrationResult.Of(
+                        GhostPushRegistrationOutcome.Failed,
+                        "credential_clear_failed"
+                    );
+                _pendingCredentialClear = false;
+                return GhostPushRegistrationResult.Of(GhostPushRegistrationOutcome.Revoked);
+            }
+
             var stored = _bridge.LoadStoredCredentials();
             if (stored == null)
                 return GhostPushRegistrationResult.Of(GhostPushRegistrationOutcome.AlreadyDisabled);
@@ -439,6 +576,31 @@ public sealed class GhostPushRegistrationController
         {
             _gate.Release();
         }
+    }
+
+    private async Task<GhostPushRegistrationResult?> TryFlushPendingInFlightRevokeLockedAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        if (!_pendingInFlightRevoke.HasValue)
+            return null;
+        var pending = _pendingInFlightRevoke.Value;
+        var revoked = await _modApiSession.RevokePushByDeviceSecretAsync(
+            pending.InstallationId,
+            pending.Generation,
+            pending.RevokeSecret,
+            cancellationToken
+        );
+        if (!revoked.Succeeded)
+            return GhostPushRegistrationResult.Of(
+                GhostPushRegistrationOutcome.Failed,
+                "in_flight_revoke_failed",
+                revoked.StatusCode,
+                revoked.RetryAfterSeconds,
+                revoked.DiagnosticException
+            );
+        _pendingInFlightRevoke = null;
+        return null;
     }
 
     internal static bool IsValidApnsTokenHex(string token)

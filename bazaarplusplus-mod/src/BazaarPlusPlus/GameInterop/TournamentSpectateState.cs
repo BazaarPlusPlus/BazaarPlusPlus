@@ -80,6 +80,34 @@ internal static class TournamentSpectateState
         }
     }
 
+    internal static bool IsSpectatingOrFailClosed()
+    {
+        try
+        {
+            var currentAppState = AppState.CurrentState;
+            if (IsStartSpectateAppState(currentAppState))
+                return true;
+
+            var serviceMap = Services._serviceMap;
+            if (SpectatorServiceType == null || IsSpectatingGetter == null || serviceMap == null)
+                return false;
+
+            if (
+                !serviceMap.TryGetValue(SpectatorServiceType, out var service)
+                || service == null
+                || !SpectatorServiceType.IsInstanceOfType(service)
+                || !IsLiveServiceObject(service)
+            )
+                return false;
+
+            return ReadIsSpectatingFromService(service);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     internal static bool IsSpectating(
         object? currentAppState,
         IReadOnlyDictionary<Type, object>? serviceMap

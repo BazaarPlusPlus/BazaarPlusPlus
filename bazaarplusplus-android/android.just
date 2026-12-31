@@ -59,6 +59,18 @@ dev-manifest-port port:
     {{ adb }} reverse "tcp:$1" "tcp:$1"
     {{ adb }} shell run-as com.bazaarplusplus.android.dev sh -c "'mkdir -p files/dev && echo $1 > files/dev/manifest-port'"
 
+# Point the debug App's background Ghost Battle poll job at http://127.0.0.1:<port> through adb reverse.
+dev-ghost-poll-port port:
+    {{ adb }} reverse "tcp:$1" "tcp:$1"
+    {{ adb }} shell run-as com.bazaarplusplus.android.dev sh -c "'mkdir -p files/dev && echo $1 > files/dev/ghost-poll-port'"
+
+# Simulate a Ghost Battle notification on the debug App with a 22-char opaque locator (or trigger an immediate poll).
+dev-ghost-notify locator:
+    {{ adb }} shell am broadcast -n com.bazaarplusplus.android.dev/com.bazaarplusplus.android.DevGhostPushReceiver --es action simulate_notify --es locator "$1"
+
+dev-ghost-poll-now:
+    {{ adb }} shell am broadcast -n com.bazaarplusplus.android.dev/com.bazaarplusplus.android.DevGhostPushReceiver --es action trigger_poll
+
 # Remove every development override (manifest port, Development interop, trusted certificate, game package) from the debug App.
 dev-reset:
     {{ adb }} shell run-as com.bazaarplusplus.android.dev rm -rf files/dev

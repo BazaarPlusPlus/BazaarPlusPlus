@@ -127,6 +127,11 @@ public sealed class GhostBattleSyncService
         if (reference == null)
             return Failure("ghost_battle_missing", HistoryPanelReplayReasonCode.ReplayUnavailable);
 
+        if (string.IsNullOrWhiteSpace(account))
+            return Failure(
+                "player_account_id_unavailable",
+                HistoryPanelReplayReasonCode.ReplayUnavailable
+            );
         if (!reference.CanRead(account))
             return Failure(
                 "ghost_account_mismatch",

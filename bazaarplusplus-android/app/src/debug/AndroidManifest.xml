@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: plain HTTP to 127.0.0.1, where a developer serves a local release through
-     adb reverse (`just android::dev-manifest-port`). -->
+     adb reverse (`just android::dev-manifest-port`), plus an adb-only Ghost push simulation receiver
+     gated by android.permission.DUMP (held by adb shell, unavailable to ordinary apps). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <application android:networkSecurityConfig="@xml/dev_network_security_config" />
+  <application android:networkSecurityConfig="@xml/dev_network_security_config">
+    <receiver
+        android:name=".DevGhostPushReceiver"
+        android:exported="true"
+        android:permission="android.permission.DUMP" />
+  </application>
 </manifest>

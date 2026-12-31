@@ -48,7 +48,7 @@ public sealed class GhostPushSettingsDockEntry(
                 "幽靈戰報推播（已在其他裝置開啟，開啟將切換至本機）"
             ),
             GhostPushUiState.PermissionDenied => new(
-                "Ghost Battle Push (Allow notifications in iOS Settings)",
+                "Ghost Battle Push (Allow notifications in system settings)",
                 "幽灵战报推送（请在系统设置中允许通知）",
                 "幽靈戰報推播（請在系統設定中允許通知）"
             ),

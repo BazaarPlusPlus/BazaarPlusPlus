@@ -4,6 +4,7 @@ using BazaarPlusPlus.Android.Lobby;
 using BazaarPlusPlus.Android.Settings;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.Haptics;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Localization;
@@ -51,6 +52,7 @@ public sealed class AndroidSettingsDockTests
                 "FrameRateMode",
                 "ShowNetworkLatency",
                 "HapticFeedback",
+                "GhostPushNotifications",
             },
             dock.Rows.Select(row => row.Key)
         );
@@ -81,6 +83,7 @@ public sealed class AndroidSettingsDockTests
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Choice,
+                BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
                 BppSettingsControlKind.Toggle,
             },
@@ -116,6 +119,7 @@ public sealed class AndroidSettingsDockTests
                 "KeepScreenAwake",
                 "ShowNetworkLatency",
                 "HapticFeedback",
+                "GhostPushNotifications",
                 "PreviewTextSize",
                 "EnchantPreview",
                 "LegendaryPositionDisplay",
@@ -138,8 +142,12 @@ public sealed class AndroidSettingsDockTests
             chineseImprovements,
             states.Single(state => state.Key == "ChineseTranslationImprovements").Visible
         );
+        Assert.False(states.Single(state => state.Key == "GhostPushNotifications").Visible);
         Assert.All(
-            states.Where(state => state.Key != "ChineseTranslationImprovements"),
+            states.Where(state =>
+                state.Key != "ChineseTranslationImprovements"
+                && state.Key != "GhostPushNotifications"
+            ),
             state => Assert.True(state.Visible)
         );
         Assert.All(
@@ -682,13 +690,17 @@ public sealed class AndroidSettingsDockTests
                     () => Calls.Add("locale_changed"),
                     TooltipPositionChanged: () => Calls.Add("tooltip_position_changed"),
                     RefreshNameOverride: () =>
-                        Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}")
+                        Calls.Add($"refresh_name:{Shared.EnableNameOverrideConfig.Value}"),
+                    GhostPushUiState: () => GhostPushState,
+                    ToggleGhostPush: enabled => Calls.Add($"toggle_ghost_push:{enabled}")
                 )
             );
             var entries = registry.MaterializeWithOrder(Shared);
             Order = entries.ToDictionary(row => row.Definition.Key, row => row.Order);
             Rows = entries.OrderBy(row => row.Order).Select(row => row.Definition).ToArray();
         }
+
+        public GhostPushUiState GhostPushState { get; set; } = GhostPushUiState.Unavailable;
 
         public MemoryStore Store { get; } = new();
 

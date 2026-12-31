@@ -60,4 +60,9 @@
   <string name="app_update_title">BazaarPlusPlus v%1$s is out</string>
   <string name="app_update_message">It adapts game version %1$s.</string>
   <string name="about_message">Version %1$s · bazaarplusplus.com</string>
+
+  <string name="ghost_push_channel_name">Ghost Battle alerts</string>
+  <string name="ghost_push_channel_description">Notifies you when another player encounters your ghost board.</string>
+  <string name="ghost_push_notification_title">New Ghost Battle</string>
+  <string name="ghost_push_notification_body">A player faced your ghost board. Tap to watch the replay.</string>
 </resources>
