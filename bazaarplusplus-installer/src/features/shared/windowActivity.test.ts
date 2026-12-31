@@ -272,8 +272,7 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: true,
       installedUpdateVersion: '7.2.0',
       streamReadOnlyOnMount: true,
-      updaterInProgress: false,
-      updaterInstallingVersion: null
+      updaterInstall: { kind: 'idle' }
     });
     const boot = await registerMainWindowDocument();
     expect(commandApi.beginMainWindowDocument).toHaveBeenCalledOnce();
@@ -283,8 +282,7 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: true,
       installedUpdateVersion: '7.2.0',
       streamReadOnlyOnMount: true,
-      updaterInProgress: false,
-      updaterInstallingVersion: null
+      updaterInstall: { kind: 'idle' }
     });
     expect(installedUpdateVersionOnBoot()).toBe('7.2.0');
 
@@ -309,8 +307,7 @@ describe('tray route restoration and leases', () => {
         skipStartupUpdateCheck: false,
         installedUpdateVersion: null,
         streamReadOnlyOnMount: false,
-        updaterInProgress: false,
-        updaterInstallingVersion: null
+        updaterInstall: { kind: 'idle' }
       });
     commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(55);
 
@@ -333,8 +330,7 @@ describe('tray route restoration and leases', () => {
         skipStartupUpdateCheck: false,
         installedUpdateVersion: null,
         streamReadOnlyOnMount: false,
-        updaterInProgress: false,
-        updaterInstallingVersion: null
+        updaterInstall: { kind: 'idle' }
       });
     const failedBoot = awaitMainWindowBootState();
     await vi.advanceTimersByTimeAsync(400);
@@ -437,8 +433,7 @@ describe('tray route restoration and leases', () => {
       skipStartupUpdateCheck: false,
       installedUpdateVersion: null,
       streamReadOnlyOnMount: false,
-      updaterInProgress: false,
-      updaterInstallingVersion: null
+      updaterInstall: { kind: 'idle' }
     });
     commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(99);
     commandApi.releaseMainWindowKeepMounted

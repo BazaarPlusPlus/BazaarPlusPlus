@@ -136,14 +136,35 @@ pub(crate) struct RecreateRouteSeed {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UpdaterInstallSnapshot {
+    Idle,
+    Running {
+        #[serde(rename = "installId")]
+        install_id: u64,
+        version: String,
+    },
+    Succeeded {
+        #[serde(rename = "installId")]
+        install_id: u64,
+        version: String,
+    },
+    Failed {
+        #[serde(rename = "installId")]
+        install_id: u64,
+        version: String,
+        diagnostic: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MainWindowBootState {
     pub document_id: u64,
     pub skip_startup_update_check: bool,
     pub installed_update_version: Option<String>,
     pub stream_read_only_on_mount: bool,
-    pub updater_in_progress: bool,
-    pub updater_installing_version: Option<String>,
+    pub updater_install: UpdaterInstallSnapshot,
 }
 
 pub(crate) fn recreation_init_script(generation: u64, seed: &RecreateRouteSeed) -> String {
@@ -203,8 +224,8 @@ struct MainWindowInner {
     suppress_exit_for_generation: Option<u64>,
     quitting: bool,
     active_native_ops: usize,
-    updater_in_progress: bool,
-    updater_installing_version: Option<String>,
+    next_updater_install_id: u64,
+    updater_install: UpdaterInstallSnapshot,
     next_lease_id: u64,
     frontend_leases: HashMap<u64, LeaseOwner>,
     last_route: String,
@@ -227,8 +248,8 @@ impl Default for MainWindowInner {
             suppress_exit_for_generation: None,
             quitting: false,
             active_native_ops: 0,
-            updater_in_progress: false,
-            updater_installing_version: None,
+            next_updater_install_id: 0,
+            updater_install: UpdaterInstallSnapshot::Idle,
             next_lease_id: 1,
             frontend_leases: HashMap::new(),
             last_route: "/".to_string(),
@@ -305,6 +326,10 @@ impl MainWindowInner {
         (generation, seed)
     }
 
+    fn is_updater_running(&self) -> bool {
+        matches!(self.updater_install, UpdaterInstallSnapshot::Running { .. })
+    }
+
     fn boot_state(&self, document_id: u64) -> MainWindowBootState {
         MainWindowBootState {
             document_id,
@@ -312,8 +337,7 @@ impl MainWindowInner {
                 || self.installed_update_version.is_some(),
             installed_update_version: self.installed_update_version.clone(),
             stream_read_only_on_mount: self.stream_read_only_on_mount,
-            updater_in_progress: self.updater_in_progress,
-            updater_installing_version: self.updater_installing_version.clone(),
+            updater_install: self.updater_install.clone(),
         }
     }
 }
@@ -336,14 +360,59 @@ impl Drop for NativeOperationGuard {
 
 pub(crate) struct UpdaterInstallGuard {
     inner: Arc<Mutex<MainWindowInner>>,
+    install_id: u64,
+    version: String,
+    finalized: bool,
+}
+
+impl UpdaterInstallGuard {
+    pub(crate) fn install_id(&self) -> u64 {
+        self.install_id
+    }
+
+    /// Atomically commits success (recording installed version + clearing busy) BEFORE any
+    /// completion event is emitted, so a post-subscribe snapshot read can never see stale busy.
+    pub(crate) fn finish_succeeded(mut self) {
+        let mut inner = self.inner.lock().expect("main window state poisoned");
+        inner.startup_update_check_settled = true;
+        if let Some(sanitized) = sanitize_version(Some(&self.version)) {
+            inner.installed_update_version = Some(sanitized);
+        }
+        inner.updater_install = UpdaterInstallSnapshot::Succeeded {
+            install_id: self.install_id,
+            version: self.version.clone(),
+        };
+        inner.active_native_ops = inner.active_native_ops.saturating_sub(1);
+        self.finalized = true;
+    }
+
+    /// Atomically commits failure (clearing busy while leaving any earlier installed version
+    /// untouched) BEFORE emitting the failure event.
+    pub(crate) fn finish_failed(mut self, diagnostic: String) {
+        let mut inner = self.inner.lock().expect("main window state poisoned");
+        inner.updater_install = UpdaterInstallSnapshot::Failed {
+            install_id: self.install_id,
+            version: self.version.clone(),
+            diagnostic,
+        };
+        inner.active_native_ops = inner.active_native_ops.saturating_sub(1);
+        self.finalized = true;
+    }
 }
 
 impl Drop for UpdaterInstallGuard {
     fn drop(&mut self) {
+        if self.finalized {
+            return;
+        }
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        inner.updater_in_progress = false;
-        inner.updater_installing_version = None;
+        inner.updater_install = UpdaterInstallSnapshot::Failed {
+            install_id: self.install_id,
+            version: self.version.clone(),
+            diagnostic: "Update installation ended unexpectedly.".to_string(),
+        };
         inner.active_native_ops = inner.active_native_ops.saturating_sub(1);
+        self.finalized = true;
     }
 }
 
@@ -357,7 +426,7 @@ impl MainWindowState {
     /// actively downloading or installing (on Windows, updater completion exits the process).
     pub(crate) fn try_acquire_native_operation(&self) -> Result<NativeOperationGuard, String> {
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        if inner.updater_in_progress {
+        if inner.is_updater_running() {
             return Err("An application update is currently installing.".to_string());
         }
         inner.active_native_ops += 1;
@@ -369,8 +438,16 @@ impl MainWindowState {
     pub(crate) fn is_active_document(&self, generation: u64, document_id: u64) -> bool {
         let inner = self.inner.lock().expect("main window state poisoned");
         !inner.quitting
-            && inner.current_ready_generation() == Some(generation)
+            && inner.current_live_generation() == Some(generation)
             && inner.active_document == Some((generation, document_id))
+    }
+
+    pub(crate) fn updater_install_snapshot(&self) -> UpdaterInstallSnapshot {
+        self.inner
+            .lock()
+            .expect("main window state poisoned")
+            .updater_install
+            .clone()
     }
 
     pub(crate) fn try_start_updater_install(
@@ -390,7 +467,7 @@ impl MainWindowState {
         if inner.installed_update_version.as_deref() == Some(version) {
             return Ok(UpdaterInstallStart::AlreadyInstalled);
         }
-        if inner.updater_in_progress {
+        if inner.is_updater_running() {
             return Err("An update installation is already in progress.".to_string());
         }
         if inner.active_native_ops > 0 || maintenance_busy {
@@ -399,20 +476,20 @@ impl MainWindowState {
                     .to_string(),
             );
         }
-        inner.updater_in_progress = true;
-        inner.updater_installing_version = sanitize_version(Some(version));
+        inner.next_updater_install_id += 1;
+        let install_id = inner.next_updater_install_id;
+        let version_owned = sanitize_version(Some(version)).unwrap_or_else(|| version.to_string());
+        inner.updater_install = UpdaterInstallSnapshot::Running {
+            install_id,
+            version: version_owned.clone(),
+        };
         inner.active_native_ops += 1;
         Ok(UpdaterInstallStart::Started(UpdaterInstallGuard {
             inner: Arc::clone(&self.inner),
+            install_id,
+            version: version_owned,
+            finalized: false,
         }))
-    }
-
-    pub(crate) fn record_installed_update(&self, version: &str) {
-        let mut inner = self.inner.lock().expect("main window state poisoned");
-        inner.startup_update_check_settled = true;
-        if let Some(sanitized) = sanitize_version(Some(version)) {
-            inner.installed_update_version = Some(sanitized);
-        }
     }
 
     pub(crate) fn installed_update_version(&self) -> Option<String> {
@@ -460,7 +537,7 @@ impl MainWindowState {
         if inner.active_document != Some((generation, document_id)) {
             return Err("main window document is stale".to_string());
         }
-        if inner.updater_in_progress {
+        if inner.is_updater_running() {
             return Err("An application update is currently installing.".to_string());
         }
         let lease_id = inner.next_lease_id;

@@ -42,13 +42,13 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
       skipStartupUpdateCheck: false,
       installedUpdateVersion: null,
       streamReadOnlyOnMount: false,
-      updaterInProgress: false,
-      updaterInstallingVersion: null
+      updaterInstall: { kind: 'idle' }
     }),
     syncMainWindowRoute: async () => null,
     acquireMainWindowKeepMounted: async () => 1,
     releaseMainWindowKeepMounted: async () => null,
     markStartupUpdateCheckSettled: async () => null,
+    getUpdaterInstallStatus: async () => ({ kind: 'idle' }),
     checkAppUpdate: async () => null,
     dismissAppUpdate: async () => null,
     installAppUpdate: async () => 'installed',

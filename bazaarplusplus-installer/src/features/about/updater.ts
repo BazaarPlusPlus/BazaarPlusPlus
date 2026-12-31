@@ -7,6 +7,7 @@ import {
 } from '../../../../release/downloads';
 import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
+import type { UpdaterInstallSnapshot } from '../../types/generated/commands';
 import { isWindowsPlatform } from '../shared/platform';
 import {
   acquireMainWindowKeepMountedLease,
@@ -23,8 +24,11 @@ export const UPDATER_PROGRESS_EVENT = 'app-updater-progress';
 
 export type NativeUpdateProgressEvent =
   | DownloadEvent
-  | { event: 'Completed'; data: { version: string } }
-  | { event: 'Failed'; data: { version: string; diagnostic: string } };
+  | { event: 'Completed'; data: { installId: number; version: string } }
+  | {
+      event: 'Failed';
+      data: { installId: number; version: string; diagnostic: string };
+    };
 
 export type NativeUpdateProgressPayload = {
   handleId: number;
@@ -52,7 +56,10 @@ function parseRawManifest(rawJson: string): Record<string, unknown> {
 
 async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
   const boot = await awaitMainWindowBootState();
-  if (!boot) return null;
+  if (!boot) {
+    // Never turn an unavailable boot state into `null` ("already up to date").
+    throw new Error('Main window boot state is unavailable.');
+  }
   const available = await commandClient.checkAppUpdate(
     currentWindowGeneration(),
     boot.documentId
@@ -591,4 +598,130 @@ export function claimStartupCheck(skipFromBoot = false): boolean {
   if (startupCheckClaimed) return false;
   startupCheckClaimed = true;
   return true;
+}
+
+const NATIVE_INSTALL_RECOVERY_POLL_MS = 1_500;
+
+export type FollowNativeInstallPorts = {
+  machine: Pick<
+    UpdaterMachine,
+    | 'adoptNativeInstallInProgress'
+    | 'onNativeInstallCompleted'
+    | 'onNativeInstallFailed'
+  >;
+  targetInstallId: number;
+  targetVersion: string;
+  listenProgress: (
+    handler: (payload: NativeUpdateProgressPayload) => void
+  ) => Promise<() => void>;
+  getStatus: () => Promise<UpdaterInstallSnapshot>;
+  pollIntervalMs?: number;
+};
+
+/**
+ * Re-attaches a reloaded document to an in-flight Rust update install by `installId`.
+ * Event subscription failures, missed pre-subscribe events, and transient status-read
+ * errors all recover via bounded low-frequency status polling until a terminal state arrives.
+ */
+export function followNativeUpdateInstall({
+  machine,
+  targetInstallId,
+  targetVersion,
+  listenProgress,
+  getStatus,
+  pollIntervalMs = NATIVE_INSTALL_RECOVERY_POLL_MS
+}: FollowNativeInstallPorts): () => void {
+  let active = true;
+  let unlisten: (() => void) | undefined;
+  let pollTimer: ReturnType<typeof globalThis.setInterval> | null = null;
+
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    if (pollTimer !== null) {
+      globalThis.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    unlisten?.();
+    unlisten = undefined;
+  };
+
+  const applySnapshot = (snapshot: UpdaterInstallSnapshot): boolean => {
+    if (!active) return true;
+    if (snapshot.kind === 'running' && snapshot.installId === targetInstallId) {
+      return false;
+    }
+    if (
+      snapshot.kind === 'succeeded' &&
+      snapshot.installId === targetInstallId
+    ) {
+      stop();
+      machine.onNativeInstallCompleted(snapshot.version);
+      return true;
+    }
+    if (snapshot.kind === 'failed' && snapshot.installId === targetInstallId) {
+      stop();
+      machine.onNativeInstallFailed(snapshot.version, snapshot.diagnostic);
+      return true;
+    }
+    stop();
+    machine.onNativeInstallFailed(
+      targetVersion,
+      'Update installation ended before completion.'
+    );
+    return true;
+  };
+
+  const pollStatus = async () => {
+    if (!active) return;
+    try {
+      const snapshot = await getStatus();
+      applySnapshot(snapshot);
+    } catch {
+      // Transient status read failure leaves recovery polling active.
+    }
+  };
+
+  machine.adoptNativeInstallInProgress(targetVersion);
+
+  void listenProgress((payload) => {
+    if (!active) return;
+    if (
+      payload.event.event === 'Completed' &&
+      payload.event.data.installId === targetInstallId
+    ) {
+      stop();
+      machine.onNativeInstallCompleted(payload.event.data.version);
+    } else if (
+      payload.event.event === 'Failed' &&
+      payload.event.data.installId === targetInstallId
+    ) {
+      stop();
+      machine.onNativeInstallFailed(
+        payload.event.data.version,
+        payload.event.data.diagnostic
+      );
+    }
+  })
+    .then((disposeListener) => {
+      if (!active) {
+        disposeListener();
+        return;
+      }
+      unlisten = disposeListener;
+    })
+    .catch(() => {
+      // Listener registration failure falls back seamlessly to recovery polling.
+    })
+    .finally(() => {
+      if (!active) return;
+      void pollStatus();
+      if (active && pollTimer === null) {
+        pollTimer = globalThis.setInterval(() => {
+          void pollStatus();
+        }, pollIntervalMs);
+      }
+    });
+
+  return stop;
 }

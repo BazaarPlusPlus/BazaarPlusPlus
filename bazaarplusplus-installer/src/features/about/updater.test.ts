@@ -2,11 +2,14 @@ import type { DownloadEvent } from '@tauri-apps/plugin-updater';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   createUpdaterMachine,
+  followNativeUpdateInstall,
   initialUpdaterSnapshot,
   PROGRESS_PUBLISH_INTERVAL_MS,
+  type NativeUpdateProgressPayload,
   type UpdateHandle,
   type UpdaterImpl
 } from './updater';
+import type { UpdaterInstallSnapshot } from '../../types/generated/commands';
 
 const mirrors = {
   'windows-x86_64': 'https://mirror.example/win',
@@ -633,9 +636,127 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
   });
 });
 
-describe('claimStartupCheck', () => {
+describe('followNativeUpdateInstall recovery', () => {
   afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('recovers when event subscription rejects via status polling', async () => {
+    vi.useFakeTimers();
+    const { machine, snapshot } = harness(fakeImpl());
+    const getStatus = vi
+      .fn<() => Promise<UpdaterInstallSnapshot>>()
+      .mockResolvedValueOnce({
+        kind: 'running',
+        installId: 3,
+        version: '7.3.0'
+      })
+      .mockResolvedValueOnce({
+        kind: 'succeeded',
+        installId: 3,
+        version: '7.3.0'
+      });
+
+    const stop = followNativeUpdateInstall({
+      machine,
+      targetInstallId: 3,
+      targetVersion: '7.3.0',
+      listenProgress: () => Promise.reject(new Error('listener failed')),
+      getStatus,
+      pollIntervalMs: 500
+    });
+    expect(snapshot().phase).toBe('installing');
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().phase).toBe('installing');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(snapshot().phase).toBe('ready-to-restart');
+    expect(snapshot().version).toBe('7.3.0');
+    stop();
+  });
+
+  it('recovers when Failed fires before subscribe with an older version already installed, and when initial re-check fails', async () => {
+    vi.useFakeTimers();
+    const { machine, snapshot } = harness(
+      fakeImpl({ installedUpdateVersion: () => '7.2.0' })
+    );
+    const unlisten = vi.fn();
+    let emit: ((payload: NativeUpdateProgressPayload) => void) | undefined;
+    const getStatus = vi
+      .fn<() => Promise<UpdaterInstallSnapshot>>()
+      .mockRejectedValueOnce(new Error('transient ipc failure'))
+      .mockResolvedValueOnce({
+        kind: 'failed',
+        installId: 2,
+        version: '7.3.0',
+        diagnostic: 'signature mismatch'
+      });
+
+    followNativeUpdateInstall({
+      machine,
+      targetInstallId: 2,
+      targetVersion: '7.3.0',
+      listenProgress: async (handler) => {
+        emit = handler;
+        return unlisten;
+      },
+      getStatus,
+      pollIntervalMs: 500
+    });
+    // Event emitted for an unrelated earlier installId must be ignored.
+    await vi.advanceTimersByTimeAsync(0);
+    emit?.({
+      handleId: 1,
+      event: { event: 'Completed', data: { installId: 1, version: '7.2.0' } }
+    });
+    expect(snapshot().phase).toBe('installing');
+
+    // First post-subscribe status check failed; next recovery poll retrieves Failed for 7.3.0
+    // (never mistaking already-installed 7.2.0 as success) and unsubscribes.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(snapshot().phase).toBe('failed');
+    expect(snapshot().version).toBe('7.3.0');
+    expect(snapshot().problem).toMatchObject({
+      code: 'updater_install_failed',
+      diagnostic: 'signature mismatch'
+    });
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+});
+
+describe('claimStartupCheck and unavailable boot check', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
     vi.resetModules();
+  });
+
+  it('throws instead of reporting current when tauriUpdaterImpl cannot obtain boot state', async () => {
+    vi.resetModules();
+    const { commandClient } = await import('../../api/commandClient');
+    const checkSpy = vi.spyOn(commandClient, 'checkAppUpdate');
+    const { tauriUpdaterImpl, createUpdaterMachine: createMachine } =
+      await import('./updater');
+    const settled = vi.fn();
+    let latest = initialUpdaterSnapshot;
+    const machine = createMachine(
+      {
+        ...tauriUpdaterImpl,
+        hasRuntime: () => true,
+        markStartupCheckSettled: settled
+      },
+      (s) => {
+        latest = s;
+      }
+    );
+    // In non-Tauri test env, awaitMainWindowBootState() returns null without invoking checkAppUpdate.
+    await machine.checkNow({ silent: true });
+    expect(latest.phase).toBe('idle');
+    expect(settled).not.toHaveBeenCalled();
+
+    await machine.checkNow();
+    expect(latest.phase).toBe('failed');
+    expect(latest.problem?.code).toBe('updater_check_failed');
+    expect(checkSpy).not.toHaveBeenCalled();
   });
 
   it('skips startup checks when Rust boot state reports startup checks settled or updater in progress', async () => {

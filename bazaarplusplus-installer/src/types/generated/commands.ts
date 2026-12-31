@@ -11,6 +11,7 @@ export const commands = {
 	acquireMainWindowKeepMounted: (generation: number, documentId: number) => __TAURI_INVOKE<number>("acquire_main_window_keep_mounted", { generation, documentId }),
 	releaseMainWindowKeepMounted: (leaseId: number) => __TAURI_INVOKE<null>("release_main_window_keep_mounted", { leaseId }),
 	markStartupUpdateCheckSettled: (generation: number, installedVersion: string | null) => __TAURI_INVOKE<null>("mark_startup_update_check_settled", { generation, installedVersion }),
+	getUpdaterInstallStatus: () => __TAURI_INVOKE<UpdaterInstallSnapshot>("get_updater_install_status"),
 	checkAppUpdate: (generation: number, documentId: number) => __TAURI_INVOKE<{
 	handleId: number,
 	version: string,
@@ -517,8 +518,7 @@ export type MainWindowBootState = {
 	skipStartupUpdateCheck: boolean,
 	installedUpdateVersion: string | null,
 	streamReadOnlyOnMount: boolean,
-	updaterInProgress: boolean,
-	updaterInstallingVersion: string | null,
+	updaterInstall: UpdaterInstallSnapshot,
 };
 
 export type ResetBepinexResult = {
@@ -622,3 +622,5 @@ export type StreamServiceStatus = {
 	active_window_offset: number,
 	db: StreamDbStatus,
 };
+
+export type UpdaterInstallSnapshot = { kind: "idle" } | { kind: "running"; installId: number; version: string } | { kind: "succeeded"; installId: number; version: string } | { kind: "failed"; installId: number; version: string; diagnostic: string };

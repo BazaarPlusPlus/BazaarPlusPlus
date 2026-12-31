@@ -5,7 +5,9 @@ use tauri::Emitter;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::main_window::{MainWindowState, UpdaterInstallStart, MAIN_WINDOW_LABEL};
+use crate::main_window::{
+    MainWindowState, UpdaterInstallSnapshot, UpdaterInstallStart, MAIN_WINDOW_LABEL,
+};
 use crate::services::data_maintenance::DataMaintenanceLock;
 
 pub(crate) const UPDATER_PROGRESS_EVENT: &str = "app-updater-progress";
@@ -47,9 +49,13 @@ pub(crate) enum AppUpdateProgressEvent {
     },
     Finished,
     Completed {
+        #[serde(rename = "installId")]
+        install_id: u64,
         version: String,
     },
     Failed {
+        #[serde(rename = "installId")]
+        install_id: u64,
         version: String,
         diagnostic: String,
     },
@@ -80,7 +86,18 @@ impl<T> Default for PendingSlot<T> {
 }
 
 impl<T> PendingSlot<T> {
-    fn store(&mut self, generation: u64, document_id: u64, version: String, value: T) -> u64 {
+    fn store_if_active(
+        &mut self,
+        window_state: &MainWindowState,
+        generation: u64,
+        document_id: u64,
+        version: String,
+        value: T,
+    ) -> Option<u64> {
+        // Stale checks are dropped without touching a newer document's slot.
+        if !window_state.is_active_document(generation, document_id) {
+            return None;
+        }
         self.next_id += 1;
         let handle_id = self.next_id;
         self.current = Some(PendingEntry {
@@ -90,7 +107,7 @@ impl<T> PendingSlot<T> {
             version,
             value,
         });
-        handle_id
+        Some(handle_id)
     }
 
     fn peek_version(&self, handle_id: u64, generation: u64, document_id: u64) -> Option<String> {
@@ -120,6 +137,16 @@ impl<T> PendingSlot<T> {
             .current
             .as_ref()
             .is_some_and(|entry| entry.handle_id == handle_id)
+        {
+            self.current = None;
+        }
+    }
+
+    fn clear_if_owner(&mut self, generation: u64, document_id: u64) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|entry| entry.generation == generation && entry.document_id == document_id)
         {
             self.current = None;
         }
@@ -161,12 +188,18 @@ impl AppUpdaterState {
         version: String,
         update: Update,
     ) -> Option<u64> {
-        let mut slot = self.pending.lock().expect("app updater state poisoned");
-        if !window_state.is_active_document(generation, document_id) {
-            slot.clear();
-            return None;
-        }
-        Some(slot.store(generation, document_id, version, update))
+        self.pending
+            .lock()
+            .expect("app updater state poisoned")
+            .store_if_active(window_state, generation, document_id, version, update)
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn clear_if_owner(&self, generation: u64, document_id: u64) {
+        self.pending
+            .lock()
+            .expect("app updater state poisoned")
+            .clear_if_owner(generation, document_id);
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -194,6 +227,13 @@ impl AppUpdaterState {
     }
 }
 
+pub(crate) enum GuardedInstallResult {
+    AlreadyInstalled,
+    Installed { install_id: u64 },
+    Failed { install_id: u64, diagnostic: String },
+    Rejected(String),
+}
+
 pub(crate) async fn run_guarded_update_install<F, Fut>(
     window_state: &MainWindowState,
     generation: u64,
@@ -201,25 +241,47 @@ pub(crate) async fn run_guarded_update_install<F, Fut>(
     version: &str,
     maintenance_busy: bool,
     install: F,
-) -> Result<InstallAppUpdateOutcome, String>
+) -> GuardedInstallResult
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<(), String>>,
 {
-    let _guard = match window_state.try_start_updater_install(
+    let guard = match window_state.try_start_updater_install(
         generation,
         document_id,
         version,
         maintenance_busy,
-    )? {
-        UpdaterInstallStart::AlreadyInstalled => {
-            return Ok(InstallAppUpdateOutcome::AlreadyInstalled);
+    ) {
+        Ok(UpdaterInstallStart::AlreadyInstalled) => {
+            return GuardedInstallResult::AlreadyInstalled;
         }
-        UpdaterInstallStart::Started(guard) => guard,
+        Ok(UpdaterInstallStart::Started(guard)) => guard,
+        Err(reason) => return GuardedInstallResult::Rejected(reason),
     };
-    install().await?;
-    window_state.record_installed_update(version);
-    Ok(InstallAppUpdateOutcome::Installed)
+    let install_id = guard.install_id();
+    match install().await {
+        Ok(()) => {
+            // Atomically commit terminal status and clear busy BEFORE returning so any
+            // caller emitting completion events does so after snapshots already show Succeeded.
+            guard.finish_succeeded();
+            GuardedInstallResult::Installed { install_id }
+        }
+        Err(diagnostic) => {
+            guard.finish_failed(diagnostic.clone());
+            GuardedInstallResult::Failed {
+                install_id,
+                diagnostic,
+            }
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_updater_install_status(
+    window_state: tauri::State<'_, MainWindowState>,
+) -> Result<UpdaterInstallSnapshot, String> {
+    Ok(window_state.updater_install_snapshot())
 }
 
 #[tauri::command]
@@ -234,16 +296,19 @@ pub async fn check_app_update(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if !window_state.is_active_document(generation, document_id) {
-            return Ok(None);
+            return Err("main window is closing or stale".to_string());
         }
         let updater = app
             .updater()
             .map_err(|error| format!("failed to initialize updater: {error}"))?;
         let Some(update) = updater.check().await.map_err(|error| error.to_string())? else {
+            if !window_state.is_active_document(generation, document_id) {
+                return Err("main window is closing or stale".to_string());
+            }
             return Ok(None);
         };
         if !window_state.is_active_document(generation, document_id) {
-            return Ok(None);
+            return Err("main window is closing or stale".to_string());
         }
         let version = update.version.clone();
         let body = update.body.clone();
@@ -251,7 +316,7 @@ pub async fn check_app_update(
         let already_installed =
             window_state.installed_update_version().as_deref() == Some(version.as_str());
         let handle_id = if already_installed {
-            updater_state.clear_pending();
+            updater_state.clear_if_owner(generation, document_id);
             0
         } else {
             let Some(id) = updater_state.store_if_active(
@@ -261,7 +326,7 @@ pub async fn check_app_update(
                 version.clone(),
                 update,
             ) else {
-                return Ok(None);
+                return Err("main window is closing or stale".to_string());
             };
             id
         };
@@ -311,7 +376,6 @@ pub async fn install_app_update(
         };
         let app_for_download = app.clone();
         let updater_ref = updater_state.inner();
-        let version_for_failure = version.clone();
         let outcome = run_guarded_update_install(
             window_state.inner(),
             generation,
@@ -325,7 +389,7 @@ pub async fn install_app_update(
                     return Err("update handle is unavailable or already consumed".to_string());
                 };
                 let mut first_chunk = true;
-                let result = update
+                update
                     .download_and_install(
                         |chunk_length, content_length| {
                             if first_chunk {
@@ -360,41 +424,49 @@ pub async fn install_app_update(
                         },
                     )
                     .await
-                    .map_err(|error| error.to_string());
-                if let Err(diagnostic) = &result {
-                    let _ = app_for_download.emit_to(
-                        MAIN_WINDOW_LABEL,
-                        UPDATER_PROGRESS_EVENT,
-                        AppUpdateProgressPayload {
-                            handle_id,
-                            event: AppUpdateProgressEvent::Failed {
-                                version: version_for_failure,
-                                diagnostic: diagnostic.clone(),
-                            },
-                        },
-                    );
-                }
-                result
+                    .map_err(|error| error.to_string())
             },
         )
-        .await?;
+        .await;
 
         match outcome {
-            InstallAppUpdateOutcome::AlreadyInstalled => {
+            GuardedInstallResult::AlreadyInstalled => {
                 updater_state.dismiss(handle_id);
                 Ok(InstallAppUpdateOutcome::AlreadyInstalled)
             }
-            InstallAppUpdateOutcome::Installed => {
+            GuardedInstallResult::Installed { install_id } => {
                 let _ = app.emit_to(
                     MAIN_WINDOW_LABEL,
                     UPDATER_PROGRESS_EVENT,
                     AppUpdateProgressPayload {
                         handle_id,
-                        event: AppUpdateProgressEvent::Completed { version },
+                        event: AppUpdateProgressEvent::Completed {
+                            install_id,
+                            version,
+                        },
                     },
                 );
                 Ok(InstallAppUpdateOutcome::Installed)
             }
+            GuardedInstallResult::Failed {
+                install_id,
+                diagnostic,
+            } => {
+                let _ = app.emit_to(
+                    MAIN_WINDOW_LABEL,
+                    UPDATER_PROGRESS_EVENT,
+                    AppUpdateProgressPayload {
+                        handle_id,
+                        event: AppUpdateProgressEvent::Failed {
+                            install_id,
+                            version,
+                            diagnostic: diagnostic.clone(),
+                        },
+                    },
+                );
+                Err(diagnostic)
+            }
+            GuardedInstallResult::Rejected(reason) => Err(reason),
         }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -453,8 +525,14 @@ mod tests {
         state.on_top_level_page_load_started();
         let boot_b = state.begin_document(1).expect("doc B registered");
         assert_ne!(boot_b.document_id, boot_a.document_id);
-        assert!(boot_b.updater_in_progress);
-        assert_eq!(boot_b.updater_installing_version.as_deref(), Some("7.2.0"));
+        let UpdaterInstallSnapshot::Running {
+            install_id: first_id,
+            version: ref running_version,
+        } = boot_b.updater_install
+        else {
+            panic!("expected Running updater install snapshot");
+        };
+        assert_eq!(running_version, "7.2.0");
 
         // Bidirectional exclusion: doc B cannot start maintenance or acquire keep-mounted leases
         // while the Windows/macOS updater is installing in the background.
@@ -474,32 +552,61 @@ mod tests {
                 Ok(())
             })
             .await;
-        assert!(duplicate.is_err());
+        assert!(matches!(duplicate, GuardedInstallResult::Rejected(_)));
 
-        // Finishing the download records 7.2.0 in Rust even though doc A is gone.
+        // Finishing the download atomically commits Succeeded + 7.2.0 before returning.
         finish_tx.send(Ok(())).unwrap();
-        assert_eq!(
-            install_task.await.unwrap().expect("install completed"),
-            InstallAppUpdateOutcome::Installed
-        );
+        assert!(matches!(
+            install_task.await.unwrap(),
+            GuardedInstallResult::Installed { install_id } if install_id == first_id
+        ));
 
         let post = state.begin_document(1).expect("post-install boot state");
-        assert!(!post.updater_in_progress);
-        assert!(post.updater_installing_version.is_none());
+        assert_eq!(
+            post.updater_install,
+            UpdaterInstallSnapshot::Succeeded {
+                install_id: first_id,
+                version: "7.2.0".to_string(),
+            }
+        );
         assert!(post.skip_startup_update_check);
         assert_eq!(post.installed_update_version.as_deref(), Some("7.2.0"));
 
-        // Even if doc B had a stale handle for 7.2.0 checked earlier, admission deduplicates
-        // under lock and returns AlreadyInstalled without downloading/installing a second time.
+        // Admission deduplicates under lock and returns AlreadyInstalled without re-installing.
         let second =
             run_guarded_update_install(&state, 1, boot_b.document_id, "7.2.0", false, || async {
                 install_count.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             })
-            .await
-            .expect("already-installed deduplication");
-        assert_eq!(second, InstallAppUpdateOutcome::AlreadyInstalled);
+            .await;
+        assert!(matches!(second, GuardedInstallResult::AlreadyInstalled));
         assert_eq!(install_count.load(Ordering::SeqCst), 1);
+
+        // Subsequent newer version 7.3.0 failing records Failed with its own install_id
+        // without mistaking previously installed 7.2.0 as success.
+        let failed_newer =
+            run_guarded_update_install(&state, 1, boot_b.document_id, "7.3.0", false, || async {
+                Err("signature mismatch".to_string())
+            })
+            .await;
+        let GuardedInstallResult::Failed {
+            install_id: second_id,
+            diagnostic,
+        } = failed_newer
+        else {
+            panic!("expected Failed for 7.3.0");
+        };
+        assert_ne!(second_id, first_id);
+        assert_eq!(diagnostic, "signature mismatch");
+        assert_eq!(
+            state.updater_install_snapshot(),
+            UpdaterInstallSnapshot::Failed {
+                install_id: second_id,
+                version: "7.3.0".to_string(),
+                diagnostic: "signature mismatch".to_string(),
+            }
+        );
+        assert_eq!(state.installed_update_version().as_deref(), Some("7.2.0"));
 
         // Maintenance is allowed again once updater finishes, and close with stream stopped exits.
         drop(
@@ -518,19 +625,16 @@ mod tests {
         let state = MainWindowState::default();
         let boot = state.begin_document(1).unwrap();
 
-        // Native operation guard blocks updater start.
         let guard = state.try_acquire_native_operation().unwrap();
         assert!(state
             .try_start_updater_install(1, boot.document_id, "7.2.0", false)
             .is_err());
         drop(guard);
 
-        // External DataMaintenanceLock busy flag also blocks updater start.
         assert!(state
             .try_start_updater_install(1, boot.document_id, "7.2.0", true)
             .is_err());
 
-        // Once maintenance is clear, updater start succeeds.
         assert!(matches!(
             state.try_start_updater_install(1, boot.document_id, "7.2.0", false),
             Ok(UpdaterInstallStart::Started(_))
@@ -538,29 +642,40 @@ mod tests {
     }
 
     #[test]
-    fn pending_slot_is_bounded_across_tray_cycles_and_drops_late_checks() {
+    fn stale_check_returning_after_doc_b_stores_handle_never_clears_doc_b() {
         let state = MainWindowState::default();
         let mut slot = PendingSlot::<&'static str>::default();
 
-        let boot1 = state.begin_document(1).unwrap();
-        let id1 = slot.store(1, boot1.document_id, "7.2.0".to_string(), "pkg1");
+        let boot_a = state.begin_document(1).unwrap();
+        // Reload switches to doc B, and doc B stores its valid pending handle.
+        state.on_top_level_page_load_started();
+        let boot_b = state.begin_document(1).unwrap();
+        let id_b = slot
+            .store_if_active(&state, 1, boot_b.document_id, "7.3.0".to_string(), "pkg_b")
+            .expect("doc B handle stored");
         assert_eq!(slot.len(), 1);
-        // Repeated check replaces previous handle rather than growing unboundedly.
-        let id2 = slot.store(1, boot1.document_id, "7.2.0".to_string(), "pkg2");
-        assert_ne!(id1, id2);
+
+        // Late check from stale doc A returns and calls store_if_active + clear_if_owner:
+        // it must be dropped WITHOUT disturbing doc B's valid handle!
+        assert!(slot
+            .store_if_active(&state, 1, boot_a.document_id, "7.2.0".to_string(), "pkg_a")
+            .is_none());
+        slot.clear_if_owner(1, boot_a.document_id);
         assert_eq!(slot.len(), 1);
-        assert!(slot.peek_version(id1, 1, boot1.document_id).is_none());
         assert_eq!(
-            slot.peek_version(id2, 1, boot1.document_id).as_deref(),
-            Some("7.2.0")
+            slot.take(id_b, 1, boot_b.document_id),
+            Some(("7.3.0".to_string(), "pkg_b"))
         );
 
-        // Reload or tray destroy clears pending handle and rejects late check from old doc.
-        state.on_top_level_page_load_started();
-        slot.clear();
-        assert_eq!(slot.len(), 0);
-        assert!(!state.is_active_document(1, boot1.document_id));
-
+        // Repeated checks on active doc stay bounded at 1, and destroy rejects stale docs.
+        let id1 = slot
+            .store_if_active(&state, 1, boot_b.document_id, "7.3.0".to_string(), "pkg1")
+            .unwrap();
+        let id2 = slot
+            .store_if_active(&state, 1, boot_b.document_id, "7.3.0".to_string(), "pkg2")
+            .unwrap();
+        assert_ne!(id1, id2);
+        assert_eq!(slot.len(), 1);
         assert_eq!(
             state.decide_close(true, false, false),
             CloseAction::DestroyToTray { generation: 1 }
@@ -568,6 +683,8 @@ mod tests {
         let _ = state.on_destroyed();
         slot.clear();
         assert_eq!(slot.len(), 0);
-        assert!(!state.is_active_document(1, boot1.document_id));
+        assert!(slot
+            .store_if_active(&state, 1, boot_b.document_id, "7.3.0".to_string(), "late")
+            .is_none());
     }
 }
