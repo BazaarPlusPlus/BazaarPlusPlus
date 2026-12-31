@@ -51,6 +51,36 @@ describe('relational constraints', () => {
     object_bytes, client_created_at_ms, stored_at_ms, available_at_ms, has_screenshot
   ) VALUES (?1, ?2, 'schema-uploader', ?3, ?4, 100, 1, 1, 1, ?5)`;
 
+  test('legacy inserts default to unverified and invalid flags leave the row unchanged', async () => {
+    const id = '01J00000000000000000000512';
+    await env.DB.prepare(validBundleSql)
+      .bind(
+        id,
+        'schema-legacy',
+        `bundles/2026-08-02/${id}.bundle`,
+        'd'.repeat(64),
+        1
+      )
+      .run();
+    const flag = () =>
+      env.DB.prepare(
+        'SELECT uploader_verified FROM bundles WHERE bundle_id = ?'
+      )
+        .bind(id)
+        .first('uploader_verified');
+    expect(await flag()).toBe(0);
+    for (const invalid of [2, null]) {
+      await expect(
+        env.DB.prepare(
+          'UPDATE bundles SET uploader_verified = ? WHERE bundle_id = ?'
+        )
+          .bind(invalid, id)
+          .run()
+      ).rejects.toThrow();
+      expect(await flag()).toBe(0);
+    }
+  });
+
   test('foreign keys are enabled and reject a Ghost row without its Bundle', async () => {
     const foreignKeys = await env.DB.prepare(`PRAGMA foreign_keys`).first<{
       foreign_keys: number;

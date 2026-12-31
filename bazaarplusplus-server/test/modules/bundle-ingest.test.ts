@@ -438,6 +438,22 @@ describe('POST /bundles rate limit', () => {
     } as unknown as Cloudflare.Env;
   }
 
+  test('allows 20 upload attempts per client before throttling', async () => {
+    const attempt = (ip: string) =>
+      worker.fetch(
+        new Request('https://mod-api-v6.bazaarplusplus.com/bundles', {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'text/plain' },
+          body: 'invalid'
+        }),
+        env
+      );
+    for (let n = 0; n < 20; n++)
+      expect((await attempt('192.0.2.45')).status).toBe(415);
+    expect((await attempt('192.0.2.45')).status).toBe(429);
+    expect((await attempt('192.0.2.46')).status).toBe(415);
+  });
+
   test('limits each client before reading headers, the body, or storage', async () => {
     const keys: string[] = [];
     const response = await worker.fetch(

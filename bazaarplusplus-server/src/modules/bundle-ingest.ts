@@ -2,10 +2,14 @@ import { toHex } from '../bundle/hex';
 import { type OpenedBundle, openBundle } from '../bundle/open';
 import { BUNDLE_CONTENT_TYPE, BUNDLE_VERSION } from '../bundle/prefix';
 import type { Env } from '../env';
-import { apiError, HttpError } from '../errors';
+import { apiError, HttpError, invalidBundle } from '../errors';
 import { clientRateLimitKey } from '../http/request';
 import type { BundleReceipt } from '../http/schemas';
-import { MAX_BUNDLE_BYTES, R2_RETENTION_MS } from '../limits';
+import {
+  MAX_BUNDLE_BYTES,
+  MAX_BUNDLE_FUTURE_SKEW_MS,
+  R2_RETENTION_MS
+} from '../limits';
 import { contractVersion, logError, logEvent } from '../observability';
 import {
   type CommitOutcome,
@@ -228,6 +232,36 @@ export async function ingestBundle(
     await opened.digest;
     throw apiError('bundle_too_old', 'Bundle was created outside R2 retention');
   }
+  const latest = startedAt + MAX_BUNDLE_FUTURE_SKEW_MS;
+  if (descriptor.createdAtMs > latest) {
+    await opened.body.cancel('future Bundle').catch(() => undefined);
+    throw invalidBundle(
+      'bundle_in_future',
+      'Bundle creation time is too far in the future'
+    );
+  }
+  if (descriptor.battles.some((battle) => battle.recorded_at_ms > latest)) {
+    await opened.body.cancel('future Battle').catch(() => undefined);
+    throw invalidBundle(
+      'battle_in_future',
+      'Battle recording time is too far in the future'
+    );
+  }
+  const session = await verifyOptionalUploadSession(
+    request,
+    env,
+    descriptor.uploaderAccountId,
+    startedAt
+  );
+  const ingestFields = {
+    request_id: requestId,
+    bundle_id: descriptor.bundleId,
+    run_id: descriptor.runId,
+    uploader_verified: session.verified,
+    bundler_version: contractVersion(
+      request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
+    )
+  };
   let existing: CommitOutcome | null;
   try {
     existing = await inspectExistingBundle(env.DB, descriptor, digest);
@@ -239,12 +273,7 @@ export async function ingestBundle(
   if (existing?.kind === 'duplicate') {
     await opened.body.cancel('duplicate Bundle').catch(() => undefined);
     logEvent('bundle.ingest', {
-      request_id: requestId,
-      bundle_id: descriptor.bundleId,
-      run_id: descriptor.runId,
-      bundler_version: contractVersion(
-        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
-      ),
+      ...ingestFields,
       outcome: 'duplicate'
     });
     return { status: 200, receipt: existing.receipt };
@@ -253,12 +282,7 @@ export async function ingestBundle(
     const error = conflictError(existing.reason);
     await opened.body.cancel(error).catch(() => undefined);
     logEvent('bundle.ingest', {
-      request_id: requestId,
-      bundle_id: descriptor.bundleId,
-      run_id: descriptor.runId,
-      bundler_version: contractVersion(
-        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
-      ),
+      ...ingestFields,
       outcome: 'conflict',
       conflict_reason: existing.reason
     });
@@ -269,10 +293,16 @@ export async function ingestBundle(
   const now = Date.now();
   let outcome: CommitOutcome;
   try {
-    outcome = await commitBundle(env.DB, descriptor, digest, {
-      availableAtMs: now,
-      storedAtMs: objectWrite.storedAtMs
-    });
+    outcome = await commitBundle(
+      env.DB,
+      descriptor,
+      digest,
+      {
+        availableAtMs: now,
+        storedAtMs: objectWrite.storedAtMs
+      },
+      session.verified
+    );
   } catch (error) {
     if (error instanceof HttpError && error.status === 503) {
       logError('bundle.ingest.orphan', {
@@ -289,12 +319,7 @@ export async function ingestBundle(
   const committedAt = Date.now();
   if (outcome.kind === 'duplicate') {
     logEvent('bundle.ingest', {
-      request_id: requestId,
-      bundle_id: descriptor.bundleId,
-      run_id: descriptor.runId,
-      bundler_version: contractVersion(
-        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
-      ),
+      ...ingestFields,
       outcome: 'duplicate'
     });
     return { status: 200, receipt: outcome.receipt };
@@ -306,12 +331,7 @@ export async function ingestBundle(
       );
     }
     logEvent('bundle.ingest', {
-      request_id: requestId,
-      bundle_id: descriptor.bundleId,
-      run_id: descriptor.runId,
-      bundler_version: contractVersion(
-        request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
-      ),
+      ...ingestFields,
       outcome: 'conflict',
       conflict_reason: outcome.reason
     });
@@ -321,12 +341,6 @@ export async function ingestBundle(
   if (outcome.insertedBattleIds.length > 0) {
     const fields = { request_id: requestId, bundle_id: descriptor.bundleId };
     try {
-      const session = await verifyOptionalUploadSession(
-        request,
-        env,
-        descriptor.uploaderAccountId,
-        committedAt
-      );
       if (session.verified) {
         const { cooledDown, ...counts } =
           await enqueueApprovedBundleNotifications(
@@ -354,15 +368,10 @@ export async function ingestBundle(
   }
 
   logEvent('bundle.ingest', {
-    request_id: requestId,
-    bundle_id: descriptor.bundleId,
-    run_id: descriptor.runId,
+    ...ingestFields,
     bytes: descriptor.objectBytes,
     has_screenshot: descriptor.screenshot !== null,
     outcome: 'stored',
-    bundler_version: contractVersion(
-      request.headers.get('X-BPP-Mod-Version') ?? descriptor.bundlerVersion
-    ),
     // store_ms covers the remaining body transfer and R2 finishing the PUT.
     manifest_ms: manifestReadAt - startedAt,
     inspect_ms: inspectedAt - manifestReadAt,

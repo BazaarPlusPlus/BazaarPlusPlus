@@ -520,6 +520,43 @@ describe('owner reviews and public Share IDs', () => {
       }
     });
 
+    test('rate limits achievements before authentication', async () => {
+      const response = await accountGet(path, undefined, {
+        ...env,
+        ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: false }) }
+      });
+      expect(response.status).toBe(429);
+      expect(response.headers.get('Retry-After')).toBe('60');
+    });
+
+    test('credits only the newest 1000 records with bundle ID breaking ties', async () => {
+      await seedRecord();
+      const now = Date.now();
+      await seedBundleBacklog(env.DB, 1002, now);
+      await env.DB.prepare(`UPDATE bundles SET uploader_account_id='game-owner', ended_at_ms=?1,
+        stored_at_ms=CASE run_id WHEN 'backlog-0' THEN ?1+1 WHEN 'backlog-1001' THEN ?1-1 ELSE ?1 END
+        WHERE uploader_account_id='backlog-uploader'`)
+        .bind(now)
+        .run();
+      const item = await review();
+      const reviews = Array.from([0, 1, 2, 1001], (n) => ({
+        ...item,
+        run_id: 'backlog-' + n,
+        stored_at_ms: now - n
+      }));
+      expect((await push({ reviews })).status).toBe(200);
+      expect(await (await accountGet(path, OWNER)).json()).toMatchObject({
+        totalReviewed: 2
+      });
+      expect(
+        (
+          await env.REVIEWS_DB.prepare(
+            'SELECT run_id FROM account_review_achievement_runs ORDER BY run_id'
+          ).all()
+        ).results
+      ).toEqual([{ run_id: 'backlog-0' }, { run_id: 'backlog-2' }]);
+    });
+
     test('counts matching metadata across chunks, skipping ineligible runs and unreadable badges', async () => {
       await seedRecord();
       const now = Date.now();

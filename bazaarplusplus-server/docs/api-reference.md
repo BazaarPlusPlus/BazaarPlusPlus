@@ -178,6 +178,8 @@ First logical commit returns `201`:
 
 An identical stored Bundle returns `200` with `outcome: "duplicate"`.
 
+Uploads are limited to 20 per client per minute. A JSON manifest whose creation date cannot form a four-digit year in the object key returns `422 invalid_bundle` with `details.reason` set to `manifest_schema_invalid`. A creation time or Battle recording time more than 15 minutes ahead of the server returns `422 invalid_bundle` with reason `bundle_in_future` or `battle_in_future`, respectively.
+
 A Bundle whose `run.projection.battles` is empty returns `422 run_without_battles` before any storage access. The Bundle V6 format allows an empty list, but such a Run gives Ghost discovery nothing, and almost all are Runs the player left before the first fight, which would count as zero-win Runs in hero outcome rates.
 
 A Bundle whose `created_at_ms` is more than 8 days before the server receives it returns `422 bundle_too_old` before any storage access. The same 8 days is the R2 retention, so such a Run would already be gone had it arrived on time; accepting it would keep it, and its `bundles/<created day>/` folder, for another 8 days.
@@ -189,7 +191,7 @@ Conflicts preserve the first immutable identity:
 
 Error codes follow the [common error contract](#error-codes).
 
-Stable `invalid_bundle.details.reason` values are `invalid_prefix`, `manifest_too_large`, `manifest_not_json`, `manifest_schema_invalid`, `too_many_battles`, `projection_too_large`, `run_missing`, `run_too_large`, `screenshot_too_large`, `screenshot_type_unsupported`, `segment_out_of_bounds`, `segment_overlap`, and `undeclared_trailing_bytes`.
+Stable `invalid_bundle.details.reason` values are `bundle_in_future`, `battle_in_future`, `invalid_prefix`, `manifest_too_large`, `manifest_not_json`, `manifest_schema_invalid`, `too_many_battles`, `projection_too_large`, `run_missing`, `run_too_large`, `screenshot_too_large`, `screenshot_type_unsupported`, `segment_out_of_bounds`, `segment_overlap`, and `undeclared_trailing_bytes`.
 
 ## `GET /bundles`
 
@@ -317,7 +319,7 @@ Response `200`:
 }
 ```
 
-Rows sort by `recorded_at_ms DESC, battle_id DESC`. The response is reconstructed from the ordinary summary columns of `ghost_battle_summaries` ([ADR 0003](adr/0003-ghost-summary-columns.md)). `player` is the uploader/challenger and `opponent` is the queried local player; both remain nested objects. `day`, `hour`, and both account IDs are required by Mod import. `winner_combatant_id` is never `null` and remains available for result filtering, and the Mod stores `player.rank` / `player.rating` on imported Ghost battles. `opponent.level`, `opponent.prestige`, and `opponent.victories` are the local player's progress as the challenger fought it, which with `opponent.hero_name` and `day` tells the Mod which of its own Runs the Ghost Battle fought; rows stored before these columns existed return them as JSON null. Nullable fields are emitted as JSON null.
+Discovery excludes Battles recorded more than 15 minutes ahead of the server before applying the page limit. Rows sort by `recorded_at_ms DESC, battle_id DESC`. The response is reconstructed from the ordinary summary columns of `ghost_battle_summaries` ([ADR 0003](adr/0003-ghost-summary-columns.md)). `player` is the uploader/challenger and `opponent` is the queried local player; both remain nested objects. `day`, `hour`, and both account IDs are required by Mod import. `winner_combatant_id` is never `null` and remains available for result filtering, and the Mod stores `player.rank` / `player.rating` on imported Ghost battles. `opponent.level`, `opponent.prestige`, and `opponent.victories` are the local player's progress as the challenger fought it, which with `opponent.hero_name` and `day` tells the Mod which of its own Runs the Ghost Battle fought; rows stored before these columns existed return them as JSON null. Nullable fields are emitted as JSON null.
 
 At ingest, a projection is inserted only when its opponent is the uploader or the opponent already exists in `bundle_uploaders`. The uploader is added only as the final write of a successful Bundle D1 batch. Filtered history is never backfilled. Cross-Bundle duplicate `(uploader_account_id, battle_id)` rows keep the first projection.
 
@@ -484,7 +486,7 @@ The three routes that take `turnstile_token` check it with Cloudflare Turnstile 
 | `POST /api/logout` | Ends this session: `200 {ok:true}` (optional `expected_email` returns `409 account_mismatch` if another active account is signed in) |
 | `GET /api/me` | `{email, game}`; `game` is `null` or `{user_name, linked_at_ms, can_upgrade_sdk}` (`can_upgrade_sdk` is `true` while linked to a legacy UUID eligible to upgrade to a Bazaar.Sdk `int64` ID) |
 | `GET /api/runs` | `{runs}`: the linked game account's records (including any preserved legacy UUID identity), newest upload first, at most 1000. A record is a Bundle whose `run.player_account_id` belongs to the linked account, stored within the 8-day R2 window, with a terminal `ended_at_ms` |
-| `GET /api/reviews/achievements` | Credits each eligible reviewed Record in the linked account’s eight-day window once, then returns the web account’s permanent totals from `account_review_achievements`. Credit survives Record expiry and later review revisions. Returns `{totalReviewed, titles, badges}` with counts keyed by title or badge. An unlinked account or an empty review history returns `{"totalReviewed":0,"titles":{},"badges":{}}`. Requires a session (401), uses `Cache-Control: no-store`, and returns retryable `503 storage_unavailable` on a storage failure |
+| `GET /api/reviews/achievements` | Account rate limited. Credits reviews among the latest 1,000 eligible Records in the linked account’s eight-day window once, then returns the web account’s permanent totals from `account_review_achievements`. Credit survives Record expiry and later review revisions. Returns `{totalReviewed, titles, badges}` with counts keyed by title or badge. An unlinked account or an empty review history returns `{"totalReviewed":0,"titles":{},"badges":{}}`. Requires a session (401), uses `Cache-Control: no-store`, and returns retryable `503 storage_unavailable` on a storage failure |
 | `GET /api/runs/<run_id>` | `{run}`, or `404 not_found` unless it is one of those records |
 | `GET /api/runs/<run_id>/payload` | The record's Run segment, read by byte range from its Bundle (`404 not_found` once the object is gone), `Content-Type: application/x-bpp-run-v6`, `Cache-Control: private, no-store`, so the bytes never outlive the session in a shared browser |
 | `GET /api/runs/<run_id>/review` | The record's encounter-choice review: the gameplay fields plus `runId`, `hero` and `storedAtMs`. `404 not_found` unless the Run is one of those records and has a review. A successful owner read also attempts to credit this Run’s achievements |

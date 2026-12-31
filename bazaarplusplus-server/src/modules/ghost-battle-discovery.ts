@@ -11,7 +11,8 @@ import {
   GHOST_DEFAULT_LIMIT,
   GHOST_LOOKBACK_MS,
   GHOST_MAX_LIMIT,
-  GHOST_PRESIGNED_GET_TTL_SECONDS
+  GHOST_PRESIGNED_GET_TTL_SECONDS,
+  MAX_BUNDLE_FUTURE_SKEW_MS
 } from '../limits';
 import { logEvent } from '../observability';
 import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
@@ -212,10 +213,16 @@ export async function discoverGhostBattles(
        FROM ghost_battle_summaries AS g INDEXED BY idx_ghost_summaries_query
        WHERE g.opponent_account_id = ?1
          AND g.recorded_at_ms >= ?2
+         AND g.recorded_at_ms <= ?4
        ORDER BY g.recorded_at_ms DESC, g.battle_id DESC
        LIMIT ?3`
     )
-      .bind(accountId, issuedAt - GHOST_LOOKBACK_MS, limit)
+      .bind(
+        accountId,
+        issuedAt - GHOST_LOOKBACK_MS,
+        limit,
+        issuedAt + MAX_BUNDLE_FUTURE_SKEW_MS
+      )
       .all<GhostRow>();
     rows = result.results;
   } catch {

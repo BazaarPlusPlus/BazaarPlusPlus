@@ -5,6 +5,7 @@ import {
 } from '../bundle/manifest';
 import type { Env } from '../env';
 import { GHOST_LOOKBACK_MS } from '../limits';
+import { requireCodeSecret } from './account-service';
 import { enqueueGhostNotification } from './ghost-push';
 import { parseBearerToken, verifyGhostSessionToken } from './ghost-session';
 
@@ -31,8 +32,12 @@ export async function verifyOptionalUploadSession(
 ): Promise<UploadSession> {
   const bearer = parseBearerToken(request);
   if (!bearer.present) return { verified: false, reason: 'unauthenticated' };
-  const secret = env.ACCOUNT_CODE_SECRET?.trim();
-  if (!secret) return { verified: false, reason: 'secret_unconfigured' };
+  let secret: string;
+  try {
+    secret = requireCodeSecret(env);
+  } catch {
+    return { verified: false, reason: 'secret_unconfigured' };
+  }
   const session =
     bearer.token === null
       ? null
