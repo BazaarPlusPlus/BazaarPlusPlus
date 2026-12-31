@@ -12,8 +12,8 @@ import {
 } from './product.ts';
 import { LOCKSTEP_PLATFORM_KEYS } from './release-platforms.ts';
 import type { TauriBuildPlatform } from './release-platforms.ts';
-import { GAME_LIBS_LOCK_PATH } from './snapshot-lock.ts';
-import { createArtifactManifest } from './artifact-manifest.ts';
+import { GAME_LIBS_LOCK_PATH } from './snapshots/snapshot-lock.ts';
+import { createArtifactManifest } from './desktop/artifact-manifest.ts';
 import {
   buildMirrorRecord,
   candidateBuildId,

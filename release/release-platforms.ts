@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DOWNLOAD_PLATFORM_KEYS } from './downloads.ts';
 import type { DownloadPlatform } from './downloads.ts';
-import { platformInventory } from './payload-inventory.ts';
-import type { PayloadHost, PayloadInventory } from './payload-inventory.ts';
+import { platformInventory } from './payload/payload-inventory.ts';
+import type {
+  PayloadHost,
+  PayloadInventory
+} from './payload/payload-inventory.ts';
 
 // Shipped Tauri clients, the site and the mod request these keys. Only append new keys.
 // A platform with multiple Rust triples would require a schema migration.

@@ -19,7 +19,7 @@ internal sealed record ManagedPayloadChunkedFile(
     IReadOnlyList<int> Chunks
 );
 
-// release/managed-payload-chunks.ts owns this line-oriented format; release/fixtures/managed-payload/chunks.txt pins it.
+// release/payload/managed-payload-chunks.ts owns this line-oriented format; release/fixtures/managed-payload/chunks.txt pins it.
 internal sealed class ManagedPayloadChunkIndex
 {
     public const string Header = "bpp-managed-payload-chunks 1";

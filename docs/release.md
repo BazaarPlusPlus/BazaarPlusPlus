@@ -24,7 +24,7 @@ Windows 将 `macos` 换成 `windows`。`release::prepare` 和 `release::build` �
 
 `release/projections.ts` 的 `checkProductProjections` 是共享源码对齐入口：根 `check` 与 installer 预检查均调用它，验证版本、Payload 投影、两份 README badge、平台配置、updater endpoint 和快照锁 `bazaarplusplus-mod/build/game-libs.lock.json` 的格式（八个键齐全，条目为空或过期只告警，见 [ADR 0004](adr/0004-snapshot-lock.md)）。发布 origin 和 updater endpoint 列表由 `release/downloads.ts` 的 `RELEASE_BASE_URL` 与 `UPDATER_ENDPOINTS` 定义；Tauri 配置必须与后者逐项相等。`sync` 更新版本和 badge，不改写发布 origin。
 
-同一入口用 `release/history-database.ts` 的 `assertHistoryDatabaseCompatibility` 比较 mod 的 `bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json` 与 installer 的 `bazaarplusplus-installer/src-tauri/history-database-compatibility.json`：两边必填的 `dataRootDirectoryName` 必须相同，mod 的 `historyDatabaseUserVersion` 必须是 installer `supportedUserVersions` 里最新的一项。两份 JSON 各自由项目测试钉住源码常量：mod 的 `RunLogSchemaReleaseContractTests` 对 `PathConstants.DataRootDirectoryName` 与 `RunLogSchema.LocalDatabaseSchemaVersion`，`bazaarplusplus-installer/src-tauri/src/config.rs` 的测试对 `BAZAAR_DATA_DIRECTORY`。所以只改一边的 Data Root 名称，会让该项目的测试或 `release::check` 失败。`release::prepare` 打包前对暂存 Payload 里的 mod 合约再做一次同样的比较（`release/payload-zip.ts`）。
+同一入口用 `release/desktop/history-database.ts` 的 `assertHistoryDatabaseCompatibility` 比较 mod 的 `bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json` 与 installer 的 `bazaarplusplus-installer/src-tauri/history-database-compatibility.json`：两边必填的 `dataRootDirectoryName` 必须相同，mod 的 `historyDatabaseUserVersion` 必须是 installer `supportedUserVersions` 里最新的一项。两份 JSON 各自由项目测试钉住源码常量：mod 的 `RunLogSchemaReleaseContractTests` 对 `PathConstants.DataRootDirectoryName` 与 `RunLogSchema.LocalDatabaseSchemaVersion`，`bazaarplusplus-installer/src-tauri/src/config.rs` 的测试对 `BAZAAR_DATA_DIRECTORY`。所以只改一边的 Data Root 名称，会让该项目的测试或 `release::check` 失败。`release::prepare` 打包前对暂存 Payload 里的 mod 合约再做一次同样的比较（`release/payload/payload-zip.ts`）。
 
 just 只转发，不缓存或跳过任何发布检查。直接调用 `bun release/cli.ts prepare|build` 时，MSBuild 参数要放在 `--` 之后；just 会自动补上。
 
@@ -58,9 +58,9 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 
 触发方式两种：`workflow_dispatch` 填 `version`（必须等于所选 ref 上的 `VERSION`，否则在装任何工具链之前失败），或推送 `v<VERSION>` 标签。手动触发时可选 `platform`，只重建需要验证的平台。`dry_run` 在 `prepare` 之后停止，只验证取包与 Payload 准备；需要验证完整签名和打包时用 `build_only`，它保留 Actions 安装包产物而不向 R2 上传。两者同时开启时，仍在 `prepare` 后停止。`skip_preview_channels` 只跳过本次运行的 staging/ptr 兼容编译并留下警告，online 的检查和测试照常执行；用于预览通道编译失败、又不应阻塞 online 发布的情况。预览通道的 Steam buildid 低于同平台 online 时，`mod::matrix` 自动跳过它并给出警告，因为它没有 online 以外的游戏改动；这种情况不需要这个开关。
 
-游戏程序集来自快照锁指向的 online 条目（[ADR 0004](adr/0004-snapshot-lock.md)）：条目为空时 `mod::fetch` 失败并指出要采集哪个快照，不会退回本机 Steam。原生录制插件沿用 `release/native-recorder-input.ts` 的新鲜度判断：已提交的产物新鲜就直接复用；不新鲜时在 runner 上重建，但重建会改动跟踪文件，工作流随即以具名错误失败并把差异作为 `native-recorder-inputs-<platform>` 产物上传，用 `git apply` 合入提交后重跑，不会上传一个脏构建。
+游戏程序集来自快照锁指向的 online 条目（[ADR 0004](adr/0004-snapshot-lock.md)）：条目为空时 `mod::fetch` 失败并指出要采集哪个快照，不会退回本机 Steam。原生录制插件沿用 `release/desktop/native-recorder-input.ts` 的新鲜度判断：已提交的产物新鲜就直接复用；不新鲜时在 runner 上重建，但重建会改动跟踪文件，工作流随即以具名错误失败并把差异作为 `native-recorder-inputs-<platform>` 产物上传，用 `git apply` 合入提交后重跑，不会上传一个脏构建。
 
-除 `vite-plus-sync.yml` 的 deploy key `VITE_PLUS_SYNC_SSH_KEY`（[ADR 0017](adr/0017-vite-plus.md)）和仓库变量 `ANDROID_UPDATE_ASSIGNEE`（见[Android 发布顺序](#android-发布顺序)）外，每个 GitHub secret 和变量的名字、作用域和本地来源只在 `release/github-secrets.json` 里维护：`release` 环境持有签名 secret、大陆镜像的 SSH 私钥与 Apple 三个标识符变量；仓库级变量 `CLOUDFLARE_ACCOUNT_ID`、仓库级 secret `CLOUDFLARE_API_TOKEN`（操作员 token，所有用到它的工作流共用）放在仓库级。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读同一张表按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。R2 的 S3 密钥对不是 secret：`release/r2-store.ts` 从 `CLOUDFLARE_API_TOKEN` 推导（Access Key ID 是 token id，Secret 是 token 值的 SHA-256）。
+除 `vite-plus-sync.yml` 的 deploy key `VITE_PLUS_SYNC_SSH_KEY`（[ADR 0017](adr/0017-vite-plus.md)）和仓库变量 `ANDROID_UPDATE_ASSIGNEE`（见[Android 发布顺序](#android-发布顺序)）外，每个 GitHub secret 和变量的名字、作用域和本地来源只在 `release/github-secrets.json` 里维护：`release` 环境持有签名 secret、大陆镜像的 SSH 私钥与 Apple 三个标识符变量；仓库级变量 `CLOUDFLARE_ACCOUNT_ID`、仓库级 secret `CLOUDFLARE_API_TOKEN`（操作员 token，所有用到它的工作流共用）放在仓库级。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读同一张表按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。R2 的 S3 密钥对不是 secret：`release/storage/r2-store.ts` 从 `CLOUDFLARE_API_TOKEN` 推导（Access Key ID 是 token id，Secret 是 token 值的 SHA-256）。
 
 | 名字 | GitHub 作用域 | 本地来源 | 用途 |
 |---|---|---|---|
@@ -73,7 +73,7 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 | `APPLE_API_KEY_P8` | `release` 环境 secret | `keys/AuthKey_<APPLE_API_KEY>.p8` 的内容 | macOS 公证 |
 | `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | `release` 环境 secret | `keys/developer-id.p12`（从 Keychain Access 导出的 Developer ID Application 证书含私钥，推送时转 base64）与 `config.toml` `[signing] APPLE_CERTIFICATE_PASSWORD` | 导入 runner 的临时 keychain；`bundle.ts` 在 Tauri 打包前就要 codesign 内嵌资源，所以不能交给 Tauri 自己导入 |
 
-发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。人工步骤只有这些：在 Cloudflare dashboard 造操作员 token（`release/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
+发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。人工步骤只有这些：在 Cloudflare dashboard 造操作员 token（`release/storage/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
 
 大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform> --build "$GITHUB_SHA"`（拉取无需目录锁，串行是为了避免 HTTPS 读回争用约 4 Mbit/s 的带宽；显式传 `--build` 防止后续提交的上传覆盖当前运行的目标候选），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：同一提交重编出的非确定性字节会被该候选目录的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
 
@@ -97,7 +97,7 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 
 生产者 `managed` 与 `history-contract` 的条目组成 Managed Payload，mod 自己更新它；其余条目（加载器、native、`bootstrap`、`sqlite-*` 和生产者 `updater` 的 Updater）只由 installer 或新的 Android App 更新，它们的 sha256 汇成 fragment 的 `nonManagedPayloadDigest`。决策记录见 [mod ADR 0014](../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)。
 
-- `prepare` 把 Managed Payload Manifest 写进 Payload（生产者 `managed-manifest`，安装后位于 mod 旁边）；`build` 把清单、清单签名和 `files/` 下的文件打成确定性 zip 并签名，三个平台都放在 `<版本>/<平台键>/managed/`。格式与写法见 `release/managed-payload.ts`，共享样例 `release/fixtures/managed-payload/manifest.txt`。同时 `build` 会为同一份 zip 生成并签名 CDC 分片索引（`*-managed.chunks.txt`，格式与算法见 `release/managed-payload-chunks.ts`）；`upload` 在上传版本目录前先把压缩后的唯一分片按内容寻址去重写入 `managed/chunks/<前两位>/<compressedSha256>.deflate`，`promote` 复核分片索引及其引用的每个分片均已落盘。老客户端与增量失败/低复用场景继续自动回退到全量 zip。
+- `prepare` 把 Managed Payload Manifest 写进 Payload（生产者 `managed-manifest`，安装后位于 mod 旁边）；`build` 把清单、清单签名和 `files/` 下的文件打成确定性 zip 并签名，三个平台都放在 `<版本>/<平台键>/managed/`。格式与写法见 `release/payload/managed-payload.ts`，共享样例 `release/fixtures/managed-payload/manifest.txt`。同时 `build` 会为同一份 zip 生成并签名 CDC 分片索引（`*-managed.chunks.txt`，格式与算法见 `release/payload/managed-payload-chunks.ts`）；`upload` 在上传版本目录前先把压缩后的唯一分片按内容寻址去重写入 `managed/chunks/<前两位>/<compressedSha256>.deflate`，`promote` 复核分片索引及其引用的每个分片均已落盘。老客户端与增量失败/低复用场景继续自动回退到全量 zip。
 - fragment 记录 `managedPayload`、`historyDatabaseUserVersion` 与 `nonManagedPayloadDigest`。`selfUpdatable` 只给下载页用：候选上传时先占位为 `false` 以保证同提交上传确定性，`promote` 固化版本目录时再对照线上已提升的平台清单计算权威值。mod 只与正在运行的副本比较。
 - 桌面 fragment 与平台清单还记录 `game`（`gameVersion`、`managedSha256`），取自构建记录的锁条目，所以对着 staging 构建时它如实记下 staging 条目。只有下载页读它，与 Game Status 比较 `managedSha256`。在它出现之前上传的 fragment 没有这一项，平台清单也就没有。
 - Updater 以固定版本 1.0.0 确定性构建，同一编译器构建不变的源码时文件不变；改动它就改变 `nonManagedPayloadDigest`，所有用户都要走 installer 或新的 Android App。
@@ -119,7 +119,7 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 - `CLOUDFLARE_API_TOKEN`：必须是该账号的 Account API Token，User API Token 会被拒绝
 - `CLOUDFLARE_ACCOUNT_ID`
 
-S3 密钥对由 `release/r2-store.ts` 从 token 推导（一次 `GET /accounts/{account_id}/tokens/verify` 取 token id 作 Access Key ID，token 值的 SHA-256 作 Secret），每个进程只验证一次。它们只由 `upload` / `mirror` / `promote` 与 `build --platform android` 读取；不要放入 Git。此流程不使用 Wrangler 登录态，因为该 CLI 没有提供这里需要的 ETag 条件写。
+S3 密钥对由 `release/storage/r2-store.ts` 从 token 推导（一次 `GET /accounts/{account_id}/tokens/verify` 取 token id 作 Access Key ID，token 值的 SHA-256 作 Secret），每个进程只验证一次。它们只由 `upload` / `mirror` / `promote` 与 `build --platform android` 读取；不要放入 Git。此流程不使用 Wrangler 登录态，因为该 CLI 没有提供这里需要的 ETag 条件写。
 
 对应的 just 命令通过 `scripts/workspace.ts` 的 `release` profile 从 `[cloudflare]` 接入这两个变量，并按 `release/github-secrets.json` 原样导出 `keys/` 里的 `MAINLAND_MIRROR_SSH_KEY`；`build` 通过临时签名目录接入 `[signing]` 与 `keys/`。配置初始化、已有环境变量的优先级和本机状态检查见[开发命令](development.md#新-clone-与本地配置)。直接执行 `bun release/cli.ts` 仍要求调用者提供环境。
 
@@ -157,7 +157,7 @@ Android 是第三个发布平台（平台键 `android-aarch64`），不进 `late
 | Interop Package | `android/interop/<zip 的 sha256>.zip`，按内容寻址 | interop 声明的 SHA256withRSA 签名 |
 | Managed Payload zip | `<版本>/android-aarch64/managed/` | minisign 签名，由 Updater 验证 |
 
-对象键、Android App 的 `versionCode`（`androidAppVersionCode`）、`nonManagedPayloadDigest` 的算法（`androidNonManagedPayloadDigest`）以及 fragment（`kind: 'android-app'`）与平台清单的字段都由 `release/android-manifest.ts` 定义。平台清单 `downloads["android-aarch64"]` 的字段顺序是 `ANDROID_RELEASE_FIELDS`，有镜像记录时最后加 `mainlandUrl`。interop 声明的字节、签名与验证由 `release/android-interop.ts` 定义，共享样例在 `release/fixtures/android-interop/`。同一份 Interop Snapshot 只有一个 Interop Package，用这份快照的各次发布共用同一个对象。
+对象键、Android App 的 `versionCode`（`androidAppVersionCode`）、`nonManagedPayloadDigest` 的算法（`androidNonManagedPayloadDigest`）以及 fragment（`kind: 'android-app'`）与平台清单的字段都由 `release/android/android-manifest.ts` 定义。平台清单 `downloads["android-aarch64"]` 的字段顺序是 `ANDROID_RELEASE_FIELDS`，有镜像记录时最后加 `mainlandUrl`。interop 声明的字节、签名与验证由 `release/android/android-interop.ts` 定义，共享样例在 `release/fixtures/android-interop/`。同一份 Interop Snapshot 只有一个 Interop Package，用这份快照的各次发布共用同一个对象。
 
 ```bash
 just release::promote --platform android
@@ -169,13 +169,13 @@ just release::promote --platform android
 
 ### Android 发布顺序
 
-官方 APK 更新后，`.github/workflows/android-apk-watch.yml` 定时比较一次发行商 APK 的 Content-Length 和 ETag：大小对照锁定 APK 在私有桶里的大小，ETag 对照锁条目的 `apkEtag`（`bun release/game-libs.ts official-apk`，不下载）。手动采集的条目 `apkEtag` 为 null，只比大小。任一项不一致，或手动触发时选了 `force`，它就在 Linux runner 上下载 APK 并核对 sha256。之后分三种情况：
+官方 APK 更新后，`.github/workflows/android-apk-watch.yml` 定时比较一次发行商 APK 的 Content-Length 和 ETag：大小对照锁定 APK 在私有桶里的大小，ETag 对照锁条目的 `apkEtag`（`bun release/snapshots/game-libs.ts official-apk`，不下载）。手动采集的条目 `apkEtag` 为 null，只比大小。任一项不一致，或手动触发时选了 `force`，它就在 Linux runner 上下载 APK 并核对 sha256。之后分三种情况：
 
 - **没变**：sha256 与锁相同。ETag 也相同就什么都不做。ETag 变了，它只开一个记录新 ETag 的 PR，不升版本号，否则以后每次检查都会重新下载。
-- **只改内容**：sha256 变了，它采集新的 `android-publisher` 条目（记下下载时的 ETag），再用 `bun release/game-libs.ts android-change` 对照采集前的锁条目（`captureKind`）。`il2cppSha256` 与 `metadataSha256` 都没变，就是只改内容。Android App 只按游戏代码哈希（这两个哈希）判断，所以已发布的 Android App 在新游戏上照常运行 BazaarPlusPlus，不需要新的适配，也不需要发布。它照常执行 `mod::publish android publisher`：定时比较要在私有桶里读锁定 APK 的大小，锁条目也必须能只靠私有桶取回。interop 与锁定的相同（`captureKind` 核对 `interopSha256`，不同就报错，要人工检查采集工具链），所以不再跑 Android Mod 的构建检查。PR 只改锁文件，不升 `VERSION`。
+- **只改内容**：sha256 变了，它采集新的 `android-publisher` 条目（记下下载时的 ETag），再用 `bun release/snapshots/game-libs.ts android-change` 对照采集前的锁条目（`captureKind`）。`il2cppSha256` 与 `metadataSha256` 都没变，就是只改内容。Android App 只按游戏代码哈希（这两个哈希）判断，所以已发布的 Android App 在新游戏上照常运行 BazaarPlusPlus，不需要新的适配，也不需要发布。它照常执行 `mod::publish android publisher`：定时比较要在私有桶里读锁定 APK 的大小，锁条目也必须能只靠私有桶取回。interop 与锁定的相同（`captureKind` 核对 `interopSha256`，不同就报错，要人工检查采集工具链），所以不再跑 Android Mod 的构建检查。PR 只改锁文件，不升 `VERSION`。
 - **代码变了**：任一个哈希变了。上传输入之后，它跑 `mod::android-build` 和 `mod::test-core`，再开一个只改锁文件的 PR，不升 `VERSION`。在适配它的版本发布之前，下载页的 Android 卡片显示"未适配，适配中"。
 
-这些 PR 由 `GITHUB_TOKEN` 创建，不会触发检查，所以检查结果写在 PR 正文里。仓库设置里要允许 GitHub Actions 创建 PR。锁或打开的锁 PR 记录了官方 APK 之后，工作流把它的游戏写进公开的 `game-status/android.json`（`bun release/game-libs.ts android-game-status`），下载页用它判断 Android 是否已适配。
+这些 PR 由 `GITHUB_TOKEN` 创建，不会触发检查，所以检查结果写在 PR 正文里。仓库设置里要允许 GitHub Actions 创建 PR。锁或打开的锁 PR 记录了官方 APK 之后，工作流把它的游戏写进公开的 `game-status/android.json`（`bun release/snapshots/game-libs.ts android-game-status`），下载页用它判断 Android 是否已适配。
 
 同一工作流定时读取美国区 Google Play 商店页。页面版本比 `android-play` 更新时，每个版本开一个 Issue。Google Play 的 APK 仍由人从已更新的设备采集（[ADR 0004](adr/0004-snapshot-lock.md)）。Cpp2IL 只能在 Linux x64 上生成 interop，所以生成交给工作流：
 
@@ -183,7 +183,7 @@ just release::promote --platform android
 2. 上传到私有桶，命令打印逗号分隔的 sha256，base 在前：
 
    ```bash
-   just with-config release bun release/game-libs.ts upload-apks --apk base.apk --apk split_config.arm64_v8a.apk
+   just with-config release bun release/snapshots/game-libs.ts upload-apks --apk base.apk --apk split_config.arm64_v8a.apk
    ```
 
 3. `gh workflow run android-apk-watch.yml -f play_apks=<上一步的输出>`。这次运行不看发行商 APK：它取回这些 APK，采集 `android-play`，上传输入，按 `BppAndroidSource=play` 跑 Android Mod 的检查，再按上面的规则开只改锁文件的 PR。它不写游戏状态。采集的 APK 与锁相同（`unchanged`）时，它什么都不提交就结束。
@@ -208,11 +208,11 @@ just release::promote --platform android
    - 把 Payload 打成确定性的 Managed Payload zip（对象键 `<版本>/android-aarch64/managed/<来源>/`），用 Tauri updater 私钥签名；签名走 installer 依赖的 Tauri CLI（Bun Workspaces 用根 `bun.lock` 锁定并装到根 `node_modules`），所以要先在仓库根目录执行 `bun install --frozen-lockfile`。
    - 用 `buildInteropPackage` 打 Interop Package，用 Android 发布密钥签它的 `release <版本>` interop 声明。私钥由 `openssl pkcs12` 经密码文件从 keystore 取出，只放在系统临时目录，签完即删；keystore 里的证书必须是钉住的发布证书。
    - 所有来源的 `nonManagedPayloadDigest` 必须相同，因为 App 只带一份运行时；不同就停止。
-   - 用 `release/android-app.ts` 的 `stageAndroidAppRuntime` 暂存 Android App 携带的运行时，写进算好的 `nonManagedPayloadDigest`，运行时用本机的 `xz` 命令压缩；Updater 取自 Payload 里的同一份文件。再用 `stageCarriedRelease` 把所有来源的 interop 与 Managed Payload 各合成一个 xz 归档，和索引 `packages.json`、`androidCarriedRelease` 写的文档一起放进 `assets/bpp-release/`，所以新装的 App 不用下载就能运行这个版本。
+   - 用 `release/android/android-app.ts` 的 `stageAndroidAppRuntime` 暂存 Android App 携带的运行时，写进算好的 `nonManagedPayloadDigest`，运行时用本机的 `xz` 命令压缩；Updater 取自 Payload 里的同一份文件。再用 `stageCarriedRelease` 把所有来源的 interop 与 Managed Payload 各合成一个 xz 归档，和索引 `packages.json`、`androidCarriedRelease` 写的文档一起放进 `assets/bpp-release/`，所以新装的 App 不用下载就能运行这个版本。
    - 在 `bazaarplusplus-android/` 跑 Gradle 的 `assembleRelease`，传入 `-Pbpp.version`、`-Pbpp.versionCode` 与 `-Pbpp.runtimeDir`。需要 Android App 工具链锁（`bazaarplusplus-android/toolchain.lock.json`）钉住的 JDK 与 SDK。
    - 用 `zipalign` 对齐，用 `apksigner` 和 Android 发布密钥签名；keystore 密码只经文件传给 `apksigner`。`apksigner verify --print-certs` 报告的证书必须是钉住的发布证书。再从 APK 里读回 `assets/bpp-runtime.json`，它的 `nonManagedPayloadDigest` 必须等于 fragment 的值；`assets/bpp-release/` 必须是这次构建暂存的版本，并包含每个来源的两个包。
 
-   步骤与工具查找见 `release/android-release.ts` 的 `buildAndroidRelease` 与 `resolveBuildTools`。签名材料的来源见上面的 secret 表。所有输出都在工作区根的 `target/android/`：APK，每个来源的 `<sha256>.zip` 与它的 `.statement` 和 `.statement.sig`、Managed Payload zip 与 `.sig`，以及构建回执 `android-aarch64.json`。
+   步骤与工具查找见 `release/android/android-release.ts` 的 `buildAndroidRelease` 与 `resolveBuildTools`。签名材料的来源见上面的 secret 表。所有输出都在工作区根的 `target/android/`：APK，每个来源的 `<sha256>.zip` 与它的 `.statement` 和 `.statement.sig`、Managed Payload zip 与 `.sig`，以及构建回执 `android-aarch64.json`。
 4. `upload` 在同一台机器上用流式条件写依次上传 Android App APK、每个来源的 Interop Package 与 Managed Payload zip，再写每个 `.sig`，最后写候选 fragment 并更新 `candidates/<版本>/android-aarch64/current.json`（均按当前 12 位短提交哈希隔离）。Interop Package 的键已有相同字节时不再上传，字节不同时拒绝。权威 `selfUpdatable` 在 `promote` 时对照已提升的平台清单计算，与桌面相同。上传停在 fragment 之前时，用同一次构建再跑 `upload` 即可续传；同一提交重新构建得到的 APK 字节不同，会被该候选路径的已上传对象拒绝，需要新提交换取新的 `<buildId>`（不必升版本号）。
 5. `mirror android`：让大陆镜像拉取 Android App APK，核对字节并记录地址。
 6. `promote --platform android`。
@@ -221,7 +221,7 @@ just release::promote --platform android
 
 ## 中国大陆镜像
 
-Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，只作为大陆网络下手动下载的兜底，不是第二个发布来源，也不能充当 updater endpoint。镜像主机、SSH 目标和钉住的主机公钥由 `release/mirror.ts` 的 `MAINLAND_MIRROR` 定义；6.4.3 的记录在另一台服务器上，不受它影响。决策记录见 [ADR 0002](adr/0002-mainland-mirror-check.md)。
+Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，只作为大陆网络下手动下载的兜底，不是第二个发布来源，也不能充当 updater endpoint。镜像主机、SSH 目标和钉住的主机公钥由 `release/storage/mirror.ts` 的 `MAINLAND_MIRROR` 定义；6.4.3 的记录在另一台服务器上，不受它影响。决策记录见 [ADR 0002](adr/0002-mainland-mirror-check.md)。
 
 `mirror --platform <platform> [--build <sha>]` 按 12 位短 SHA 或完整提交 SHA 读取候选 fragment，省略 `--build` 时读 `candidates/<版本>/<平台键>/current.json`。该平台已经发布此版本或更高版本，或此版本已开始提升时，命令在连接镜像前拒绝执行。
 

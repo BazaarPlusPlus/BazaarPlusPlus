@@ -24,19 +24,19 @@ public final class ReleaseOrigin {
         return base + "/android/interop/" + zipSha256 + ".zip";
     }
 
-    /** The release tooling owns this key in release/android-manifest.ts {@code androidManagedPayloadKey}. */
+    /** The release tooling owns this key in release/android/android-manifest.ts {@code androidManagedPayloadKey}. */
     public String managedPayloadUrl(String version, String source) {
         return base + "/" + version + "/" + PLATFORM_KEY + "/managed/" + source + "/BazaarPlusPlus_" + version + "_"
                 + PLATFORM_KEY + "-" + source + "-managed.zip";
     }
 
-    /** The release tooling owns this key in release/android-manifest.ts {@code androidManagedPayloadChunkIndexKey}. */
+    /** The release tooling owns this key in release/android/android-manifest.ts {@code androidManagedPayloadChunkIndexKey}. */
     public String managedPayloadChunkIndexUrl(String version, String source) {
         return base + "/" + version + "/" + PLATFORM_KEY + "/managed/" + source + "/BazaarPlusPlus_" + version + "_"
                 + PLATFORM_KEY + "-" + source + "-managed.chunks.txt";
     }
 
-    /** The release tooling owns this prefix in release/managed-payload-chunks.ts {@code MANAGED_CHUNKS_PREFIX}. */
+    /** The release tooling owns this prefix in release/payload/managed-payload-chunks.ts {@code MANAGED_CHUNKS_PREFIX}. */
     public String managedChunksBaseUrl() {
         return base + "/managed/chunks";
     }

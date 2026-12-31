@@ -13,7 +13,7 @@
          which also checks their sha256 against the entry;
       3. nothing: BppValidateInteropPath fails the build naming the entry to capture or fetch.
     LemonLoaderManagedPath is where the Loader Release keeps the IL copies of MelonLoader.dll,
-    0Harmony.dll and Il2CppInterop.Runtime.dll (release/interop-snapshot.ts
+    0Harmony.dll and Il2CppInterop.Runtime.dll (release/snapshots/interop-snapshot.ts
     LOADER_REFERENCE_DIRECTORY). The copies under assets/ are precompiled for ARM64, and tests
     on other hosts cannot load them.
   -->
@@ -26,7 +26,7 @@
     <_BppInteropKey>android-$(BppAndroidSource)</_BppInteropKey>
   </PropertyGroup>
 
-  <!-- release/snapshot-lock.ts fixes the entry's field order: gameVersion and versionCode before
+  <!-- release/snapshots/snapshot-lock.ts fixes the entry's field order: gameVersion and versionCode before
        any nested object, loader the first nested object. -->
   <PropertyGroup Condition="Exists('$(BppGameLibsLock)')">
     <_BppLockText>$([System.IO.File]::ReadAllText('$(BppGameLibsLock)'))</_BppLockText>

@@ -22,12 +22,12 @@ ci:
 
 # Stage the Android App Runtime under build/runtime/ from the locked Loader Release (fetches from the game-libs store).
 stage-runtime:
-    bun ../release/android-app.ts stage-runtime
+    bun ../release/android/android-app.ts stage-runtime
 
 # Write the Interop Package of the lock entry android-<source> to build/interop-<source>.zip (fetches from the game-libs store).
 [arg('source', pattern='publisher|play')]
 interop-package source='publisher':
-    bun ../release/android-app.ts interop-package --source {{ source }}
+    bun ../release/android/android-app.ts interop-package --source {{ source }}
 
 # Build and install the debug App on ANDROID_SERIAL, or the only connected device.
 install:
@@ -52,7 +52,7 @@ dev-signing-key:
 
 # Print the development key's base64 signature of the interop statement for <zip>; <purpose> is "release <version>".
 dev-sign-interop zip il2cpp metadata purpose:
-    bun ../release/android-app.ts dev-sign-interop --zip "$1" --il2cpp "$2" --metadata "$3" --purpose "$4"
+    bun ../release/android/android-app.ts dev-sign-interop --zip "$1" --il2cpp "$2" --metadata "$3" --purpose "$4"
 
 # Have the debug App read releases from http://127.0.0.1:<port> through adb reverse; serve the public installer/ layout there, from latest/mod/android-aarch64.json down.
 dev-manifest-port port:

@@ -19,7 +19,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
-/** Packs package zips into one carried archive the way release/android-app.ts does. */
+/** Packs package zips into one carried archive the way release/android/android-app.ts does. */
 public final class TestCarried {
     private TestCarried() {}
 

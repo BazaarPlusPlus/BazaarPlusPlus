@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Canonical parser for {@code bpp-managed-payload-chunks 1}, owned by {@code release/managed-payload-chunks.ts}
+ * Canonical parser for {@code bpp-managed-payload-chunks 1}, owned by {@code release/payload/managed-payload-chunks.ts}
  * and pinned by {@code release/fixtures/managed-payload/chunks.txt}.
  */
 public final class ManagedPayloadChunkIndex {

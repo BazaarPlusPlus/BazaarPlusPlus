@@ -12,7 +12,7 @@ mod 是 installer 的 Payload，不是单独发布的产品。一个产品版本
 
 **每个桌面版本都是完整发布。** 每个桌面版本（包括补丁版本）都发布完整安装器、安装器 updater 包和 Managed Payload。mod 自更新只换 Managed Payload（[mod ADR 0014](../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)）。游戏内不能更新时，用户总能下载含当版 mod 的完整安装器。
 
-**准备与打包共用一个锁。** `prepare` 与 installer 打包共用一个进程锁。来源记录封存输入和 unsigned 产出。签名只改副本，签名后的分发 hash 另记在 artifact manifest（`release/artifact-manifest.ts`）。
+**准备与打包共用一个锁。** `prepare` 与 installer 打包共用一个进程锁。来源记录封存输入和 unsigned 产出。签名只改副本，签名后的分发 hash 另记在 artifact manifest（`release/desktop/artifact-manifest.ts`）。
 
 **先上传候选构建。** `upload` 不写正式版本目录，只写候选目录 `candidates/<version>/<buildId>/<platform>/`。Build ID 是该平台干净构建提交的 12 位短 SHA。候选对象不可变。按内容寻址的对象（Managed Payload 分片、Android Interop Package）留在自己的键下，各候选共用。提升前，一个平台可以从新提交重新上传，得到新的 Build ID。这不需要升 `VERSION`，也不影响其他平台的候选。
 

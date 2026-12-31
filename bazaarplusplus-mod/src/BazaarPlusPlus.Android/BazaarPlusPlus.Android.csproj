@@ -25,7 +25,7 @@
   <!--
     The Android Payload (release/payload.json, host melonloader): Payload.targets collects the
     MelonLoader entries (Mods, UserLibs, and the Updater plugin); `release/cli.ts prepare` stages
-    them through CopyToPayloadStaging below, and `release/android-release.ts` then zips the
+    them through CopyToPayloadStaging below, and `release/android/android-release.ts` then zips the
     managed subset as the Managed Payload and packages the Updater into the Android App.
   -->
   <PropertyGroup>

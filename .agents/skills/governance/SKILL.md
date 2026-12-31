@@ -23,6 +23,6 @@ just governance::probe --cloudflare-drift --billing
 
 `governance/cloudflare-rules.ts` renders the desired Cache Rules, response header transforms, and R2 lifecycle rules from `governance/cdn.json`. Its drift mode is read-only and never applies changes.
 
-Before removing old R2 objects, inspect the reference-aware report with `release/r2-gc.ts --dry-run`.
+Before removing old R2 objects, inspect the reference-aware report with `release/storage/r2-gc.ts --dry-run`.
 
 When adding a CDN prefix, add the entry to `governance/cdn.json`, update its policy tests and any purge or probe URL allowlist, then run the governance and release checks. When adding a contract, update `governance/contracts.json` with valid producer, consumer, schema, and fixture paths. When adding a workflow, register its exact `.github/workflows/*.yml` path in `governance/ops.json` and include explicit permissions and concurrency. Register every new `secrets.*` and `vars.*` reference in the GitHub credential registry. Finish with `just governance::check`, `just commands-check`, and the relevant project tests.

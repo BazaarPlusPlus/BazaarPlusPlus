@@ -18,7 +18,7 @@ internal sealed class ManagedPayloadFile
     public string Sha256 { get; }
 }
 
-// release/managed-payload.ts owns this signed line format so the Updater needs no JSON dependency.
+// release/payload/managed-payload.ts owns this signed line format so the Updater needs no JSON dependency.
 // release/fixtures/managed-payload/manifest.txt pins it for consumers, including installer Repair.
 internal sealed class ManagedPayloadManifest
 {

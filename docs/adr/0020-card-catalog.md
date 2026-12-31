@@ -21,13 +21,13 @@ QQ 机器人的战绩图、网站的对局详情和图鉴、安装器的本地�
 
 ### 发布
 
-- 写入公开桶 `bazaarplusplus-public` 的 `card-art/` 前缀，由 `release/card-art.ts` 执行。
+- 写入公开桶 `bazaarplusplus-public` 的 `card-art/` 前缀，由 `release/snapshots/card-art.ts` 执行。
 - `index.json` 以外的文件按内容摘要命名，只增不删。`index.json` 最后写入，所以读者读到的 index 引用的文件都已存在。
 - 游戏移除的 TemplateId 保留上一版 index 的条目。游戏更新前的对局因此仍有卡图、文字和附魔效果。
 - `.github/workflows/card-art.yml` 定时比较 Steam buildid、GameData 和翻译库的 ETag 与已发布的 index。有变化才下载、导出和发布。失败只影响这个工作流，下次运行重试。
 - 发布有覆盖率门禁，不达标就不发布：
   - 导出器在发布模式下按比例检查物品、技能和遭遇，并检查英雄和图标的数量。`--require-fx` 还要求附魔材质。门槛是 `bazaarplusplus-installer/src-tauri/card-catalog/src/extract.rs` 的 `MIN_*` 常量。
-  - 上传前，`release/card-art.ts` 的 `checkArtCoverage` 要求图鉴可见的每张卡和遭遇都有卡图。
+  - 上传前，`release/snapshots/card-art.ts` 的 `checkArtCoverage` 要求图鉴可见的每张卡和遭遇都有卡图。
 
 ### 一份 Rust 导出器
 

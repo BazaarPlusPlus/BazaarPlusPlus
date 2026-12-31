@@ -7,10 +7,10 @@ import {
   assertVersionsAreAligned,
   synchronizeVersions
 } from './version-sync.ts';
-import { synchronizePayloadProjection } from './payload-inventory.ts';
+import { synchronizePayloadProjection } from './payload/payload-inventory.ts';
 import { assertPlatformCoherence } from './release-platforms.ts';
-import { assertWorkspaceHistoryDatabaseCompatibility } from './history-database.ts';
-import { lockWarnings, readGameLibsLock } from './snapshot-lock.ts';
+import { assertWorkspaceHistoryDatabaseCompatibility } from './desktop/history-database.ts';
+import { lockWarnings, readGameLibsLock } from './snapshots/snapshot-lock.ts';
 import type { ProductVersion } from './product.ts';
 
 interface VersionBadge {

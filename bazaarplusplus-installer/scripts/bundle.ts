@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { assertBuildOwner } from '../../release/payload.ts';
-import { writeDeterministicZip } from '../../release/payload-zip.ts';
+import { assertBuildOwner } from '../../release/payload/payload.ts';
+import { writeDeterministicZip } from '../../release/payload/payload-zip.ts';
 import {
   replayRecorderBundlePath,
   resolveBuildPlatform,

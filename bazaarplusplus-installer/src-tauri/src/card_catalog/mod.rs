@@ -278,7 +278,7 @@ mod tests {
             "e844adc60c72d254b27e713b88e72a8338fbb13944b1499c212495e376cd3d11"
         );
         assert_eq!(game_inputs(&game, &cache).unwrap().revision, first.revision);
-        // HTTP ETags often carry surrounding quotes; strip them consistently with release/card-art.ts.
+        // HTTP ETags often carry surrounding quotes; strip them consistently with release/snapshots/card-art.ts.
         std::fs::write(
             cache.join("manifest.json"),
             r#"{"Entries":{"GameData":{"ETag":"\"data-1\""}}}"#,

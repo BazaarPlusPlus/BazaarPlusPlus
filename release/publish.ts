@@ -1,5 +1,9 @@
 import { compareProductVersions } from './product.ts';
-import { copyImmutable, putImmutable, putReplaceable } from './r2-store.ts';
+import {
+  copyImmutable,
+  putImmutable,
+  putReplaceable
+} from './storage/r2-store.ts';
 import {
   RELEASE_MANIFEST_PATH,
   buildCandidatePointer,
@@ -38,10 +42,10 @@ import {
   checkMainlandMirror,
   mainlandMirrorUrl,
   pullMainlandMirror
-} from './mirror.ts';
-import type { RunSsh } from './mirror.ts';
+} from './storage/mirror.ts';
+import type { RunSsh } from './storage/mirror.ts';
 import type { ProductVersion } from './product.ts';
-import type { FetchImpl, ObjectStore } from './r2-store.ts';
+import type { FetchImpl, ObjectStore } from './storage/r2-store.ts';
 import {
   LOCKSTEP_PLATFORM_KEYS,
   releasePlatform,
@@ -60,16 +64,16 @@ import {
   preflightModManifest,
   writeModManifest,
   writePlatformManifest
-} from './candidate-store.ts';
+} from './storage/candidate-store.ts';
 import {
   readLatest,
   advanceLockstepIfReady,
   confirmLockstepRelease,
   writeLockstepManifest
-} from './desktop-publish.ts';
-import { assertAndroidSigner } from './android-publish.ts';
-import { purgeCdnUrls } from './cf-purge.ts';
-import type { PurgeCallback } from './cf-purge.ts';
+} from './desktop/desktop-publish.ts';
+import { assertAndroidSigner } from './android/android-publish.ts';
+import { purgeCdnUrls } from './storage/cf-purge.ts';
+import type { PurgeCallback } from './storage/cf-purge.ts';
 
 async function purgeAfterPublish(
   urls: readonly string[],
@@ -82,10 +86,10 @@ async function purgeAfterPublish(
   if (purge) await purgeCdnUrls(urls, { purge, log });
 }
 
-export { uploadPlatform } from './desktop-publish.ts';
-export type { UploadPlatformOptions } from './desktop-publish.ts';
-export { uploadAndroidPlatform } from './android-publish.ts';
-export type { UploadAndroidPlatformOptions } from './android-publish.ts';
+export { uploadPlatform } from './desktop/desktop-publish.ts';
+export type { UploadPlatformOptions } from './desktop/desktop-publish.ts';
+export { uploadAndroidPlatform } from './android/android-publish.ts';
+export type { UploadAndroidPlatformOptions } from './android/android-publish.ts';
 
 export interface RecordMainlandMirrorOptions {
   version: ProductVersion;

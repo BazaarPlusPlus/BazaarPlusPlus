@@ -15,8 +15,8 @@ import type {
   AndroidPlatformFragment,
   CandidateBuildId
 } from '../manifest.ts';
-import { putImmutable, putReplaceable } from '../r2-store.ts';
-import type { ObjectStore } from '../r2-store.ts';
+import { putImmutable, putReplaceable } from '../storage/r2-store.ts';
+import type { ObjectStore } from '../storage/r2-store.ts';
 import type { ProductVersion } from '../product.ts';
 
 const sha256 = (bytes: string | NodeJS.ArrayBufferView): string =>

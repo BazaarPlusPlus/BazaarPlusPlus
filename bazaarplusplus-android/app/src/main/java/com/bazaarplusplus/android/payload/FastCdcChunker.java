@@ -5,7 +5,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 
 /**
- * Deterministic 32-bit Gear FastCDC matching {@code release/managed-payload-chunks.ts} ({@code fastcdc-gear32-v1})
+ * Deterministic 32-bit Gear FastCDC matching {@code release/payload/managed-payload-chunks.ts} ({@code fastcdc-gear32-v1})
  * and pinned by {@code release/fixtures/managed-payload/cdc-vectors.json}.
  */
 public final class FastCdcChunker {

@@ -20,30 +20,30 @@ const tracked = runGit(['ls-files', '-z'], { cwd: root })
 // Bare directory literals used as command working directories or to construct
 // snapshot and packaging paths. These entries never authorize descendants.
 const RELEASE_ROOTS: Record<string, string[]> = {
-  'bazaarplusplus-android': ['android-app', 'android-release'],
+  'bazaarplusplus-android': ['android/android-app', 'android/android-release'],
   'bazaarplusplus-mod': [
-    'android-app',
-    'android-release',
-    'artifact-manifest',
-    'card-art',
-    'game-assembly-snapshot',
-    'game-libs',
-    'game-libs-interop.test',
-    'game-libs.test',
-    'interop-snapshot',
-    'payload',
-    'payload-inventory.test'
+    'android/android-app',
+    'android/android-release',
+    'desktop/artifact-manifest',
+    'snapshots/card-art',
+    'snapshots/game-assembly-snapshot',
+    'snapshots/game-libs',
+    'snapshots/game-libs-interop.test',
+    'snapshots/game-libs.test',
+    'snapshots/interop-snapshot',
+    'payload/payload',
+    'payload/payload-inventory.test'
   ],
   'bazaarplusplus-installer': [
-    'artifact-manifest',
-    'artifact-manifest.test',
+    'desktop/artifact-manifest',
+    'desktop/artifact-manifest.test',
     'cli',
     'cli.test',
-    'history-database',
-    'managed-payload',
-    'managed-payload-chunks.test',
-    'payload',
-    'payload-coordinator.test',
+    'desktop/history-database',
+    'payload/managed-payload',
+    'payload/managed-payload-chunks.test',
+    'payload/payload',
+    'payload/payload-coordinator.test',
     'product-release.test',
     'projections',
     'release-inputs.test'
@@ -66,21 +66,21 @@ const PRODUCT_LITERALS: Record<string, string[]> = {
   ],
   'packages/runs/test/message-schema.test.ts': ['bazaarplusplus-mod/game-libs'],
   // Snapshot tests clear a temporary cache and check the CLI's staging paths.
-  'release/game-libs.test.ts': [
+  'release/snapshots/game-libs.test.ts': [
     'bazaarplusplus-mod/game-libs',
     'bazaarplusplus-mod/game-libs/macos-staging-${STAGING_VERSION}',
     'bazaarplusplus-mod/game-libs/macos-staging-${STAGING_VERSION}/Managed'
   ],
   // Inventory and digest tests enumerate project files and release scripts.
-  'release/payload-inventory.test.ts': ['bazaarplusplus-mod/src'],
+  'release/payload/payload-inventory.test.ts': ['bazaarplusplus-mod/src'],
   'release/release-inputs.test.ts': [
     'bazaarplusplus-installer/scripts/release',
     'bazaarplusplus-mod/scripts'
   ],
   // The CLI names its driver. Recorder provenance pins a GitHub repository.
-  'release/game-libs.ts': ['bazaarplusplus-mod/scripts/game.ts'],
-  'release/native-recorder-input.ts': ['bazaarplusplus-mod'],
-  'release/native-recorder-input.test.ts': ['bazaarplusplus-mod']
+  'release/snapshots/game-libs.ts': ['bazaarplusplus-mod/scripts/game.ts'],
+  'release/desktop/native-recorder-input.ts': ['bazaarplusplus-mod'],
+  'release/desktop/native-recorder-input.test.ts': ['bazaarplusplus-mod']
 };
 
 // An allowed data path is never an allowed import.

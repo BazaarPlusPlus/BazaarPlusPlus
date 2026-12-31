@@ -19,7 +19,7 @@ Pick the branch that matches the incoming game update:
   - Desktop: `just with-config release just mod::fetch macos <online|staging|ptr>` (Windows host: `windows`).
   - Android: `just with-config release just mod::fetch android <publisher|play>`.
 - **Desktop snapshot not yet captured:** check `just mod::steam-stale <channel>`, capture with `just mod::steam-capture <platform> <channel>` (or `just mod::snapshot` against a mounted Steam branch), then upload with `just mod::publish <platform> <channel>`. Keep Snapshot Lock updates in a lock-only PR per [ADR 0004](../../../docs/adr/0004-snapshot-lock.md).
-- **Android Play APK update:** pull `base.apk` and split APKs from a device (`adb shell pm path com.tempogames.thebazaar`), upload via `just with-config release bun release/game-libs.ts upload-apks --apk ...`, and dispatch `android-apk-watch.yml` with `-f play_apks=<sha256-list>` ([Android 发布顺序](../../../docs/release.md#android-发布顺序)).
+- **Android Play APK update:** pull `base.apk` and split APKs from a device (`adb shell pm path com.tempogames.thebazaar`), upload via `just with-config release bun release/snapshots/game-libs.ts upload-apks --apk ...`, and dispatch `android-apk-watch.yml` with `-f play_apks=<sha256-list>` ([Android 发布顺序](../../../docs/release.md#android-发布顺序)).
 
 In a linked worktree, symlink `bazaarplusplus-mod/game-libs` to the main checkout before running `fetch`, `decompile`, or `matrix`.
 

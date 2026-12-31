@@ -32,7 +32,7 @@ public class RuntimeFilesTest {
     private static final String A = "a".repeat(64);
     private static final String B = "b".repeat(64);
 
-    // A stored zip that Python wrote and `xz -6 -T1` packed, as release/android-app.ts does.
+    // A stored zip that Python wrote and `xz -6 -T1` packed, as release/android/android-app.ts does.
     private static final byte[] XZ_COMMAND_OUTPUT = Base64.getDecoder().decode(
             "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4AIEAMJdACgSvGAol9Vo4iUjwHLAcWpIjo5uYk+auOyyp0wiK++djwpF9O1v5j/f"
             + "x/T5msT0aK2E9eX2mWgCsdQscwFLg7ljYpnUgcASopP6bE5u9vIHnkNsEnQrB5B85oJtB3L4iTaiNZ5JIY5AiAgatvs/WnTN"

@@ -228,7 +228,7 @@ public sealed class ReleaseManifestClient
         return true;
     }
 
-    // release/android-manifest.ts owns the Android schema. The top-level game field serves older mods.
+    // release/android/android-manifest.ts owns the Android schema. The top-level game field serves older mods.
     private AndroidAppRelease? ReadAndroidApp(JObject document)
     {
         if (_platformKey == null || document["downloads"]?[_platformKey] is not JObject release)

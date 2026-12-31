@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace BazaarPlusPlus.Infrastructure.SelfUpdate;
 
-// Matches release/managed-payload-chunks.ts (fastcdc-gear32-v1), pinned by
+// Matches release/payload/managed-payload-chunks.ts (fastcdc-gear32-v1), pinned by
 // release/fixtures/managed-payload/cdc-vectors.json.
 internal readonly record struct FastCdcParameters(int MinSize, int AvgSize, int MaxSize)
 {

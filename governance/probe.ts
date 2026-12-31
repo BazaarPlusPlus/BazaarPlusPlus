@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { readPublishedCatalog } from '../packages/ui/src/catalog/index.ts';
-import { modDataObject } from '../release/mod-data.ts';
+import { modDataObject } from '../release/snapshots/mod-data.ts';
 import { checkCloudflareDrift } from './cloudflare-rules.ts';
 
 export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;

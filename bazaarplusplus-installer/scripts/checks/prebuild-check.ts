@@ -9,7 +9,7 @@ import {
   resolveBuildPlatform
 } from '../../../release/release-platforms.ts';
 import { checkProductProjections } from '../../../release/projections.ts';
-import { verifyPayloadBuild } from '../../../release/payload.ts';
+import { verifyPayloadBuild } from '../../../release/payload/payload.ts';
 import type { TauriBuildPlatform } from '../../../release/release-platforms.ts';
 
 export interface PrebuildCheckOptions {
