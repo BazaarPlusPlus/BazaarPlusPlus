@@ -621,13 +621,13 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
 
     // Adopting an in-flight native install after reload blocks the UI until Rust emits result.
     const reloaded = harness(fakeImpl());
-    reloaded.machine.adoptNativeInstallInProgress('7.2.0');
+    reloaded.machine.adoptNativeInstallInProgress(1, '7.2.0');
     expect(reloaded.snapshot().phase).toBe('installing');
     reloaded.machine.onNativeInstallCompleted('7.2.0');
     expect(reloaded.snapshot().phase).toBe('ready-to-restart');
 
     const reloadedFail = harness(fakeImpl());
-    reloadedFail.machine.adoptNativeInstallInProgress('7.2.0');
+    reloadedFail.machine.adoptNativeInstallInProgress(2, '7.2.0');
     reloadedFail.machine.onNativeInstallFailed('7.2.0', 'disk full');
     expect(reloadedFail.snapshot().phase).toBe('failed');
     expect(reloadedFail.snapshot().problem?.code).toBe(

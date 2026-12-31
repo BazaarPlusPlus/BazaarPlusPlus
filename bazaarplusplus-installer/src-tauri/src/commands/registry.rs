@@ -13,6 +13,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::main_window::release_main_window_keep_mounted,
             crate::main_window::mark_startup_update_check_settled,
             crate::commands::updater::get_updater_install_status,
+            crate::commands::updater::acknowledge_updater_install,
             crate::commands::updater::check_app_update,
             crate::commands::updater::dismiss_app_update,
             crate::commands::updater::install_app_update,

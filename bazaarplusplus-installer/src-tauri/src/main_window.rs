@@ -225,6 +225,7 @@ struct MainWindowInner {
     quitting: bool,
     active_native_ops: usize,
     next_updater_install_id: u64,
+    acknowledged_updater_install_id: u64,
     updater_install: UpdaterInstallSnapshot,
     next_lease_id: u64,
     frontend_leases: HashMap<u64, LeaseOwner>,
@@ -249,6 +250,7 @@ impl Default for MainWindowInner {
             quitting: false,
             active_native_ops: 0,
             next_updater_install_id: 0,
+            acknowledged_updater_install_id: 0,
             updater_install: UpdaterInstallSnapshot::Idle,
             next_lease_id: 1,
             frontend_leases: HashMap::new(),
@@ -330,6 +332,18 @@ impl MainWindowInner {
         matches!(self.updater_install, UpdaterInstallSnapshot::Running { .. })
     }
 
+    fn visible_updater_install(&self) -> UpdaterInstallSnapshot {
+        match &self.updater_install {
+            UpdaterInstallSnapshot::Succeeded { install_id, .. }
+            | UpdaterInstallSnapshot::Failed { install_id, .. }
+                if *install_id <= self.acknowledged_updater_install_id =>
+            {
+                UpdaterInstallSnapshot::Idle
+            }
+            other => other.clone(),
+        }
+    }
+
     fn boot_state(&self, document_id: u64) -> MainWindowBootState {
         MainWindowBootState {
             document_id,
@@ -337,7 +351,7 @@ impl MainWindowInner {
                 || self.installed_update_version.is_some(),
             installed_update_version: self.installed_update_version.clone(),
             stream_read_only_on_mount: self.stream_read_only_on_mount,
-            updater_install: self.updater_install.clone(),
+            updater_install: self.visible_updater_install(),
         }
     }
 }
@@ -446,8 +460,25 @@ impl MainWindowState {
         self.inner
             .lock()
             .expect("main window state poisoned")
-            .updater_install
-            .clone()
+            .visible_updater_install()
+    }
+
+    /// Marks a terminal updater install result as seen/handled by the user so future tray
+    /// recreations do not re-display the dismissed prompt; never acknowledges running/newer IDs.
+    pub(crate) fn acknowledge_updater_install(&self, install_id: u64) -> bool {
+        let mut inner = self.inner.lock().expect("main window state poisoned");
+        let matches_terminal = matches!(
+            inner.updater_install,
+            UpdaterInstallSnapshot::Succeeded { install_id: cur, .. }
+            | UpdaterInstallSnapshot::Failed { install_id: cur, .. }
+                if cur == install_id
+        );
+        if !matches_terminal {
+            return false;
+        }
+        inner.acknowledged_updater_install_id =
+            inner.acknowledged_updater_install_id.max(install_id);
+        true
     }
 
     pub(crate) fn try_start_updater_install(

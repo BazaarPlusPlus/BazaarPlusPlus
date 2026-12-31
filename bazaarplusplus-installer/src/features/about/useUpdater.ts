@@ -27,13 +27,24 @@ export function useUpdaterState(): UpdaterController {
   const machineRef = useRef<UpdaterMachine | null>(null);
   machineRef.current ??= createUpdaterMachine(tauriUpdaterImpl, setSnapshot);
   const machine = machineRef.current;
+  const bootReadyRef = useRef(!hasTauriRuntime());
+  const queuedManualCheckRef = useRef(false);
 
   useEffect(() => {
-    if (!hasTauriRuntime()) return;
+    if (!hasTauriRuntime()) {
+      bootReadyRef.current = true;
+      return;
+    }
     let active = true;
     let stopFollowing: (() => void) | undefined;
+    bootReadyRef.current = false;
+
     void awaitMainWindowBootState().then((boot) => {
       if (!active) return;
+      bootReadyRef.current = true;
+      const queuedManualCheck = queuedManualCheckRef.current;
+      queuedManualCheckRef.current = false;
+
       if (boot?.updaterInstall.kind === 'running') {
         stopFollowing = followNativeUpdateInstall({
           machine,
@@ -46,6 +57,25 @@ export function useUpdaterState(): UpdaterController {
             ),
           getStatus: () => commandClient.getUpdaterInstallStatus()
         });
+        return;
+      }
+      if (boot?.updaterInstall.kind === 'succeeded') {
+        machine.adoptNativeInstallSucceeded(
+          boot.updaterInstall.installId,
+          boot.updaterInstall.version
+        );
+        return;
+      }
+      if (boot?.updaterInstall.kind === 'failed') {
+        machine.adoptNativeInstallFailed(
+          boot.updaterInstall.installId,
+          boot.updaterInstall.version,
+          boot.updaterInstall.diagnostic
+        );
+        return;
+      }
+      if (queuedManualCheck) {
+        void machine.checkNow();
         return;
       }
       const skip = boot === null || boot.skipStartupUpdateCheck;
@@ -68,7 +98,13 @@ export function useUpdaterState(): UpdaterController {
 
   // Stable identities: GlobalShell's updater toast effect depends on `checkNow`,
   // so a fresh arrow per render would reschedule the effect on every render.
-  const checkNow = useCallback(() => void machine.checkNow(), [machine]);
+  const checkNow = useCallback(() => {
+    if (!bootReadyRef.current) {
+      queuedManualCheckRef.current = true;
+      return;
+    }
+    void machine.checkNow();
+  }, [machine]);
   const install = useCallback(() => void machine.install(), [machine]);
   const restart = useCallback(() => void machine.restart(), [machine]);
 

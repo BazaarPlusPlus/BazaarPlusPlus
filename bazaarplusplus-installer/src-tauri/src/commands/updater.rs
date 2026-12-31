@@ -23,9 +23,12 @@ pub struct AvailableAppUpdate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum InstallAppUpdateOutcome {
-    Installed,
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum InstallAppUpdateResult {
+    Installed {
+        #[serde(rename = "installId")]
+        install_id: u64,
+    },
     AlreadyInstalled,
 }
 
@@ -286,6 +289,16 @@ pub async fn get_updater_install_status(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn acknowledge_updater_install(
+    window_state: tauri::State<'_, MainWindowState>,
+    install_id: u64,
+) -> Result<(), String> {
+    let _ = window_state.acknowledge_updater_install(install_id);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn check_app_update(
     app: tauri::AppHandle,
     window_state: tauri::State<'_, MainWindowState>,
@@ -368,7 +381,7 @@ pub async fn install_app_update(
     generation: u64,
     document_id: u64,
     handle_id: u64,
-) -> Result<InstallAppUpdateOutcome, String> {
+) -> Result<InstallAppUpdateResult, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let Some(version) = updater_state.peek_version(handle_id, generation, document_id) else {
@@ -432,7 +445,7 @@ pub async fn install_app_update(
         match outcome {
             GuardedInstallResult::AlreadyInstalled => {
                 updater_state.dismiss(handle_id);
-                Ok(InstallAppUpdateOutcome::AlreadyInstalled)
+                Ok(InstallAppUpdateResult::AlreadyInstalled)
             }
             GuardedInstallResult::Installed { install_id } => {
                 let _ = app.emit_to(
@@ -446,7 +459,7 @@ pub async fn install_app_update(
                         },
                     },
                 );
-                Ok(InstallAppUpdateOutcome::Installed)
+                Ok(InstallAppUpdateResult::Installed { install_id })
             }
             GuardedInstallResult::Failed {
                 install_id,
@@ -607,6 +620,19 @@ mod tests {
             }
         );
         assert_eq!(state.installed_update_version().as_deref(), Some("7.2.0"));
+
+        // Acknowledging the terminal install_id transitions future boot reads back to Idle,
+        // while acknowledging a wrong/stale ID is ignored.
+        assert!(!state.acknowledge_updater_install(first_id));
+        assert!(state.acknowledge_updater_install(second_id));
+        assert_eq!(
+            state.updater_install_snapshot(),
+            UpdaterInstallSnapshot::Idle
+        );
+        assert_eq!(
+            state.begin_document(1).unwrap().updater_install,
+            UpdaterInstallSnapshot::Idle
+        );
 
         // Maintenance is allowed again once updater finishes, and close with stream stopped exits.
         drop(

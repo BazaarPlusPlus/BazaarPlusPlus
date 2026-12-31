@@ -38,8 +38,11 @@ export type NativeUpdateProgressPayload = {
 /** The native updater requires the same handle returned by `check()`. */
 export type UpdateHandle = Pick<
   Update,
-  'version' | 'body' | 'rawJson' | 'downloadAndInstall' | 'close'
+  'version' | 'body' | 'rawJson' | 'close'
 > & {
+  downloadAndInstall: (
+    onEvent?: (event: DownloadEvent) => void
+  ) => Promise<number | void>;
   alreadyInstalled?: boolean;
 };
 
@@ -79,31 +82,37 @@ async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
       if (!currentBoot) {
         throw new Error('main window is closing or stale');
       }
-      let unlisten: (() => void) | undefined;
-      if (onEvent) {
-        unlisten = await listen<NativeUpdateProgressPayload>(
-          UPDATER_PROGRESS_EVENT,
-          ({ payload }) => {
-            if (payload.handleId !== handleId) return;
-            const event = payload.event;
-            if (
-              event.event === 'Started' ||
-              event.event === 'Progress' ||
-              event.event === 'Finished'
-            ) {
-              onEvent(event);
-            }
+      let failedInstallId: number | undefined;
+      const unlisten = await listen<NativeUpdateProgressPayload>(
+        UPDATER_PROGRESS_EVENT,
+        ({ payload }) => {
+          if (payload.handleId !== handleId) return;
+          const event = payload.event;
+          if (
+            event.event === 'Started' ||
+            event.event === 'Progress' ||
+            event.event === 'Finished'
+          ) {
+            onEvent?.(event);
+          } else if (event.event === 'Failed') {
+            failedInstallId = event.data.installId;
           }
-        );
-      }
+        }
+      );
       try {
-        await commandClient.installAppUpdate(
+        const result = await commandClient.installAppUpdate(
           currentWindowGeneration(),
           currentBoot.documentId,
           handleId
         );
+        return result.outcome === 'installed' ? result.installId : undefined;
+      } catch (error) {
+        if (failedInstallId !== undefined && error instanceof Error) {
+          (error as Error & { installId?: number }).installId = failedInstallId;
+        }
+        throw error;
       } finally {
-        unlisten?.();
+        unlisten();
       }
     },
     close: async () => {
@@ -135,6 +144,7 @@ export type UpdaterImpl = {
   now: () => number;
   acquireKeepMounted?: () => Promise<(() => void) | null>;
   markStartupCheckSettled?: (installedVersion?: string) => void;
+  acknowledgeNativeInstall?: (installId: number) => void;
   installedUpdateVersion?: () => string | null;
 };
 
@@ -152,6 +162,12 @@ export const tauriUpdaterImpl: UpdaterImpl = {
         currentWindowGeneration(),
         installedVersion ?? null
       )
+      .catch(() => undefined);
+  },
+  acknowledgeNativeInstall: (installId) => {
+    if (!hasTauriRuntime()) return;
+    void commandClient
+      .acknowledgeUpdaterInstall(installId)
       .catch(() => undefined);
   },
   installedUpdateVersion: installedUpdateVersionOnBoot
@@ -243,7 +259,13 @@ export type UpdaterMachine = {
   install: () => Promise<void>;
   restart: () => Promise<void>;
   dismiss: () => void;
-  adoptNativeInstallInProgress: (version: string) => void;
+  adoptNativeInstallInProgress: (installId: number, version: string) => void;
+  adoptNativeInstallSucceeded: (installId: number, version: string) => void;
+  adoptNativeInstallFailed: (
+    installId: number,
+    version: string,
+    diagnostic: string
+  ) => void;
   onNativeInstallCompleted: (version: string) => void;
   onNativeInstallFailed: (version: string, diagnostic: string) => void;
 };
@@ -259,6 +281,15 @@ export function createUpdaterMachine(
   let leaseAcquiring = false;
   let activeLeaseRelease: (() => void) | null = null;
   let installedVersionInSession: string | null = null;
+  let activeNativeInstallId: number | null = null;
+
+  const acknowledgeActiveNativeInstall = () => {
+    const id = activeNativeInstallId;
+    activeNativeInstallId = null;
+    if (id !== null) {
+      impl.acknowledgeNativeInstall?.(id);
+    }
+  };
 
   const currentInstalledVersion = () =>
     installedVersionInSession ?? impl.installedUpdateVersion?.() ?? null;
@@ -418,6 +449,7 @@ export function createUpdaterMachine(
     if (!activeLeaseRelease && impl.acquireKeepMounted) {
       if (!(await ensureKeepMounted())) return;
     }
+    acknowledgeActiveNativeInstall();
     publishDownloading();
     let operation: 'download' | 'install' = 'download';
     try {
@@ -463,7 +495,7 @@ export function createUpdaterMachine(
       let downloaded = 0;
       let total: number | null = null;
       let progressPublishedAt = Number.NEGATIVE_INFINITY;
-      await update.downloadAndInstall((event) => {
+      const nativeInstallId = await update.downloadAndInstall((event) => {
         if (event.event === 'Started') {
           downloaded = 0;
           total = event.data.contentLength ?? null;
@@ -481,6 +513,9 @@ export function createUpdaterMachine(
         }
       });
 
+      if (typeof nativeInstallId === 'number') {
+        activeNativeInstallId = nativeInstallId;
+      }
       installedVersionInSession = knownUpdate.version;
       impl.markStartupCheckSettled?.(knownUpdate.version);
 
@@ -497,6 +532,13 @@ export function createUpdaterMachine(
       }
       publishKnown('ready-to-restart');
     } catch (error) {
+      const failedId =
+        error && typeof error === 'object' && 'installId' in error
+          ? (error as { installId?: unknown }).installId
+          : undefined;
+      if (typeof failedId === 'number') {
+        activeNativeInstallId = failedId;
+      }
       publishFailure(
         updaterProblemFromError(error, operation, knownUpdate?.version)
       );
@@ -536,14 +578,16 @@ export function createUpdaterMachine(
         installedVersionInSession ?? snapshot.version ?? undefined
       );
     }
+    acknowledgeActiveNativeInstall();
     releaseKeepMounted();
     replaceHandle(null);
     knownUpdate = null;
     publish(initialUpdaterSnapshot);
   };
 
-  const adoptNativeInstallInProgress = (version: string) => {
+  const adoptNativeInstallInProgress = (installId: number, version: string) => {
     if (snapshot.phase !== 'idle') return;
+    activeNativeInstallId = installId;
     knownUpdate = {
       version,
       notes: '',
@@ -551,6 +595,35 @@ export function createUpdaterMachine(
     };
     replaceHandle(null);
     publishKnown('installing');
+  };
+
+  const adoptNativeInstallSucceeded = (installId: number, version: string) => {
+    if (snapshot.phase !== 'idle') return;
+    activeNativeInstallId = installId;
+    installedVersionInSession = version;
+    knownUpdate = {
+      version,
+      notes: '',
+      mainlandDownloadUrl: null
+    };
+    replaceHandle(null);
+    publishKnown('ready-to-restart');
+  };
+
+  const adoptNativeInstallFailed = (
+    installId: number,
+    version: string,
+    diagnostic: string
+  ) => {
+    if (snapshot.phase !== 'idle') return;
+    activeNativeInstallId = installId;
+    knownUpdate = {
+      version,
+      notes: '',
+      mainlandDownloadUrl: null
+    };
+    replaceHandle(null);
+    publishFailure(updaterProblemFromError(diagnostic, 'install', version));
   };
 
   const onNativeInstallCompleted = (version: string) => {
@@ -581,6 +654,8 @@ export function createUpdaterMachine(
     restart,
     dismiss,
     adoptNativeInstallInProgress,
+    adoptNativeInstallSucceeded,
+    adoptNativeInstallFailed,
     onNativeInstallCompleted,
     onNativeInstallFailed
   };
@@ -682,7 +757,7 @@ export function followNativeUpdateInstall({
     }
   };
 
-  machine.adoptNativeInstallInProgress(targetVersion);
+  machine.adoptNativeInstallInProgress(targetInstallId, targetVersion);
 
   void listenProgress((payload) => {
     if (!active) return;
