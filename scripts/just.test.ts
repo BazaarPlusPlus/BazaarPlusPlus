@@ -7,8 +7,12 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import util from 'node:util';
 import { test } from 'vite-plus/test';
 import type { TestContext } from 'vite-plus/test';
-import { PRODUCTS, PROJECTS, SELF_CHECKED } from './workspace-topology.ts';
-import { gitEnvironment } from './git-command.ts';
+import {
+  PRODUCTS,
+  PROJECTS,
+  SELF_CHECKED
+} from './workspace/workspace-topology.ts';
+import { gitEnvironment } from './workspace/git-command.ts';
 import { runFixtureGit } from './test-support/git-fixture.ts';
 
 interface RecordedCall {
@@ -808,8 +812,10 @@ function hooksFixture(
   { real = false }: HooksFixtureOptions = {}
 ) {
   const f = fixture(t);
-  for (const file of ['install-hooks.ts', 'git-command.ts']) {
-    fs.mkdirSync(path.join(f.dir, 'scripts'), { recursive: true });
+  for (const file of ['install-hooks.ts', 'workspace/git-command.ts']) {
+    fs.mkdirSync(path.dirname(path.join(f.dir, 'scripts', file)), {
+      recursive: true
+    });
     fs.copyFileSync(
       path.join(root, 'scripts', file),
       path.join(f.dir, 'scripts', file)
@@ -876,11 +882,11 @@ if (args.join(' ') === 'rev-parse --path-format=absolute --git-common-dir') {
     );
     // Native Node cannot exec an extensionless Bash stub on Windows, so replace the Git boundary in this fixture.
     fs.renameSync(
-      path.join(f.dir, 'scripts/git-command.ts'),
-      path.join(f.dir, 'scripts/git-command.real.ts')
+      path.join(f.dir, 'scripts/workspace/git-command.ts'),
+      path.join(f.dir, 'scripts/workspace/git-command.real.ts')
     );
     fs.writeFileSync(
-      path.join(f.dir, 'scripts/git-command.ts'),
+      path.join(f.dir, 'scripts/workspace/git-command.ts'),
       `
 import { execFileSync } from 'node:child_process';
 export { gitEnvironment } from './git-command.real.ts';
@@ -1046,7 +1052,7 @@ test('hooks-install from a linked worktree uses the shared git hooks directory',
     'justfile',
     ...moduleFiles,
     'scripts/install-hooks.ts',
-    'scripts/git-command.ts',
+    'scripts/workspace/git-command.ts',
     'lefthook.yml'
   ]) {
     fs.mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true });

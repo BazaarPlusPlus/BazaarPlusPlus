@@ -8,8 +8,8 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
-import { cardArtDev } from '../scripts/card-art-dev.ts';
-import { APP_LINT_RULES, webFmt, webLint } from '../scripts/web-vite.ts';
+import { cardArtDev } from '../scripts/web/card-art-dev.ts';
+import { APP_LINT_RULES, webFmt, webLint } from '../scripts/web/web-vite.ts';
 
 export default defineConfig({
   test: { include: ['test/**/*.test.ts'] },

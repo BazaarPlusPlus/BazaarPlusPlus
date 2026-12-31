@@ -8,7 +8,7 @@ Current behavior, future work, historical material, and architectural rationale 
 
 - `AGENTS.md` is the entry map: it links every current topic. `GLOSSARY.md` holds installer vocabulary only.
 - Current behavior lives at `docs/*.md` and carries no frontmatter. Decisions live in `docs/adr/` and own rationale and consequences, not current mechanics. Plans are GitHub issues; retired material lives in Git history.
-- `bun run docs:check` (`scripts/checks/docs-check.ts`) checks three things: every path cited in backticks in `AGENTS.md`, `GLOSSARY.md`, `README.md`, and `docs/*.md` resolves to a file (ADRs may name retired code); every relative Markdown link in those files and in `docs/adr/` resolves; and `AGENTS.md` links every `docs/*.md` topic. The repo-wide [`docs-hygiene.test.ts`](../../../scripts/docs-hygiene.test.ts) checks that Markdown cites code by path and symbol, never by line number. Prose being true is not mechanically checkable and is not claimed.
+- `bun run docs:check` (`scripts/checks/docs-check.ts`) checks three things: every path cited in backticks in `AGENTS.md`, `GLOSSARY.md`, `README.md`, and `docs/*.md` resolves to a file (ADRs may name retired code); every relative Markdown link in those files and in `docs/adr/` resolves; and `AGENTS.md` links every `docs/*.md` topic. The repo-wide [`docs-hygiene.test.ts`](../../../scripts/workspace/docs-hygiene.test.ts) checks that Markdown cites code by path and symbol, never by line number. Prose being true is not mechanically checkable and is not claimed.
 
 ## Rejected Alternatives
 

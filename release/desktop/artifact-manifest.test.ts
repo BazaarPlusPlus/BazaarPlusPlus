@@ -272,9 +272,11 @@ test('gitStateForRoot ignores siblings but includes the shared release Git helpe
     const state = gitStateForRoot(installerDir);
     expect(state.dirty).toBe(false);
     expect(state.commit).toMatch(/^[0-9a-f]{40}$/);
-    fs.mkdirSync(path.join(fixtureRoot, 'scripts'));
+    fs.mkdirSync(path.join(fixtureRoot, 'scripts/workspace'), {
+      recursive: true
+    });
     fs.writeFileSync(
-      path.join(fixtureRoot, 'scripts/git-command.ts'),
+      path.join(fixtureRoot, 'scripts/workspace/git-command.ts'),
       '// release input\n'
     );
     expect(gitStateForRoot(installerDir).dirty).toBe(true);

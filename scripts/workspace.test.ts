@@ -18,7 +18,7 @@ import {
   projectionChanges,
   assertExternal,
   renderConfig
-} from './local-config.ts';
+} from './workspace/local-config.ts';
 import { doctor, pinnedToolVersions, staleDependencies } from './workspace.ts';
 
 function fixture(t: TestContext) {

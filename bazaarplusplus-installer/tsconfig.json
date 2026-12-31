@@ -1,5 +1,5 @@
 {
-  "extends": "../tsconfig.web.json",
+  "extends": "../scripts/web/tsconfig.web.json",
   "compilerOptions": {
     "types": ["node", "vite/client", "react", "react-dom"]
   },

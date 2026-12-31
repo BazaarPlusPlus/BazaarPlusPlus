@@ -9,7 +9,7 @@ import {
   lazyPlugins,
   searchForWorkspaceRoot
 } from 'vite-plus';
-import { APP_LINT_RULES, webFmt, webLint } from '../scripts/web-vite.ts';
+import { APP_LINT_RULES, webFmt, webLint } from '../scripts/web/web-vite.ts';
 
 const host = process.env.TAURI_DEV_HOST;
 const pkg = JSON.parse(readFileSync('package.json', 'utf-8')) as {

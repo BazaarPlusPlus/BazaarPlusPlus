@@ -436,7 +436,10 @@ test('an interrupted promotion is a packaging gate and is recovered before the n
 test('shared release Git helper changes invalidate the Payload input digest', () => {
   const data = fixture();
   const before = computePayloadInputs(data).digest;
-  const helper = path.join(data.workspaceRoot, 'scripts/git-command.ts');
+  const helper = path.join(
+    data.workspaceRoot,
+    'scripts/workspace/git-command.ts'
+  );
   write(helper, '// shared Git runner');
   const added = computePayloadInputs(data).digest;
   expect(added).not.toBe(before);

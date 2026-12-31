@@ -23,7 +23,7 @@ on:
       - '.github/workflows/codeql.yml'
       - '.github/codeql/**'
       - '.github/scripts/codeql-scope.ts'
-      - 'scripts/git-command.ts'
+      - 'scripts/workspace/git-command.ts'
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:

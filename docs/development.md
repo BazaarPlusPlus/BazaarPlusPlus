@@ -50,7 +50,7 @@ just mod::fetch macos online      # Windows 用 windows
 | --- | --- | --- |
 | just | 本仓库用 `just 1.58.0` 验证 | macOS `brew install just`；Windows `winget install --id Casey.Just --exact` |
 | 根发布工具、`packages/*`、installer、site、ui-docs | 根 `package.json` 的 `packageManager` 与 `engines`；installer 声明相同版本 | 根目录 `bun install --frozen-lockfile`；site 和 ui-docs 另需 `bun run playwright install chromium`（`site::e2e` 和 `ui-docs::test` 需要） |
-| server、bot | 与根 `package.json` 相同的 `packageManager` 与 `engines`，`scripts/workspace-topology.test.ts` 校验各处一致 | 各自目录 `bun install --frozen-lockfile` |
+| server、bot | 与根 `package.json` 相同的 `packageManager` 与 `engines`，`scripts/workspace/workspace-topology.test.ts` 校验各处一致 | 各自目录 `bun install --frozen-lockfile` |
 | mod | `bazaarplusplus-mod/global.json`；快照锁指向的游戏程序集，见[游戏程序集](#游戏程序集) | .NET restore |
 | installer Rust | `bazaarplusplus-installer/rust-toolchain.toml`；[Tauri 系统依赖](https://tauri.app/start/prerequisites/) | locked Cargo |
 | analyzer | `bazaarplusplus-analyzer/.python-version`、uv | analyzer 目录 `uv sync --locked` |
@@ -60,15 +60,15 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 
 ### 根工具
 
-根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）、`vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式）和 `vitest.config.ts`（测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）、`packages/ui` 和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。
+根工具是 `release/`、`scripts/`、`.github/scripts/`、`design/`、`bazaarplusplus-mod/scripts/` 和 `.agents/skills/*/scripts/` 里的 TypeScript。它们共用根目录的一套工具链：`tsconfig.json`（严格类型检查）和 `vite.config.ts`（`lint` 块拦住绕过类型检查的写法，`fmt` 块管格式，`test` 块定义测试项目）。根目录的 lint 和格式化覆盖除各 `bazaarplusplus-*` 项目（`bazaarplusplus-mod/scripts/` 除外）、`packages/ui` 和 Markdown 以外的所有文件，包括 `design/`。门禁是 `just commands-check` 和 `just release::test`。
 
 项目自己的脚本留在项目里，用项目的门禁，例如 installer 的 `scripts/`：Bun 也直接运行它们，所以 `bazaarplusplus-installer/scripts/tsconfig.json` 继承根目录的编译选项。`bazaarplusplus-mod/scripts/` 是现有 mod 驱动脚本的例外，新增跨项目 TypeScript 脚本放在根目录的 `scripts/` 或 `release/`，不放入 C#/.NET 项目目录。
 
-根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项，只有忽略路径不同。选项写在三处：`scripts/web-vite.ts` 的 `webFmt`（packages/ui、installer、site、ui-docs 共用）、根 `vite.config.ts` 的 `fmt` 块、server 与 bot 的 `.oxfmtrc.json`。`scripts/workspace-topology.test.ts` 检查三处的格式选项是否一致。
+根工具、packages/ui、installer、site 和 ui-docs 用 Vite+（`vp`）：`vp check` 一次跑格式、lint 和类型检查，`vp test` 跑 Vitest，`vp build` 构建，`vp pack` 打包 `@bazaarplusplus/ui`；oxlint 和 oxfmt 的版本由 `vite-plus` 固定。server 与 bot 仍直接用 oxlint、oxfmt 和 Vitest 4，因为 `@cloudflare/vitest-pool-workers` 还不支持 Vite+ 自带的 Vitest 5（[ADR 0017](adr/0017-vite-plus.md)）。各项目使用同一组格式选项，只有忽略路径不同。选项写在三处：`scripts/web/web-vite.ts` 的 `webFmt`（packages/ui、installer、site、ui-docs 共用）、根 `vite.config.ts` 的 `fmt` 块、server 与 bot 的 `.oxfmtrc.json`。`scripts/workspace/workspace-topology.test.ts` 检查三处的格式选项是否一致。
 
 - Bun 直接运行 `.ts` 文件，没有单独的构建步骤，语法与 import 约束由根 `tsconfig.json` 与 `vite.config.ts` 强制。
 - 新脚本按用途放：发布模块放 `release/`，开发者工具和共享 helper 放 `scripts/`（Android 设备工具在 `scripts/android/`，开发维护脚本在 `scripts/dev/`），只给 CI 用的放 `.github/scripts/`。测试和模块放在同一目录，命名为 `<模块>.test.ts`。
-- recipe、构建文件和 workflow 按路径启动脚本。`scripts/script-references.test.ts` 检查这些路径是否存在。脚本改名或移动时，同步更新调用方。
+- recipe、构建文件和 workflow 按路径启动脚本。`scripts/workspace/script-references.test.ts` 检查这些路径是否存在。脚本改名或移动时，同步更新调用方。
 
 ## 验证
 
@@ -102,7 +102,7 @@ Android App 的 `android::ci` 在同一次 Gradle 调用中完成 `check` 和 `t
 
 成员（`author_association` 为 OWNER、MEMBER 或 COLLABORATOR）的 PR 通常由本地验证。改动 `bazaarplusplus-ios/` 时仍运行 `ios` 检查，其中的 Markdown 和 just 文件还会触发根工具检查。改动命中 `.github/scripts/checks-scope.ts` 的 `CONTRACT_BOUNDARY_PREFIXES` 时，云端仍在 Ubuntu 运行 `release` 工具检查。修改 `VERSION` 的发布 PR 全量验证。Dependabot、自动化和外部贡献者的 PR 按改动范围选择项目。
 
-`Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。任何项目的 Markdown 改动都选择根工具，由 `scripts/docs-hygiene.test.ts` 检查链接、锚点和行号引用；`mod-macos` 在 `ubuntu-latest` 上使用 macOS 游戏快照执行检查，包括 Mod 自己的文档约束测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 `mod-macos` 的链接与路径引用检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
+`Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。任何项目的 Markdown 改动都选择根工具，由 `scripts/workspace/docs-hygiene.test.ts` 检查链接、锚点和行号引用；`mod-macos` 在 `ubuntu-latest` 上使用 macOS 游戏快照执行检查，包括 Mod 自己的文档约束测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 `mod-macos` 的链接与路径引用检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
 
 staging/ptr 的 CompatCheck 编译只在 Snapshot Lock 更新、手动检查和桌面发布前执行；墙钟性能测试只在手动检查和桌面发布前执行，退出日常云端门禁。手动入口可按 scope/platform 显式选择平台并执行扩展检查，生成 `Manual checks (<scope>/<platform>)`，不能替代 PR 的 `Checks summary`。不可靠 diff 的自动运行保守补齐双平台及兼容检查。安全扫描（`codeql.yml`）由 `.github/scripts/codeql-scope.ts` 按改动语言独立裁剪，汇总为 `CodeQL summary` 门禁，每周定时全量扫描两种语言；`dependency-review.yml` 独立运行，不参与范围裁剪。
 

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runGit } from '../../scripts/git-command.ts';
+import { runGit } from '../../scripts/workspace/git-command.ts';
 import { tauriPlatform } from '../release-platforms.ts';
 import type {
   ReleasePlatformKey,
@@ -107,7 +107,7 @@ export const RELEASE_SOURCE_PATHS = [
   '.',
   '../VERSION',
   '../release',
-  '../scripts/git-command.ts',
+  '../scripts/workspace/git-command.ts',
   '../packages/ui/catalog.ts',
   '../packages/ui/src/catalog/index.ts',
   '../packages/ui/src/catalog/contract.json',

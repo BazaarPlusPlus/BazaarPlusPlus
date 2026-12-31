@@ -41,7 +41,7 @@ export interface CodeQLSummaryResult {
 const FULL_CODEQL_INPUTS = new Set([
   '.github/workflows/codeql.yml',
   '.github/scripts/codeql-scope.ts',
-  'scripts/git-command.ts'
+  'scripts/workspace/git-command.ts'
 ]);
 
 const JS_TS_FILE = /\.(?:[cm]?[jt]sx?|html?)$/i;

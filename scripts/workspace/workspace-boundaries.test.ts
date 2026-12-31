@@ -12,7 +12,7 @@ import {
   covers
 } from './workspace-topology.ts';
 
-const root = path.resolve(import.meta.dirname, '..');
+const root = path.resolve(import.meta.dirname, '../..');
 const tracked = runGit(['ls-files', '-z'], { cwd: root })
   .split('\0')
   .filter((file) => file && fs.existsSync(path.join(root, file)));

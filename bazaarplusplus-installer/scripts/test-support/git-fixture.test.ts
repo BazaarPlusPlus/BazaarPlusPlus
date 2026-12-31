@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { gitEnvironment } from '../../../scripts/git-command.ts';
+import { gitEnvironment } from '../../../scripts/workspace/git-command.ts';
 import { runFixtureGit } from '../../../scripts/test-support/git-fixture.ts';
 
 function directorySnapshot(directory: string): string {

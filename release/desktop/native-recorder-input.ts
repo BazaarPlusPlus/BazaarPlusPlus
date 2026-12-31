@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { runGit } from '../../scripts/git-command.ts';
+import { runGit } from '../../scripts/workspace/git-command.ts';
 import type { TauriBuildPlatform } from '../release-platforms.ts';
 
 export type NativeArtifactKind = 'file' | 'directory';

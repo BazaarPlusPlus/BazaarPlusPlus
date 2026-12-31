@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { test } from 'vite-plus/test';
 import type { TestContext } from 'vite-plus/test';
-import { runGit } from './git-command.ts';
+import { runGit } from './workspace/git-command.ts';
 import type { VerificationResult } from './verify.ts';
 
 const runner = path.join(import.meta.dirname, 'verify.ts');

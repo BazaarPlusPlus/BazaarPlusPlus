@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite-plus';
-import { webFmt, webLint } from '../../scripts/web-vite.ts';
+import { webFmt, webLint } from '../../scripts/web/web-vite.ts';
 
 export default defineConfig({
   pack: {
