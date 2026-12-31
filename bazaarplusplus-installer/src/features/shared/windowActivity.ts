@@ -2,6 +2,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
+import type { MainWindowBootState } from '../../types/generated/commands';
 
 /** A WebView hidden to the tray may omit `visibilitychange`, so Rust emits `HIDDEN_EVENT`. */
 export const MAIN_WINDOW_HIDDEN_EVENT = 'main-window-hidden';
@@ -86,22 +87,10 @@ export function observeWindowHidden(onHidden: () => void): () => void {
   };
 }
 
-let skipStartupUpdateCheckOnBoot = false;
-let installedUpdateVersionBoot: string | null = null;
-let trayRestoredStreamReadOnly = false;
 let routeSyncSequence = 0;
-
-function createDocumentId(): string {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return crypto.randomUUID();
-  }
-  return `doc-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
-const documentId = createDocumentId();
+let bootStatePromise: Promise<MainWindowBootState | null> | null = null;
+let cachedBootState: MainWindowBootState | null = null;
+let streamReadOnlyCleared = false;
 
 export function currentWindowGeneration(): number {
   if (typeof window === 'undefined') return 1;
@@ -111,37 +100,51 @@ export function currentWindowGeneration(): number {
     : 1;
 }
 
-export function currentDocumentId(): string {
-  return documentId;
-}
-
 export function nextRouteSyncSequence(): number {
   routeSyncSequence += 1;
   return routeSyncSequence;
 }
 
-/** Announce a new JS document instance so Rust evicts any orphaned leases from a prior reload. */
-export function registerMainWindowDocument(): void {
-  if (!hasTauriRuntime()) return;
-  void commandClient
-    .beginMainWindowDocument(currentWindowGeneration(), documentId)
-    .catch(() => undefined);
+/** Register this JS document with Rust and fetch live process boot state (survives reloads). */
+export function registerMainWindowDocument(): Promise<MainWindowBootState | null> {
+  if (!hasTauriRuntime()) return Promise.resolve(null);
+  bootStatePromise ??= commandClient
+    .beginMainWindowDocument(currentWindowGeneration())
+    .then((state) => {
+      cachedBootState = streamReadOnlyCleared
+        ? { ...state, streamReadOnlyOnMount: false }
+        : state;
+      return cachedBootState;
+    })
+    .catch(() => null);
+  return bootStatePromise;
 }
 
-export function shouldSkipStartupUpdateCheck(): boolean {
-  return skipStartupUpdateCheckOnBoot;
+export function awaitMainWindowBootState(): Promise<MainWindowBootState | null> {
+  if (!hasTauriRuntime()) return Promise.resolve(null);
+  if (cachedBootState !== null) return Promise.resolve(cachedBootState);
+  return registerMainWindowDocument().then((state) =>
+    state ? cachedBootState : null
+  );
 }
 
 export function installedUpdateVersionOnBoot(): string | null {
-  return installedUpdateVersionBoot;
-}
-
-export function isTrayRestoredStreamReadOnly(): boolean {
-  return trayRestoredStreamReadOnly;
+  return cachedBootState?.installedUpdateVersion ?? null;
 }
 
 export function clearTrayRestoredStreamReadOnly(): void {
-  trayRestoredStreamReadOnly = false;
+  streamReadOnlyCleared = true;
+  if (cachedBootState) {
+    cachedBootState = { ...cachedBootState, streamReadOnlyOnMount: false };
+  }
+}
+
+/** Test-only reset for module-level boot state cache. */
+export function resetMainWindowBootStateForTest(): void {
+  bootStatePromise = null;
+  cachedBootState = null;
+  streamReadOnlyCleared = false;
+  routeSyncSequence = 0;
 }
 
 function releaseLeaseWithRetry(leaseId: number, attempt = 0): void {
@@ -160,10 +163,12 @@ export async function acquireMainWindowKeepMountedLease(): Promise<
   (() => void) | null
 > {
   if (!hasTauriRuntime()) return () => undefined;
+  const boot = await awaitMainWindowBootState();
+  if (!boot) return null;
   try {
     const leaseId = await commandClient.acquireMainWindowKeepMounted(
       currentWindowGeneration(),
-      documentId
+      boot.documentId
     );
     let releaseRequested = false;
     return () => {
@@ -176,24 +181,14 @@ export async function acquireMainWindowKeepMountedLease(): Promise<
   }
 }
 
-/** Apply the one-shot restore state injected by Rust when recreating the main window from the tray. */
+/** Apply the one-shot route/history seed injected by Rust when recreating the main window. */
 export function restoreTrayRoute(): boolean {
-  skipStartupUpdateCheckOnBoot = false;
-  installedUpdateVersionBoot = null;
-  trayRestoredStreamReadOnly = false;
   if (typeof window === 'undefined') return false;
   const state = window.__BPP_RESTORE_STATE__;
   delete window.__BPP_RESTORE_STATE__;
   if (!state || typeof state !== 'object') {
     return false;
   }
-  skipStartupUpdateCheckOnBoot = state.skipStartupUpdateCheck;
-  installedUpdateVersionBoot =
-    typeof state.installedUpdateVersion === 'string' &&
-    state.installedUpdateVersion.length > 0
-      ? state.installedUpdateVersion
-      : null;
-  trayRestoredStreamReadOnly = state.streamReadOnlyOnMount;
 
   const route = state.route;
   if (

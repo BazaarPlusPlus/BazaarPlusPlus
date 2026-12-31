@@ -71,7 +71,11 @@ pub fn run() {
         )
         .manage(TrayMenuState::default())
         .manage(crate::main_window::MainWindowState::default())
+        .manage(crate::commands::updater::AppUpdaterState::default())
         .plugin(tauri_plugin_opener::init())
+        .on_page_load(|webview, payload| {
+            crate::main_window::handle_page_load(webview, payload);
+        })
         .setup(|app| {
             #[cfg(target_os = "windows")]
             {

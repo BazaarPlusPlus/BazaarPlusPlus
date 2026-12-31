@@ -20,7 +20,7 @@ if (!windows && hasTauriRuntime()) {
   document.documentElement.dataset.bppTitlebar = 'overlay';
 }
 restoreTrayRoute();
-registerMainWindowDocument();
+void registerMainWindowDocument();
 
 function BootMarker() {
   useLayoutEffect(() => {

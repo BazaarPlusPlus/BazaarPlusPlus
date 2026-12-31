@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hasTauriRuntime } from '../../api/runtime';
+import { awaitMainWindowBootState } from '../shared/windowActivity';
 import {
   claimStartupCheck,
   createUpdaterMachine,
@@ -24,8 +25,17 @@ export function useUpdaterState(): UpdaterController {
 
   useEffect(() => {
     if (!hasTauriRuntime()) return;
-    if (!claimStartupCheck()) return;
-    void machine.checkNow({ silent: true });
+    let active = true;
+    void awaitMainWindowBootState().then((boot) => {
+      if (!active) return;
+      const skip =
+        boot === null || boot.skipStartupUpdateCheck || boot.updaterInProgress;
+      if (!claimStartupCheck(skip)) return;
+      void machine.checkNow({ silent: true });
+    });
+    return () => {
+      active = false;
+    };
   }, [machine]);
 
   const { phase } = snapshot;

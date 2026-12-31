@@ -1,4 +1,5 @@
-import { check, type Update } from '@tauri-apps/plugin-updater';
+import { listen } from '@tauri-apps/api/event';
+import type { DownloadEvent, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import {
   DOWNLOAD_PLATFORM_KEYS,
@@ -9,20 +10,83 @@ import { hasTauriRuntime } from '../../api/runtime';
 import { isWindowsPlatform } from '../shared/platform';
 import {
   acquireMainWindowKeepMountedLease,
+  awaitMainWindowBootState,
   currentWindowGeneration,
-  installedUpdateVersionOnBoot,
-  shouldSkipStartupUpdateCheck
+  installedUpdateVersionOnBoot
 } from '../shared/windowActivity';
 import {
   updaterProblemFromError,
   type UpdaterProblem
 } from './updaterProblems';
 
+const UPDATER_PROGRESS_EVENT = 'app-updater-progress';
+
+type NativeUpdateProgressPayload = {
+  handleId: number;
+  event: DownloadEvent;
+};
+
 /** The native updater requires the same handle returned by `check()`. */
 export type UpdateHandle = Pick<
   Update,
   'version' | 'body' | 'rawJson' | 'downloadAndInstall' | 'close'
->;
+> & {
+  alreadyInstalled?: boolean;
+};
+
+function parseRawManifest(rawJson: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
+  const available = await commandClient.checkAppUpdate();
+  if (!available) return null;
+  const { handleId, version, body, rawJson, alreadyInstalled } = available;
+  return {
+    version,
+    body: body ?? undefined,
+    rawJson: parseRawManifest(rawJson),
+    alreadyInstalled,
+    downloadAndInstall: async (onEvent) => {
+      const boot = await awaitMainWindowBootState();
+      if (!boot) {
+        throw new Error('main window is closing or stale');
+      }
+      let unlisten: (() => void) | undefined;
+      if (onEvent) {
+        unlisten = await listen<NativeUpdateProgressPayload>(
+          UPDATER_PROGRESS_EVENT,
+          ({ payload }) => {
+            if (payload.handleId === handleId) {
+              onEvent(payload.event);
+            }
+          }
+        );
+      }
+      try {
+        await commandClient.installAppUpdate(
+          currentWindowGeneration(),
+          boot.documentId,
+          handleId
+        );
+      } finally {
+        unlisten?.();
+      }
+    },
+    close: async () => {
+      if (handleId > 0) {
+        await commandClient.dismissAppUpdate(handleId);
+      }
+    }
+  };
+}
 
 export type UpdateCheckResult =
   | { status: 'preview' }
@@ -49,7 +113,7 @@ export type UpdaterImpl = {
 };
 
 export const tauriUpdaterImpl: UpdaterImpl = {
-  check: () => check(),
+  check: nativeCheckUpdate,
   relaunch: () => relaunch(),
   hasRuntime: hasTauriRuntime,
   isWindows: isWindowsPlatform,
@@ -276,7 +340,10 @@ export function createUpdaterMachine(
           notes: result.notes,
           mainlandDownloadUrl: result.mainlandDownloadUrl
         };
-        if (currentInstalledVersion() === result.version) {
+        if (
+          result.update.alreadyInstalled ||
+          currentInstalledVersion() === result.version
+        ) {
           void result.update.close().catch(() => undefined);
           replaceHandle(null);
           if (silent) {
@@ -438,8 +505,8 @@ export function createUpdaterMachine(
 // and skip re-checking when the main window is recreated from the tray.
 let startupCheckClaimed = false;
 
-export function claimStartupCheck(): boolean {
-  if (shouldSkipStartupUpdateCheck()) {
+export function claimStartupCheck(skipFromBoot = false): boolean {
+  if (skipFromBoot) {
     startupCheckClaimed = true;
     return false;
   }

@@ -19,8 +19,8 @@ import {
 import { ToastProvider, useToast } from '../components/ui/Toast';
 import { presentUpdaterProblem } from '../features/about/updaterProblems';
 import {
+  awaitMainWindowBootState,
   clearTrayRestoredStreamReadOnly,
-  currentDocumentId,
   currentWindowGeneration,
   nextRouteSyncSequence
 } from '../features/shared/windowActivity';
@@ -69,15 +69,19 @@ function GlobalShellContent() {
     }
     if (!hasTauriRuntime()) return;
     const generation = currentWindowGeneration();
-    void commandClient
-      .syncMainWindowRoute(
-        generation,
-        currentDocumentId(),
-        nextRouteSyncSequence(),
-        currentRoute,
-        historySearch
-      )
-      .catch(() => undefined);
+    const seq = nextRouteSyncSequence();
+    void awaitMainWindowBootState().then((boot) => {
+      if (!boot) return;
+      return commandClient
+        .syncMainWindowRoute(
+          generation,
+          boot.documentId,
+          seq,
+          currentRoute,
+          historySearch
+        )
+        .catch(() => undefined);
+    });
   }, [currentRoute, historySearch, location.pathname]);
 
   useEffect(() => {

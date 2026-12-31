@@ -37,11 +37,20 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
   return {
     getAppBootstrap: async () => fallbackBootstrap,
     setAppLocale: async () => null,
-    beginMainWindowDocument: async () => null,
+    beginMainWindowDocument: async () => ({
+      documentId: 1,
+      skipStartupUpdateCheck: false,
+      installedUpdateVersion: null,
+      streamReadOnlyOnMount: false,
+      updaterInProgress: false
+    }),
     syncMainWindowRoute: async () => null,
     acquireMainWindowKeepMounted: async () => 1,
     releaseMainWindowKeepMounted: async () => null,
     markStartupUpdateCheckSettled: async () => null,
+    checkAppUpdate: async () => null,
+    dismissAppUpdate: async () => null,
+    installAppUpdate: async () => null,
     getInstallState: async () => emptyInstallState,
     chooseGameDirectory: async () => ({ game_path: null }),
     installMod: (...args) => native.installMod(...args),

@@ -11,18 +11,17 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { hasTauriRuntime } from '../../api/runtime';
 import {
   acquireMainWindowKeepMountedLease,
+  awaitMainWindowBootState,
   clearTrayRestoredStreamReadOnly,
-  currentDocumentId,
   currentWindowGeneration,
   installedUpdateVersionOnBoot,
-  isTrayRestoredStreamReadOnly,
   MAIN_WINDOW_HIDDEN_EVENT,
   nextRouteSyncSequence,
   observeWindowHidden,
   observeWindowResume,
   registerMainWindowDocument,
-  restoreTrayRoute,
-  shouldSkipStartupUpdateCheck
+  resetMainWindowBootStateForTest,
+  restoreTrayRoute
 } from './windowActivity';
 
 const windowApi = vi.hoisted(() => ({ onFocusChanged: vi.fn() }));
@@ -202,26 +201,21 @@ describe('tray route restoration and leases', () => {
     delete window.__BPP_WINDOW_GENERATION__;
     window.sessionStorage.clear();
     window.history.replaceState(null, '', '/');
+    resetMainWindowBootStateForTest();
     restoreTrayRoute();
   });
 
-  it('applies route, historySearch location state, and one-shot flags for BrowserRouter', () => {
+  it('applies one-shot route and historySearch location state for BrowserRouter', () => {
     window.__BPP_WINDOW_GENERATION__ = 4;
     window.__BPP_RESTORE_STATE__ = {
       route: '/history/run-42?tab=battles#summary',
-      historySearch: '?hero=Mak&page=3',
-      skipStartupUpdateCheck: true,
-      installedUpdateVersion: '7.1.0',
-      streamReadOnlyOnMount: true
+      historySearch: '?hero=Mak&page=3'
     };
     expect(currentWindowGeneration()).toBe(4);
     expect(restoreTrayRoute()).toBe(true);
     expect(window.location.pathname).toBe('/history/run-42');
     expect(window.location.search).toBe('?tab=battles');
     expect(window.location.hash).toBe('#summary');
-    expect(shouldSkipStartupUpdateCheck()).toBe(true);
-    expect(installedUpdateVersionOnBoot()).toBe('7.1.0');
-    expect(isTrayRestoredStreamReadOnly()).toBe(true);
     expect(window.__BPP_RESTORE_STATE__).toBeUndefined();
 
     (
@@ -253,11 +247,7 @@ describe('tray route restoration and leases', () => {
       container.remove();
     }
 
-    clearTrayRestoredStreamReadOnly();
-    expect(isTrayRestoredStreamReadOnly()).toBe(false);
     expect(restoreTrayRoute()).toBe(false);
-    expect(shouldSkipStartupUpdateCheck()).toBe(false);
-    expect(installedUpdateVersionOnBoot()).toBeNull();
   });
 
   it.each(['', 'stream', '//evil.example/x', 'https://evil.example/x'])(
@@ -266,10 +256,7 @@ describe('tray route restoration and leases', () => {
       window.history.replaceState(null, '', '/');
       window.__BPP_RESTORE_STATE__ = {
         route,
-        historySearch: null,
-        skipStartupUpdateCheck: false,
-        installedUpdateVersion: null,
-        streamReadOnlyOnMount: false
+        historySearch: null
       };
       expect(restoreTrayRoute()).toBe(false);
       expect(window.location.pathname).toBe('/');
@@ -277,14 +264,31 @@ describe('tray route restoration and leases', () => {
     }
   );
 
-  it('registers the document instance and increments per-document route sequences', () => {
+  it('registers ordered document boot state from Rust, clears stream read-only on leave, and increments sequences', async () => {
     vi.mocked(hasTauriRuntime).mockReturnValue(true);
     window.__BPP_WINDOW_GENERATION__ = 6;
-    commandApi.beginMainWindowDocument.mockResolvedValueOnce(null);
-    registerMainWindowDocument();
-    expect(commandApi.beginMainWindowDocument).toHaveBeenCalledWith(
-      6,
-      currentDocumentId()
+    commandApi.beginMainWindowDocument.mockResolvedValueOnce({
+      documentId: 12,
+      skipStartupUpdateCheck: true,
+      installedUpdateVersion: '7.2.0',
+      streamReadOnlyOnMount: true,
+      updaterInProgress: false
+    });
+    const boot = await registerMainWindowDocument();
+    expect(commandApi.beginMainWindowDocument).toHaveBeenCalledOnce();
+    expect(commandApi.beginMainWindowDocument).toHaveBeenCalledWith(6);
+    expect(boot).toEqual({
+      documentId: 12,
+      skipStartupUpdateCheck: true,
+      installedUpdateVersion: '7.2.0',
+      streamReadOnlyOnMount: true,
+      updaterInProgress: false
+    });
+    expect(installedUpdateVersionOnBoot()).toBe('7.2.0');
+
+    clearTrayRestoredStreamReadOnly();
+    expect((await awaitMainWindowBootState())?.streamReadOnlyOnMount).toBe(
+      false
     );
 
     const first = nextRouteSyncSequence();
@@ -306,10 +310,7 @@ describe('tray route restoration and leases', () => {
     const generation = 3;
     const payload = JSON.stringify({
       route: '/stream',
-      historySearch: null,
-      skipStartupUpdateCheck: true,
-      installedUpdateVersion: '7.0.0',
-      streamReadOnlyOnMount: true
+      historySearch: null
     });
     const script = template
       .replace('/*__BPP_GEN__*/ 0', String(generation))
@@ -350,10 +351,9 @@ describe('tray route restoration and leases', () => {
     topWindow.top = topWindow;
     run(topWindow);
     expect(topWindow.__BPP_WINDOW_GENERATION__).toBe(3);
-    expect(topWindow.__BPP_RESTORE_STATE__).toMatchObject({
+    expect(topWindow.__BPP_RESTORE_STATE__).toEqual({
       route: '/stream',
-      installedUpdateVersion: '7.0.0',
-      streamReadOnlyOnMount: true
+      historySearch: null
     });
     delete topWindow.__BPP_RESTORE_STATE__;
     run(topWindow);
@@ -375,8 +375,9 @@ describe('tray route restoration and leases', () => {
     noStorageWindow.top = noStorageWindow;
     run(noStorageWindow);
     expect(noStorageWindow.__BPP_WINDOW_GENERATION__).toBe(3);
-    expect(noStorageWindow.__BPP_RESTORE_STATE__).toMatchObject({
-      route: '/stream'
+    expect(noStorageWindow.__BPP_RESTORE_STATE__).toEqual({
+      route: '/stream',
+      historySearch: null
     });
     delete noStorageWindow.__BPP_RESTORE_STATE__;
     run(noStorageWindow);
@@ -384,20 +385,24 @@ describe('tray route restoration and leases', () => {
     expect(noStorageWindow.__BPP_RESTORE_STATE__).toBeUndefined();
   });
 
-  it('acquires leases with document id, retries release IPC on failure, and returns null on rejection', async () => {
+  it('acquires leases with Rust document id, retries release IPC on failure, and returns null when registration or lease fails', async () => {
     vi.useFakeTimers();
     vi.mocked(hasTauriRuntime).mockReturnValue(true);
     window.__BPP_WINDOW_GENERATION__ = 5;
+    commandApi.beginMainWindowDocument.mockResolvedValueOnce({
+      documentId: 17,
+      skipStartupUpdateCheck: false,
+      installedUpdateVersion: null,
+      streamReadOnlyOnMount: false,
+      updaterInProgress: false
+    });
     commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(99);
     commandApi.releaseMainWindowKeepMounted
       .mockRejectedValueOnce(new Error('transient ipc failure'))
       .mockResolvedValueOnce(null);
 
     const release = await acquireMainWindowKeepMountedLease();
-    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(
-      5,
-      currentDocumentId()
-    );
+    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(5, 17);
     expect(release).not.toBeNull();
     release?.();
     release?.();
@@ -411,6 +416,13 @@ describe('tray route restoration and leases', () => {
 
     commandApi.acquireMainWindowKeepMounted.mockRejectedValueOnce(
       new Error('main window is closing or stale')
+    );
+    await expect(acquireMainWindowKeepMountedLease()).resolves.toBeNull();
+
+    // Failed document registration also rejects lease acquisition cleanly.
+    resetMainWindowBootStateForTest();
+    commandApi.beginMainWindowDocument.mockRejectedValueOnce(
+      new Error('main window is closing')
     );
     await expect(acquireMainWindowKeepMountedLease()).resolves.toBeNull();
   });

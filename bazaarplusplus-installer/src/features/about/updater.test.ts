@@ -571,44 +571,37 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
     await restored.machine.checkNow();
     expect(restored.snapshot().phase).toBe('ready-to-restart');
     expect(restored.snapshot().version).toBe('7.2.0');
+
+    // Also covers reloading mid-download when Rust later marks the update alreadyInstalled.
+    const nativeAlready = harness(
+      fakeImpl({
+        check: async () =>
+          fakeUpdate({ version: '7.2.0', alreadyInstalled: true })
+      })
+    );
+    await nativeAlready.machine.checkNow({ silent: true });
+    expect(nativeAlready.snapshot().phase).toBe('idle');
+    await nativeAlready.machine.checkNow();
+    expect(nativeAlready.snapshot().phase).toBe('ready-to-restart');
   });
 });
 
 describe('claimStartupCheck', () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.resetModules();
   });
 
-  it('skips startup checks when the restored tray launch state marks startup checks settled', async () => {
-    vi.stubGlobal('window', {
-      __BPP_RESTORE_STATE__: {
-        route: '/',
-        historySearch: null,
-        skipStartupUpdateCheck: true,
-        installedUpdateVersion: null,
-        streamReadOnlyOnMount: false
-      },
-      location: { pathname: '/', search: '', hash: '' },
-      history: { replaceState: vi.fn() }
-    });
+  it('skips startup checks when Rust boot state reports startup checks settled or updater in progress', async () => {
     vi.resetModules();
-    const { restoreTrayRoute } = await import('../shared/windowActivity');
     const { claimStartupCheck } = await import('./updater');
-    restoreTrayRoute();
-    expect(claimStartupCheck()).toBe(false);
+    expect(claimStartupCheck(true)).toBe(false);
+    expect(claimStartupCheck(false)).toBe(false);
   });
 
-  it('claims once per fresh launch when the startup check has not settled', async () => {
-    vi.stubGlobal('window', {
-      location: { pathname: '/', search: '', hash: '' },
-      history: { replaceState: vi.fn() }
-    });
+  it('claims once per fresh launch when Rust boot state has not settled startup checks', async () => {
     vi.resetModules();
-    const { restoreTrayRoute } = await import('../shared/windowActivity');
     const { claimStartupCheck } = await import('./updater');
-    restoreTrayRoute();
-    expect(claimStartupCheck()).toBe(true);
-    expect(claimStartupCheck()).toBe(false);
+    expect(claimStartupCheck(false)).toBe(true);
+    expect(claimStartupCheck(false)).toBe(false);
   });
 });
