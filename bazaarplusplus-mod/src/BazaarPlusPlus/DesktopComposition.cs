@@ -53,6 +53,7 @@ using BazaarPlusPlus.GameInterop.VoiceSubtitles;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using BazaarPlusPlus.Mobile;
 using BazaarPlusPlus.Mobile.Previews;
@@ -69,6 +70,8 @@ namespace BazaarPlusPlus;
 
 internal sealed class DesktopComposition : IDisposable
 {
+    internal EnvironmentIntegrityMonitor? Integrity { get; set; }
+
     private readonly CoreComposition _core;
     private readonly BppStaticCardMapProvider _staticCardMapProvider = new();
     private readonly GameDataDayTierResolver _dayTierResolver = new GameDataDayTierResolver(

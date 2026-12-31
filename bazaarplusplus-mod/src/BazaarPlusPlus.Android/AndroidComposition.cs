@@ -25,6 +25,7 @@ using BazaarPlusPlus.Game.RunLogging;
 using BazaarPlusPlus.Game.RunSkillImpact;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.ReleaseManifest;
 using BazaarPlusPlus.Infrastructure.RemoteEmbeddedCatalog;
 using BazaarPlusPlus.Mobile.LiveBuild;
@@ -42,6 +43,8 @@ namespace BazaarPlusPlus.Android;
 
 internal sealed class AndroidComposition
 {
+    internal EnvironmentIntegrityMonitor? Integrity { get; set; }
+
     private static readonly TimeSpan PauseFlushTimeout = TimeSpan.FromMilliseconds(500);
 
     // The Data Root is on FUSE external storage. DELETE keeps the database in one file for adb

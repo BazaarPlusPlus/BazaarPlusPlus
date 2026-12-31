@@ -16,6 +16,7 @@ using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile;
@@ -254,6 +255,11 @@ internal sealed class AndroidHostRuntime
             );
             StartInteraction(settings, launch);
         }
+        var integrity = new EnvironmentIntegrityMonitor(
+            AndroidIntegrity.Create(harmony.Id, version, _devLogin != null)
+        );
+        if (_composition != null)
+            _composition.Integrity = integrity;
         _nextSummaryAt = Environment.TickCount64 + SummaryIntervalMs;
     }
 

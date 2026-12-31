@@ -120,4 +120,11 @@
       CopyToOutputDirectory="PreserveNewest"
     />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/IntegrityInventory.cs" Link="IntegrityInventory.cs" />
+    <EmbeddedResource
+      Include="../../../release/payload.json"
+      LogicalName="Integrity.payload.json"
+    />
+  </ItemGroup>
 </Project>
