@@ -7,6 +7,7 @@ using BazaarPlusPlus.Game.CollectionPanel.Sources;
 using BazaarPlusPlus.Game.CollectionPanel.Ui;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
 namespace CollectionViewStates.Tests;
@@ -63,9 +64,9 @@ public sealed class CollectionViewStateTests
         state.BeginCatalogLoad();
         state.ToggleSearch();
         state.SetSearchQuery("hook");
-        L.Reset();
         try
         {
+            L.Reset();
             state.ResetForDispose();
         }
         finally
@@ -82,17 +83,15 @@ public sealed class CollectionViewStateTests
     [Fact]
     public void Text_resolve_throws_when_L_is_not_installed()
     {
-        L.Reset();
-        var threw = false;
         try
         {
-            _ = CollectionPanelText.Title();
+            L.Reset();
+            Assert.Throws<InvalidOperationException>(() => CollectionPanelText.Title());
         }
-        catch (InvalidOperationException)
+        finally
         {
-            threw = true;
+            LocalizationTestBootstrap.Install();
         }
-        AssertTrue(threw, "L.Resolve must throw when L is not installed (no English fallback).");
     }
 
     [Fact]

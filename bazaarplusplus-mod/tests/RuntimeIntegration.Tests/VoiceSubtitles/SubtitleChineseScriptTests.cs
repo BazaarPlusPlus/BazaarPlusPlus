@@ -3,6 +3,7 @@
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Game.VoiceSubtitles;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
 namespace VoiceSubtitles.Tests;
@@ -31,7 +32,7 @@ public sealed class SubtitleChineseScriptTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 
@@ -54,7 +55,7 @@ public sealed class SubtitleChineseScriptTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 
@@ -84,7 +85,7 @@ public sealed class SubtitleChineseScriptTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 
@@ -107,7 +108,7 @@ public sealed class SubtitleChineseScriptTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 

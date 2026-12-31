@@ -14,6 +14,7 @@ using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Ui;
+using BazaarPlusPlus.Tests;
 using BazaarPlusPlus.TestSupport;
 using UnityEngine;
 using Xunit;
@@ -26,7 +27,7 @@ public sealed class TouchGraphicsTests : IDisposable
 
     public void Dispose()
     {
-        L.Reset();
+        LocalizationTestBootstrap.Install();
         File.Delete(_path);
     }
 
@@ -1818,5 +1819,20 @@ public sealed class TouchGraphicsTests : IDisposable
         Assert.Equal(3, snapshot.Read(10, 1, "history", false, Capture));
         Assert.Equal(4, snapshot.Read(10, 2, "history", false, Capture));
         Assert.Equal(5, snapshot.Read(11, 2, "history", false, Capture));
+    }
+}
+
+public sealed class TouchGraphicsIsolationTests
+{
+    [Fact]
+    public void Disposing_fixture_restores_neutral_localization()
+    {
+        var fixture = new TouchGraphicsTests();
+        L.Install(() => "zh-TW", () => BppChineseLocaleMode.Taiwan);
+
+        fixture.Dispose();
+
+        Assert.Equal(string.Empty, L.CurrentLanguageCode);
+        Assert.Equal(BppChineseLocaleMode.Mainland, L.CurrentMode);
     }
 }

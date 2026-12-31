@@ -198,7 +198,7 @@ public class SettingsDockRegistryTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 
@@ -570,7 +570,7 @@ public class SettingsDockRegistryTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
             if (File.Exists(configPath))
                 File.Delete(configPath);
         }
@@ -1154,7 +1154,7 @@ public class SettingsDockRegistryTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 }
