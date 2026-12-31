@@ -114,9 +114,7 @@ pub fn run() {
                     crate::main_window::handle_close_requested(window, api);
                 }
                 WindowEvent::Destroyed => {
-                    window
-                        .state::<crate::main_window::MainWindowState>()
-                        .on_destroyed();
+                    crate::main_window::handle_destroyed(window);
                 }
                 _ => {}
             }

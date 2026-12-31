@@ -4,8 +4,14 @@ import {
   DOWNLOAD_PLATFORM_KEYS,
   decodeMainlandDownloadUrl
 } from '../../../../release/downloads';
+import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
 import { isWindowsPlatform } from '../shared/platform';
+import {
+  acquireMainWindowKeepMountedLease,
+  currentWindowGeneration,
+  shouldSkipStartupUpdateCheck
+} from '../shared/windowActivity';
 import {
   updaterProblemFromError,
   type UpdaterProblem
@@ -36,6 +42,8 @@ export type UpdaterImpl = {
   isWindows: () => boolean;
   /** Monotonic milliseconds; spaces download progress publishes. */
   now: () => number;
+  acquireKeepMounted?: () => Promise<(() => void) | null>;
+  markStartupCheckSettled?: () => void;
 };
 
 export const tauriUpdaterImpl: UpdaterImpl = {
@@ -43,7 +51,14 @@ export const tauriUpdaterImpl: UpdaterImpl = {
   relaunch: () => relaunch(),
   hasRuntime: hasTauriRuntime,
   isWindows: isWindowsPlatform,
-  now: () => performance.now()
+  now: () => performance.now(),
+  acquireKeepMounted: acquireMainWindowKeepMountedLease,
+  markStartupCheckSettled: () => {
+    if (!hasTauriRuntime()) return;
+    void commandClient
+      .markStartupUpdateCheckSettled(currentWindowGeneration())
+      .catch(() => undefined);
+  }
 };
 
 /** Chunk events number in the thousands, so throttle them to avoid re-rendering the Shell. */
@@ -142,6 +157,27 @@ export function createUpdaterMachine(
   let knownUpdate: KnownUpdate | null = null;
   let handle: UpdateHandle | null = null;
   let checkInFlight = false;
+  let leaseAcquiring = false;
+  let activeLeaseRelease: (() => void) | null = null;
+
+  const ensureKeepMounted = async (): Promise<boolean> => {
+    if (activeLeaseRelease || !impl.acquireKeepMounted) return true;
+    leaseAcquiring = true;
+    try {
+      const release = await impl.acquireKeepMounted();
+      if (!release) return false;
+      activeLeaseRelease = release;
+      return true;
+    } finally {
+      leaseAcquiring = false;
+    }
+  };
+
+  const releaseKeepMounted = () => {
+    const release = activeLeaseRelease;
+    activeLeaseRelease = null;
+    release?.();
+  };
 
   const publish = (next: UpdaterSnapshot) => {
     snapshot = next;
@@ -196,6 +232,7 @@ export function createUpdaterMachine(
   };
 
   const busy = () =>
+    leaseAcquiring ||
     snapshot.phase === 'checking' ||
     snapshot.phase === 'downloading' ||
     snapshot.phase === 'installing' ||
@@ -235,7 +272,11 @@ export function createUpdaterMachine(
       }
       replaceHandle(null);
       knownUpdate = null;
-      if (!silent) publishEmpty(result.status);
+      if (silent) {
+        impl.markStartupCheckSettled?.();
+      } else {
+        publishEmpty(result.status);
+      }
     } catch (error) {
       if (!silent) {
         knownUpdate = null;
@@ -254,6 +295,9 @@ export function createUpdaterMachine(
 
   const install = async () => {
     if (checkInFlight || busy() || !canInstall() || !knownUpdate) return;
+    if (!activeLeaseRelease && impl.acquireKeepMounted) {
+      if (!(await ensureKeepMounted())) return;
+    }
     publishDownloading();
     let operation: 'download' | 'install' = 'download';
     try {
@@ -262,6 +306,7 @@ export function createUpdaterMachine(
         const result = await runCheck(impl);
         if (result.status !== 'available') {
           knownUpdate = null;
+          releaseKeepMounted();
           publishEmpty(result.status);
           return;
         }
@@ -325,6 +370,9 @@ export function createUpdaterMachine(
 
   const restart = async () => {
     if (busy() || !canRestart() || !knownUpdate) return;
+    if (!activeLeaseRelease && impl.acquireKeepMounted) {
+      if (!(await ensureKeepMounted())) return;
+    }
     publishKnown('restarting');
     try {
       await impl.relaunch();
@@ -337,6 +385,10 @@ export function createUpdaterMachine(
 
   const dismiss = () => {
     if (busy()) return;
+    if (snapshot.phase === 'available') {
+      impl.markStartupCheckSettled?.();
+    }
+    releaseKeepMounted();
     replaceHandle(null);
     knownUpdate = null;
     publish(initialUpdaterSnapshot);
@@ -356,10 +408,7 @@ export function createUpdaterMachine(
 let startupCheckClaimed = false;
 
 export function claimStartupCheck(): boolean {
-  if (
-    typeof window !== 'undefined' &&
-    window.__BPP_SKIP_STARTUP_UPDATE_CHECK__ === true
-  ) {
+  if (shouldSkipStartupUpdateCheck()) {
     startupCheckClaimed = true;
     return false;
   }

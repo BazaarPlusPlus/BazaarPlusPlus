@@ -1,5 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
 
 /** A WebView hidden to the tray may omit `visibilitychange`, so Rust emits `HIDDEN_EVENT`. */
@@ -84,11 +85,88 @@ export function observeWindowHidden(onHidden: () => void): () => void {
   };
 }
 
-/** Apply the route injected by Rust when recreating the main window from the tray. */
+let skipStartupUpdateCheckOnBoot = false;
+let trayRestoredStreamReadOnly = false;
+const routeSyncSeqByGeneration = new Map<number, number>();
+
+export function currentWindowGeneration(): number {
+  if (typeof window === 'undefined') return 1;
+  const value = window.__BPP_WINDOW_GENERATION__;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1
+    ? value
+    : 1;
+}
+
+/** Monotonic route-sync sequence that survives same-generation WebView reloads. */
+export function nextRouteSyncSequence(generation: number): number {
+  const storageKey = `__bpp_route_sync_seq_${generation}`;
+  let previous = routeSyncSeqByGeneration.get(generation) ?? 0;
+  try {
+    const stored = Number(window.sessionStorage.getItem(storageKey) ?? '0');
+    if (Number.isInteger(stored) && stored > previous) {
+      previous = stored;
+    }
+  } catch {
+    // Ignore storage access restrictions and keep the in-memory counter.
+  }
+  const next = previous + 1;
+  routeSyncSeqByGeneration.set(generation, next);
+  try {
+    window.sessionStorage.setItem(storageKey, String(next));
+  } catch {
+    // Ignore storage write failures.
+  }
+  return next;
+}
+
+export function shouldSkipStartupUpdateCheck(): boolean {
+  return skipStartupUpdateCheckOnBoot;
+}
+
+export function isTrayRestoredStreamReadOnly(): boolean {
+  return trayRestoredStreamReadOnly;
+}
+
+export function clearTrayRestoredStreamReadOnly(): void {
+  trayRestoredStreamReadOnly = false;
+}
+
+/** Acquire a Rust-confirmed keep-mounted lease before starting an uninterruptible operation. */
+export async function acquireMainWindowKeepMountedLease(): Promise<
+  (() => void) | null
+> {
+  if (!hasTauriRuntime()) return () => undefined;
+  try {
+    const leaseId = await commandClient.acquireMainWindowKeepMounted(
+      currentWindowGeneration()
+    );
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      void commandClient
+        .releaseMainWindowKeepMounted(leaseId)
+        .catch(() => undefined);
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Apply the one-shot restore state injected by Rust when recreating the main window from the tray. */
 export function restoreTrayRoute(): boolean {
+  skipStartupUpdateCheckOnBoot = false;
+  trayRestoredStreamReadOnly = false;
   if (typeof window === 'undefined') return false;
-  const route = window.__BPP_RESTORE_ROUTE__;
-  delete window.__BPP_RESTORE_ROUTE__;
+  const state = window.__BPP_RESTORE_STATE__;
+  delete window.__BPP_RESTORE_STATE__;
+  if (!state || typeof state !== 'object') {
+    return false;
+  }
+  skipStartupUpdateCheckOnBoot = state.skipStartupUpdateCheck;
+  trayRestoredStreamReadOnly = state.streamReadOnlyOnMount;
+
+  const route = state.route;
   if (
     typeof route !== 'string' ||
     !route.startsWith('/') ||
@@ -96,9 +174,17 @@ export function restoreTrayRoute(): boolean {
   ) {
     return false;
   }
+  const historySearch =
+    typeof state.historySearch === 'string' && state.historySearch.length > 0
+      ? state.historySearch
+      : null;
   const current =
     window.location.pathname + window.location.search + window.location.hash;
-  if (route === current) return false;
-  window.history.replaceState(null, '', route);
+  if (route === current && historySearch === null) return false;
+  const historyState =
+    historySearch !== null
+      ? { usr: { historySearch }, key: 'bpp-restore', idx: 0 }
+      : null;
+  window.history.replaceState(historyState, '', route);
   return true;
 }

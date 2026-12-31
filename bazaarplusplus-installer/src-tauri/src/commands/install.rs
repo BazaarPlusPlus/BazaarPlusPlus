@@ -1,6 +1,7 @@
 pub use crate::services::install::*;
 
 use anyhow::Context as _;
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::problem::SemanticProblem;
@@ -48,6 +49,9 @@ pub async fn install_mod(
     app: tauri::AppHandle,
     game_path: String,
 ) -> Result<InstallState, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     install(app, InstallRequest { game_path }).await
 }
 
@@ -59,6 +63,9 @@ pub async fn reset_bpp_data(
     game_path: String,
     data_root_path: String,
 ) -> Result<ResetBppDataResult, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     run_reset_bpp_data(app, stream_runtime, game_path, data_root_path).await
 }
 
@@ -68,6 +75,9 @@ pub async fn reset_bepinex(
     app: tauri::AppHandle,
     game_path: String,
 ) -> Result<ResetBepinexResult, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     run_reset_bepinex(app, game_path).await
 }
 
@@ -101,6 +111,9 @@ pub async fn delete_legacy_root(
     game_path: String,
     name: String,
 ) -> Result<DeleteLegacyRootResult, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     run_delete_legacy_root(app, game_path, name).await
 }
 
@@ -110,6 +123,9 @@ pub async fn uninstall_mod(
     app: tauri::AppHandle,
     game_path: String,
 ) -> Result<InstallState, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     run_uninstall(app, game_path).await
 }
 

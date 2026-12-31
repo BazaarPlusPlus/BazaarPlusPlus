@@ -4,6 +4,7 @@ import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
 import { useI18n } from '../../i18n/LocaleProvider';
 import {
+  isTrayRestoredStreamReadOnly,
   observeWindowHidden,
   observeWindowResume
 } from '../shared/windowActivity';
@@ -61,7 +62,7 @@ export function useStreamPage() {
   );
 
   useEffect(() => {
-    void workflow.start();
+    void workflow.start({ ensureOnStart: !isTrayRestoredStreamReadOnly() });
     // A window hidden to the tray keeps this page mounted; polling stops
     // until the window comes back.
     const stopObservingHidden = observeWindowHidden(() => workflow.pause());

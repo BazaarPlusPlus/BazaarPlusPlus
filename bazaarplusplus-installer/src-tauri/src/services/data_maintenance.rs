@@ -56,7 +56,7 @@ impl DataMaintenanceLock {
         self.generation(data_root).load(Ordering::SeqCst)
     }
 
-    /// True while an install, reset, uninstall, or storage cleanup owns the gate.
+    /// True while an operation holds the data maintenance gate.
     pub(crate) fn is_busy(&self) -> bool {
         self.gate.try_lock().is_err()
     }

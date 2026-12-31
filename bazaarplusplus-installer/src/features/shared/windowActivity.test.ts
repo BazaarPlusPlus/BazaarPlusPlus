@@ -2,14 +2,24 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import type { Event as TauriEvent } from '@tauri-apps/api/event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { hasTauriRuntime } from '../../api/runtime';
 import {
+  acquireMainWindowKeepMountedLease,
+  clearTrayRestoredStreamReadOnly,
+  currentWindowGeneration,
+  isTrayRestoredStreamReadOnly,
   MAIN_WINDOW_HIDDEN_EVENT,
+  nextRouteSyncSequence,
   observeWindowHidden,
   observeWindowResume,
-  restoreTrayRoute
+  restoreTrayRoute,
+  shouldSkipStartupUpdateCheck
 } from './windowActivity';
 
 const windowApi = vi.hoisted(() => ({ onFocusChanged: vi.fn() }));
@@ -18,10 +28,17 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 const eventApi = vi.hoisted(() => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => eventApi);
+const commandApi = vi.hoisted(() => ({
+  acquireMainWindowKeepMounted: vi.fn(),
+  releaseMainWindowKeepMounted: vi.fn()
+}));
+vi.mock('../../api/commandClient', () => ({ commandClient: commandApi }));
 vi.mock('../../api/runtime', () => ({ hasTauriRuntime: vi.fn(() => false) }));
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  commandApi.acquireMainWindowKeepMounted.mockReset();
+  commandApi.releaseMainWindowKeepMounted.mockReset();
   vi.mocked(hasTauriRuntime).mockReturnValue(false);
 });
 
@@ -174,30 +191,174 @@ describe('window hidden', () => {
   });
 });
 
-describe('tray route restoration', () => {
+describe('tray route restoration and leases', () => {
   afterEach(() => {
-    delete window.__BPP_RESTORE_ROUTE__;
+    delete window.__BPP_RESTORE_STATE__;
+    delete window.__BPP_WINDOW_GENERATION__;
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '/');
+    restoreTrayRoute();
   });
 
-  it('applies and consumes a valid relative route injected for tray recreation', () => {
-    window.__BPP_RESTORE_ROUTE__ = '/history/run-42?tab=battles#summary';
+  it('applies route, historySearch location state, and one-shot flags for BrowserRouter', () => {
+    window.__BPP_WINDOW_GENERATION__ = 4;
+    window.__BPP_RESTORE_STATE__ = {
+      route: '/history/run-42?tab=battles#summary',
+      historySearch: '?hero=Mak&page=3',
+      skipStartupUpdateCheck: true,
+      streamReadOnlyOnMount: true
+    };
+    expect(currentWindowGeneration()).toBe(4);
     expect(restoreTrayRoute()).toBe(true);
     expect(window.location.pathname).toBe('/history/run-42');
     expect(window.location.search).toBe('?tab=battles');
     expect(window.location.hash).toBe('#summary');
-    expect(window.__BPP_RESTORE_ROUTE__).toBeUndefined();
+    expect(shouldSkipStartupUpdateCheck()).toBe(true);
+    expect(isTrayRestoredStreamReadOnly()).toBe(true);
+    expect(window.__BPP_RESTORE_STATE__).toBeUndefined();
+
+    (
+      globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    let capturedLocation: { pathname: string; state: unknown } | null = null;
+    function LocationProbe() {
+      const loc = useLocation();
+      capturedLocation = { pathname: loc.pathname, state: loc.state };
+      return null;
+    }
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => {
+        root.render(
+          createElement(BrowserRouter, null, createElement(LocationProbe))
+        );
+      });
+      expect(capturedLocation).toEqual({
+        pathname: '/history/run-42',
+        state: { historySearch: '?hero=Mak&page=3' }
+      });
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+
+    clearTrayRestoredStreamReadOnly();
+    expect(isTrayRestoredStreamReadOnly()).toBe(false);
     expect(restoreTrayRoute()).toBe(false);
+    expect(shouldSkipStartupUpdateCheck()).toBe(false);
   });
 
   it.each(['', 'stream', '//evil.example/x', 'https://evil.example/x'])(
     'ignores unsafe or non-relative route %j',
     (route) => {
       window.history.replaceState(null, '', '/');
-      window.__BPP_RESTORE_ROUTE__ = route;
+      window.__BPP_RESTORE_STATE__ = {
+        route,
+        historySearch: null,
+        skipStartupUpdateCheck: false,
+        streamReadOnlyOnMount: false
+      };
       expect(restoreTrayRoute()).toBe(false);
       expect(window.location.pathname).toBe('/');
-      expect(window.__BPP_RESTORE_ROUTE__).toBeUndefined();
+      expect(window.__BPP_RESTORE_STATE__).toBeUndefined();
     }
   );
+
+  it('keeps route sync sequence monotonic across same-generation reloads', () => {
+    const first = nextRouteSyncSequence(7);
+    const second = nextRouteSyncSequence(7);
+    expect(second).toBe(first + 1);
+    // Simulate reload by seeding a higher persisted sequence in sessionStorage.
+    window.sessionStorage.setItem('__bpp_route_sync_seq_7', '41');
+    expect(nextRouteSyncSequence(7)).toBe(42);
+  });
+
+  it('executes the native sessionStorage-guarded init script once on top frame and skips reloads and iframes', () => {
+    const native = readFileSync(
+      join(__dirname, '../../../src-tauri/src/main_window.rs'),
+      'utf8'
+    );
+    expect(native).toContain('if (window === window.top)');
+    expect(native).toContain('__bpp_tray_restore_consumed_');
+
+    const generation = 3;
+    const consumedKey = `__bpp_tray_restore_consumed_${generation}`;
+    const payload = JSON.stringify({
+      route: '/stream',
+      historySearch: null,
+      skipStartupUpdateCheck: true,
+      streamReadOnlyOnMount: true
+    });
+    const script =
+      `if (window === window.top) { ` +
+      `window.__BPP_WINDOW_GENERATION__ = ${generation}; ` +
+      `try { ` +
+      `if (!window.sessionStorage.getItem("${consumedKey}")) { ` +
+      `window.sessionStorage.setItem("${consumedKey}", "1"); ` +
+      `window.__BPP_RESTORE_STATE__ = ${payload}; ` +
+      `} ` +
+      `} catch (_e) { ` +
+      `window.__BPP_RESTORE_STATE__ = ${payload}; ` +
+      `} ` +
+      `}`;
+
+    const storage = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storage.set(k, v);
+      }
+    };
+    const run = (win: Record<string, unknown>) =>
+      runInNewContext(script, { window: win });
+
+    // Subframe (iframe): must not touch generation or restore state.
+    const iframeWindow: Record<string, unknown> = {
+      top: {},
+      sessionStorage: fakeStorage
+    };
+    run(iframeWindow);
+    expect(iframeWindow.__BPP_WINDOW_GENERATION__).toBeUndefined();
+    expect(iframeWindow.__BPP_RESTORE_STATE__).toBeUndefined();
+
+    // First load of top frame: injects generation + restore state once.
+    const topWindow: Record<string, unknown> = { sessionStorage: fakeStorage };
+    topWindow.top = topWindow;
+    run(topWindow);
+    expect(topWindow.__BPP_WINDOW_GENERATION__).toBe(3);
+    expect(topWindow.__BPP_RESTORE_STATE__).toMatchObject({
+      route: '/stream',
+      streamReadOnlyOnMount: true
+    });
+
+    // Reload in the same recreated WebView: keeps generation, skips stale route replay.
+    delete topWindow.__BPP_RESTORE_STATE__;
+    run(topWindow);
+    expect(topWindow.__BPP_WINDOW_GENERATION__).toBe(3);
+    expect(topWindow.__BPP_RESTORE_STATE__).toBeUndefined();
+  });
+
+  it('acquires and idempotently releases native keep-mounted leases and returns null on rejection', async () => {
+    vi.mocked(hasTauriRuntime).mockReturnValue(true);
+    window.__BPP_WINDOW_GENERATION__ = 5;
+    commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(99);
+    commandApi.releaseMainWindowKeepMounted.mockResolvedValue(undefined);
+
+    const release = await acquireMainWindowKeepMountedLease();
+    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(5);
+    expect(release).not.toBeNull();
+    release?.();
+    release?.();
+    expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenCalledTimes(1);
+    expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenCalledWith(99);
+
+    commandApi.acquireMainWindowKeepMounted.mockRejectedValueOnce(
+      new Error('main window is closing or stale')
+    );
+    await expect(acquireMainWindowKeepMountedLease()).resolves.toBeNull();
+  });
 });

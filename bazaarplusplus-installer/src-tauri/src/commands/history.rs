@@ -92,6 +92,9 @@ pub async fn delete_battle_video(
     battle_id: String,
     video_id: String,
 ) -> Result<HistoryRunDetail, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     run_blocking(
         task_failed(SemanticProblemCode::HistoryActionFailed, "delete_video"),
         move || History::selected(&app)?.delete_battle_video(&battle_id, &video_id),
@@ -129,6 +132,9 @@ pub async fn execute_storage_cleanup(
     preset: StorageCleanupPreset,
     plan_id: u32,
 ) -> Result<StorageCleanupExecution, SemanticProblem> {
+    let _keep_mounted = app
+        .state::<crate::main_window::MainWindowState>()
+        .acquire_native_operation();
     // The installation resolves only inside the data maintenance lock, so a
     // cleanup never acts on a data root a Reset is deleting.
     let maintenance = app.state::<DataMaintenanceLock>().inner().clone();

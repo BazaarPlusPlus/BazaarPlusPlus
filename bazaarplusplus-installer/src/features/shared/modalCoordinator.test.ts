@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   createModalCoordinator,
-  hasBlockedModal,
   restoreModalFocus,
   type ModalPriority,
   type ModalRequest
@@ -79,28 +78,6 @@ describe('modal coordinator', () => {
     expect(coordinator.getSnapshot().active?.id).toBe('native-critical');
     coordinator.unregister('native-critical');
     expect(coordinator.getSnapshot().active?.id).toBe('reset');
-  });
-
-  it('reports whether any active or queued modal is blocked', () => {
-    const coordinator = createModalCoordinator();
-    expect(hasBlockedModal(coordinator.getSnapshot())).toBe(false);
-
-    coordinator.register({ id: 'payment', priority: 'informational' });
-    expect(hasBlockedModal(coordinator.getSnapshot())).toBe(false);
-
-    coordinator.register({
-      id: 'update',
-      priority: 'system',
-      blocked: true
-    });
-    expect(hasBlockedModal(coordinator.getSnapshot())).toBe(true);
-
-    coordinator.register({ id: 'confirm', priority: 'confirmation' });
-    expect(coordinator.getSnapshot().active?.id).toBe('confirm');
-    expect(hasBlockedModal(coordinator.getSnapshot())).toBe(true);
-
-    coordinator.update('update', { blocked: false });
-    expect(hasBlockedModal(coordinator.getSnapshot())).toBe(false);
   });
 });
 

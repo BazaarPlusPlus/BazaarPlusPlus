@@ -14,7 +14,6 @@ export interface ModalFocusTarget {
 export interface ModalRequest {
   id: string;
   priority: ModalPriority;
-  blocked?: boolean;
   restoreFocusTo?: () => ModalFocusTarget | null;
 }
 
@@ -110,13 +109,6 @@ export function createModalCoordinator(): ModalCoordinator {
     },
     unregister
   };
-}
-
-export function hasBlockedModal(snapshot: ModalCoordinatorSnapshot): boolean {
-  return (
-    snapshot.active?.blocked === true ||
-    snapshot.queued.some((entry) => entry.blocked === true)
-  );
 }
 
 export function restoreModalFocus(

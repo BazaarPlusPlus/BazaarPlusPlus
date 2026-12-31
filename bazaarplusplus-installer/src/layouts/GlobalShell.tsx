@@ -14,11 +14,15 @@ import { commandClient } from '../api/commandClient';
 import { hasTauriRuntime } from '../api/runtime';
 import {
   ModalCoordinatorProvider,
-  ModalSource,
-  useHasBlockedModal
+  ModalSource
 } from '../components/ui/ModalCoordinator';
 import { ToastProvider, useToast } from '../components/ui/Toast';
 import { presentUpdaterProblem } from '../features/about/updaterProblems';
+import {
+  clearTrayRestoredStreamReadOnly,
+  currentWindowGeneration,
+  nextRouteSyncSequence
+} from '../features/shared/windowActivity';
 import { useI18n } from '../i18n/LocaleProvider';
 import { useRouteScroll } from './useRouteScroll';
 
@@ -46,20 +50,33 @@ function GlobalShellContent() {
   const supportTriggerRef = useRef<HTMLButtonElement>(null);
   const app = useAppBootstrap();
   const updater = useUpdater();
-  const hasBlockedModal = useHasBlockedModal();
   const { t } = useI18n();
   const { showToast } = useToast();
   const updaterUi = getUpdaterUiContract(updater);
   const previousUpdaterPhase = useRef(updater.phase);
   const currentRoute = `${location.pathname}${location.search}${location.hash}`;
-  const keepMounted = hasBlockedModal || updater.phase === 'ready-to-restart';
+  const locationState = location.state as { historySearch?: unknown } | null;
+  const historySearch =
+    typeof locationState?.historySearch === 'string' &&
+    locationState.historySearch.length > 0
+      ? locationState.historySearch
+      : null;
 
   useEffect(() => {
+    if (location.pathname !== '/stream') {
+      clearTrayRestoredStreamReadOnly();
+    }
     if (!hasTauriRuntime()) return;
+    const generation = currentWindowGeneration();
     void commandClient
-      .syncMainWindowState(currentRoute, keepMounted)
+      .syncMainWindowRoute(
+        generation,
+        nextRouteSyncSequence(generation),
+        currentRoute,
+        historySearch
+      )
       .catch(() => undefined);
-  }, [currentRoute, keepMounted]);
+  }, [currentRoute, historySearch, location.pathname]);
 
   useEffect(() => {
     const changed = previousUpdaterPhase.current !== updater.phase;

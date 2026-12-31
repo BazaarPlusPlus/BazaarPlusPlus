@@ -456,6 +456,84 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
     failed.machine.dismiss();
     expect(failed.snapshot()).toEqual(initialUpdaterSnapshot);
   });
+  it('guards install and restart with a keep-mounted lease held until dismiss or current', async () => {
+    const release = vi.fn();
+    let downloadCalled = false;
+    const acquireKeepMounted = vi
+      .fn<() => Promise<(() => void) | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(release);
+    const relaunch = vi.fn().mockRejectedValueOnce(new Error('spawn failed'));
+    const { machine, snapshot } = harness(
+      fakeImpl({
+        check: async () =>
+          fakeUpdate({
+            downloadAndInstall: async () => {
+              downloadCalled = true;
+            }
+          }),
+        relaunch,
+        acquireKeepMounted
+      })
+    );
+
+    await machine.checkNow();
+    // Rejected lease (window closing) aborts install before downloadAndInstall runs.
+    await machine.install();
+    expect(downloadCalled).toBe(false);
+    expect(snapshot().phase).toBe('available');
+
+    // Granted lease stays held through ready-to-restart and updater_restart_failed.
+    await machine.install();
+    expect(downloadCalled).toBe(true);
+    expect(snapshot().phase).toBe('ready-to-restart');
+    expect(release).not.toHaveBeenCalled();
+
+    await machine.restart();
+    expect(snapshot().phase).toBe('failed');
+    expect(snapshot().problem?.code).toBe('updater_restart_failed');
+    expect(release).not.toHaveBeenCalled();
+
+    machine.dismiss();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('marks startup update check settled only when silent check finishes current/preview or available is dismissed', async () => {
+    const settledFailing = vi.fn();
+    const failing = harness(
+      fakeImpl({
+        check: async () => {
+          throw new Error('offline');
+        },
+        markStartupCheckSettled: settledFailing
+      })
+    );
+    await failing.machine.checkNow({ silent: true });
+    expect(settledFailing).not.toHaveBeenCalled();
+
+    const settledCurrent = vi.fn();
+    const current = harness(
+      fakeImpl({
+        check: async () => null,
+        markStartupCheckSettled: settledCurrent
+      })
+    );
+    await current.machine.checkNow({ silent: true });
+    expect(settledCurrent).toHaveBeenCalledOnce();
+
+    const settledAvailable = vi.fn();
+    const available = harness(
+      fakeImpl({
+        check: async () => fakeUpdate(),
+        markStartupCheckSettled: settledAvailable
+      })
+    );
+    await available.machine.checkNow({ silent: true });
+    expect(available.snapshot().phase).toBe('available');
+    expect(settledAvailable).not.toHaveBeenCalled();
+    available.machine.dismiss();
+    expect(settledAvailable).toHaveBeenCalledOnce();
+  });
 });
 
 describe('claimStartupCheck', () => {
@@ -464,17 +542,33 @@ describe('claimStartupCheck', () => {
     vi.resetModules();
   });
 
-  it('skips startup checks when the main window was recreated from the tray', async () => {
-    vi.stubGlobal('window', { __BPP_SKIP_STARTUP_UPDATE_CHECK__: true });
+  it('skips startup checks when the restored tray launch state marks startup checks settled', async () => {
+    vi.stubGlobal('window', {
+      __BPP_RESTORE_STATE__: {
+        route: '/',
+        historySearch: null,
+        skipStartupUpdateCheck: true,
+        streamReadOnlyOnMount: false
+      },
+      location: { pathname: '/', search: '', hash: '' },
+      history: { replaceState: vi.fn() }
+    });
     vi.resetModules();
+    const { restoreTrayRoute } = await import('../shared/windowActivity');
     const { claimStartupCheck } = await import('./updater');
+    restoreTrayRoute();
     expect(claimStartupCheck()).toBe(false);
   });
 
-  it('claims once per fresh launch when the skip flag is absent', async () => {
-    vi.stubGlobal('window', {});
+  it('claims once per fresh launch when the startup check has not settled', async () => {
+    vi.stubGlobal('window', {
+      location: { pathname: '/', search: '', hash: '' },
+      history: { replaceState: vi.fn() }
+    });
     vi.resetModules();
+    const { restoreTrayRoute } = await import('../shared/windowActivity');
     const { claimStartupCheck } = await import('./updater');
+    restoreTrayRoute();
     expect(claimStartupCheck()).toBe(true);
     expect(claimStartupCheck()).toBe(false);
   });

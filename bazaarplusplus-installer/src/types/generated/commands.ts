@@ -6,7 +6,10 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 export const commands = {
 	getAppBootstrap: () => __TAURI_INVOKE<AppBootstrap>("get_app_bootstrap"),
 	setAppLocale: (locale: string) => __TAURI_INVOKE<null>("set_app_locale", { locale }),
-	syncMainWindowState: (route: string, keepMounted: boolean) => __TAURI_INVOKE<null>("sync_main_window_state", { route, keepMounted }),
+	syncMainWindowRoute: (generation: number, seq: number, route: string, historySearch: string | null) => __TAURI_INVOKE<null>("sync_main_window_route", { generation, seq, route, historySearch }),
+	acquireMainWindowKeepMounted: (generation: number) => __TAURI_INVOKE<number>("acquire_main_window_keep_mounted", { generation }),
+	releaseMainWindowKeepMounted: (leaseId: number) => __TAURI_INVOKE<null>("release_main_window_keep_mounted", { leaseId }),
+	markStartupUpdateCheckSettled: (generation: number) => __TAURI_INVOKE<null>("mark_startup_update_check_settled", { generation }),
 	getInstallState: (gamePath: string | null) => __TAURI_INVOKE<InstallState>("get_install_state", { gamePath }),
 	chooseGameDirectory: () => __TAURI_INVOKE<GameDirectorySelection>("choose_game_directory"),
 	installMod: (gamePath: string) => __TAURI_INVOKE<InstallState>("install_mod", { gamePath }),

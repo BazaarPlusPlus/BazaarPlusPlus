@@ -10,7 +10,6 @@ import {
 } from 'react';
 import {
   createModalCoordinator,
-  hasBlockedModal,
   restoreModalFocus,
   type ModalCoordinator,
   type ModalDismissalPolicy,
@@ -105,21 +104,17 @@ export function ModalSource({
     return coordinator.register({
       id,
       priority,
-      blocked: dismissalPolicy === 'blocked',
       restoreFocusTo: () => restoreFocusRef?.current ?? activeElement
     });
-    // Priority and blocked state changes go through the update effect below;
-    // re-registering would reorder the modal stack and lose focus restoration.
+    // Priority changes go through the update effect below; re-registering would
+    // reorder the modal stack and lose the focus-restore target.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [coordinator, id, open, restoreFocusRef]);
 
   useLayoutEffect(() => {
     if (!open) return;
-    coordinator.update(id, {
-      priority,
-      blocked: dismissalPolicy === 'blocked'
-    });
-  }, [coordinator, dismissalPolicy, id, open, priority]);
+    coordinator.update(id, { priority });
+  }, [coordinator, id, open, priority]);
 
   if (!open || snapshot.active?.id !== id) return null;
   return (
@@ -131,19 +126,4 @@ export function ModalSource({
 
 export function useActiveModalDismissalPolicy(): ModalDismissalPolicy | null {
   return use(ActiveModalPolicyContext);
-}
-
-export function useHasBlockedModal(): boolean {
-  const coordinator = use(ModalCoordinatorContext);
-  if (!coordinator) {
-    throw new Error(
-      'useHasBlockedModal must be used inside ModalCoordinatorProvider.'
-    );
-  }
-  const snapshot = useSyncExternalStore(
-    coordinator.subscribe,
-    coordinator.getSnapshot,
-    coordinator.getSnapshot
-  );
-  return hasBlockedModal(snapshot);
 }
