@@ -519,6 +519,22 @@ export function promotePayload({
   }
 }
 
+function stageOptionalManagedFiles(
+  sourceDir: string,
+  platform: TauriBuildPlatform
+): void {
+  const directory = process.env.BPP_OPTIONAL_MANAGED_DIR;
+  if (!directory) return;
+  for (const entry of platformInventory(platform)) {
+    if (entry.producer !== 'managed' || !entry.optional) continue;
+    const file = path.join(directory, path.posix.basename(entry.path));
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    const destination = path.join(sourceDir, entry.path);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(file, destination);
+  }
+}
+
 function copySeedPayload(
   sourceDir: string,
   destinationDir: string,
@@ -665,6 +681,7 @@ function preparePayloadUnlocked({
     )
       throw new Error('Release inputs changed while building the Payload');
     verifyNative({ rootDir: stagedInstaller, platforms: [platform] });
+    stageOptionalManagedFiles(staged.source, platform);
     writeManagedPayloadManifest({
       sourceDir: staged.source,
       platform,

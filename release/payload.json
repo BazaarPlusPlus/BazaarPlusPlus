@@ -42,6 +42,22 @@
       "producer": "managed"
     },
     {
+      "path": "BepInEx/plugins/libBppAttest.dylib",
+      "host": "bepinex",
+      "ownership": "private",
+      "producer": "managed",
+      "platforms": ["macos"],
+      "optional": true
+    },
+    {
+      "path": "BepInEx/plugins/BppAttest.dll",
+      "host": "bepinex",
+      "ownership": "private",
+      "producer": "managed",
+      "platforms": ["windows"],
+      "optional": true
+    },
+    {
       "path": "BepInEx/plugins/BazaarPlusPlus.history-database.json",
       "host": "bepinex",
       "ownership": "private",
