@@ -1,21 +1,25 @@
 #nullable enable
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using TheBazaar;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
 internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeController
 {
-    private readonly DesktopFullRunReplayHud _hud;
+    internal IFullRunReplayHud Hud { get; }
     protected override FullRunReplaySession Session { get; }
 
     internal DesktopFullRunReplayRuntime(
         string path,
         SavedReplayCatalog catalog,
-        ReplayPayloadOperationGate gate
+        ReplayPayloadOperationGate gate,
+        bool isMobile,
+        Func<TouchRect?> touchClockPanel
     )
         : base(
             new HistoryPanelRepository(path),
@@ -23,7 +27,16 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
         )
     {
         Session = new(new DesktopFullRunReplayHost(catalog, gate, Lifecycle));
-        _hud = new(Session, ExitAsync, Highlight.UpdateHint);
+        Hud = isMobile
+            ? new TouchFullRunReplayHud(
+                Session,
+                ExitAsync,
+                DesktopFullRunReplayHost.TryResolveCardName,
+                DesktopFullRunReplayHighlightAdapter.IsVisible,
+                Highlight.UpdateHint,
+                touchClockPanel
+            )
+            : new DesktopFullRunReplayHud(Session, ExitAsync, Highlight.UpdateHint);
     }
 
     protected override bool InLobby =>
@@ -41,9 +54,9 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
         TickReplay();
     }
 
-    protected override void TickHud() => _hud.Tick();
+    protected override void TickHud() => Hud.Tick();
 
-    protected override void DisposeHud() => _hud.Dispose();
+    protected override void DisposeHud() => Hud.Dispose();
 
     protected override void ReportHudError(Exception error) =>
         BppLog.ErrorEvent(

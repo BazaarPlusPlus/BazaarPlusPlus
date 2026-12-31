@@ -10,6 +10,11 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayPhase;
 
 namespace BazaarPlusPlus.Mobile.FullRunReplay;
 
+internal interface IFullRunReplayHud : IDisposable
+{
+    void Tick();
+}
+
 internal sealed class TouchFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
@@ -17,7 +22,7 @@ internal sealed class TouchFullRunReplayHud(
     Func<FullRunReplayTargetHint, bool> isVisible,
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
     Func<TouchRect?> clockPanel
-) : IDisposable
+) : IFullRunReplayHud
 {
     // Strictly below native card inspection drawer (Tooltip_Mobile_P, order 150) so inspecting
     // cards slides cleanly over the replay HUD.
@@ -71,6 +76,8 @@ internal sealed class TouchFullRunReplayHud(
     private Button _next = null!;
     private TextMeshProUGUI _nextLabel = null!;
 
+    internal TouchRect? ClockPanel => clockPanel();
+
     public bool TryCollapseDrawer() => transport.Drawer.TryCollapse();
 
     public void Tick()
@@ -93,7 +100,7 @@ internal sealed class TouchFullRunReplayHud(
         var gear = ReadGearBounds(port);
         var vault = ReadVaultBounds(port, !alive);
         var key = BuildLayoutKey(gear, vault);
-        var clock = clockPanel();
+        var clock = ClockPanel;
         var build = !alive || key.Screen != _layoutKey?.Screen;
         var relayout = build || key != _layoutKey || clock != _clock;
         if (build)
@@ -506,7 +513,7 @@ internal sealed class TouchFullRunReplayHud(
 
     private void DestroyCanvas()
     {
-        if (MobilePlatform.Port.IsAlive(_root))
+        if (_root is not null && MobilePlatform.Port.IsAlive(_root))
             UnityEngine.Object.Destroy(_root);
         _root = null;
         _layoutKey = null;

@@ -2,6 +2,7 @@
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.BilingualItemNames;
 using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Game.ChineseTranslations;
@@ -103,6 +104,9 @@ internal sealed class DesktopComposition : IDisposable
     internal static string BundlePlatform => HostPlatformKey.IsIos ? "ios" : "desktop";
 
     public IBppServices Services => _services;
+
+    public TouchRect? ReadTouchClockPanel() => _touchHudMount?.ClockPanel;
+
     public RunLifecycleModule RunLifecycle => _runLifecycle;
 
     public IPvpBattleCatalog PvpBattleCatalog =>

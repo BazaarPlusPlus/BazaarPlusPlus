@@ -20,7 +20,7 @@ internal sealed class DesktopFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
-) : IDisposable
+) : IFullRunReplayHud
 {
     internal const float PlaqueWidth = FullRunDock.ReplayWidth;
     internal const float PlaqueHeight = FullRunDock.ReplayHeight;
@@ -52,7 +52,7 @@ internal sealed class DesktopFullRunReplayHud(
     private KitButton _prev = null!;
     private KitButton _next = null!;
 
-    internal void Tick()
+    public void Tick()
     {
         var snapshot = session.Snapshot;
         if (snapshot.Phase == Starting)
@@ -496,11 +496,14 @@ internal sealed class DesktopScrub
 
     public void OnPointerUp(PointerEventData data) => Read(data, true);
 
+    internal static bool AcceptsPointer(int pointerId, PointerEventData.InputButton button) =>
+        pointerId >= 0 || button == PointerEventData.InputButton.Left;
+
     private void Read(PointerEventData data, bool release)
     {
         var track = (RectTransform)transform;
         if (
-            data.button == PointerEventData.InputButton.Left
+            AcceptsPointer(data.pointerId, data.button)
             && RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 track,
                 data.position,

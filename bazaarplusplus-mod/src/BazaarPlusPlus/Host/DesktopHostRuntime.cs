@@ -151,7 +151,8 @@ internal sealed class DesktopHostRuntime
                 _composition.RunLifecycle,
                 _composition.PvpBattleCatalog,
                 () =>
-                    _owner.gameObject.GetComponent<Game.CombatReplay.Video.CombatReplayVideoRecorder>()
+                    _owner.gameObject.GetComponent<Game.CombatReplay.Video.CombatReplayVideoRecorder>(),
+                _composition.ReadTouchClockPanel
             );
             _composition.AttachCombatReplayRuntime(combatReplayRuntime);
 
