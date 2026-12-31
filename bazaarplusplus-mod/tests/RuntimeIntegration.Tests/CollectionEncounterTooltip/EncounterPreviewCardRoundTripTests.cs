@@ -1,5 +1,6 @@
 using System.Reflection;
 using BazaarGameShared.Domain.Cards;
+using BazaarGameShared.Domain.Cards.Encounter.Event;
 using BazaarGameShared.Infra.Serialization;
 using BazaarPlusPlus.TestSupport.EncounterPreview;
 using Newtonsoft.Json;
@@ -15,6 +16,22 @@ public sealed class EncounterPreviewCardRoundTripTests
     public void The_game_runtime_types_resolve_for_the_serializer_scan()
     {
         Assert.NotEmpty(Assembly.Load("TheBazaarRuntime").GetTypes());
+    }
+
+    [Fact]
+    public void Deserializes_a_card_after_Steamworks_loads()
+    {
+        var steamworks = Assembly.Load("com.rlabrecque.steamworks.net");
+        Assert.Contains(steamworks, AppDomain.CurrentDomain.GetAssemblies());
+
+        var card = JsonConvert.DeserializeObject<ITCard>(
+            EncounterPreviewCardCases
+                .Card("merchant-pinned-gold-ignoring-the-day-table")
+                .ToString(),
+            new BazaarJsonSerializerSettings()
+        );
+
+        Assert.IsType<TCardEncounterEvent>(card);
     }
 
     [Theory]
