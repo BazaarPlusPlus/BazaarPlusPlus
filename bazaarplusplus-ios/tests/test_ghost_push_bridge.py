@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -557,12 +558,28 @@ int main(int argc, const char **argv) {
             },
         }
 
+        def parse_strings_file(text: str) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for raw_line in text.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                match = re.fullmatch(r'"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;', line)
+                self.assertIsNotNone(match, f'Malformed .strings entry: {raw_line!r}')
+                assert match is not None
+                key = re.sub(r'\\(["\\])', r'\1', match.group(1))
+                val = re.sub(r'\\(["\\])', r'\1', match.group(2))
+                self.assertNotIn(key, out, f'Duplicate .strings key: {key!r}')
+                out[key] = val
+            return out
+
         for lang, table in expected.items():
             strings_path = ROOT / f'app/Resources/{lang}.lproj/Localizable.strings'
             self.assertTrue(strings_path.is_file(), f'Missing {strings_path}')
-            xml = subprocess.check_output(['plutil', '-convert', 'xml1', '-o', '-', str(strings_path)])
-            parsed = plistlib.loads(xml)
-            self.assertEqual(parsed, table)
+            self.assertEqual(parse_strings_file(strings_path.read_text(encoding='utf-8')), table)
+            if shutil.which('plutil') is not None:
+                xml = subprocess.check_output(['plutil', '-convert', 'xml1', '-o', '-', str(strings_path)])
+                self.assertEqual(plistlib.loads(xml), table)
 
         pbxproj = plistlib.loads((ROOT / 'app/BazaarPlusPlus.xcodeproj/project.pbxproj').read_bytes())
         objects = pbxproj['objects']
