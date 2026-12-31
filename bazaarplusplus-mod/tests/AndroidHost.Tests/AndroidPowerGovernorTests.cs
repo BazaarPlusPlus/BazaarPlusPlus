@@ -448,109 +448,183 @@ public sealed class AndroidPowerGovernorTests
     }
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
     public void Low_memory_releases_catalog_immediately_but_waits_for_safe_window_to_trim_pool_and_compact(
         bool playback,
         bool end,
-        bool panel
+        bool panel,
+        bool nativePopup
     )
     {
         var policy = new AndroidPowerPolicy();
-        var catalogReleases = 0;
-        var poolTrims = 0;
-        var unloads = 0;
-        var compacts = 0;
+        var steps = new List<string>();
+        var popupChecks = 0;
 
-        void Step(float now, bool signal, bool p, bool e, bool pan)
-        {
-            if (
-                AndroidPowerGovernor.TryBeginLowMemoryUnload(
-                    policy,
-                    now,
-                    signal,
-                    p,
-                    e,
-                    pan,
-                    () => catalogReleases++,
-                    () => poolTrims++,
-                    out var scope
-                )
-            )
-            {
-                using (scope)
+        bool Step(float now, bool signal, bool p, bool e, bool pan, bool popup) =>
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                now,
+                signal,
+                p,
+                e,
+                pan,
+                () =>
                 {
-                    AndroidPowerGovernor.TryLowMemoryStep("unload_unused_assets", () => unloads++);
-                    AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
-                }
-            }
-        }
+                    popupChecks++;
+                    return popup;
+                },
+                () => steps.Add("catalog"),
+                () => steps.Add("pool"),
+                () => steps.Add("unload"),
+                () => steps.Add("compact")
+            );
 
-        // Unsafe frame (combat/replay, end-of-run, or panel open): catalog releases immediately, pool & GC wait.
-        Step(10f, signal: true, playback, end, panel);
-        Assert.Equal(1, catalogReleases);
-        Assert.Equal(0, poolTrims);
-        Assert.Equal(0, unloads);
-        Assert.Equal(0, compacts);
+        // No signal and nothing pending: native popup callback is not even polled.
+        Assert.False(Step(5f, signal: false, false, false, false, popup: true));
+        Assert.Equal(0, popupChecks);
+        Assert.Empty(steps);
+
+        // Unsafe frame (combat/replay, end-of-run, BPP panel, or native popup/settings): catalog releases immediately, pool & GC wait.
+        Assert.False(Step(10f, signal: true, playback, end, panel, nativePopup));
+        Assert.Equal(["catalog"], steps);
+        Assert.Equal(nativePopup ? 1 : 0, popupChecks);
 
         // Still unsafe on later frame: still no pool trim or GC.
-        Step(20f, signal: false, playback, end, panel);
-        Assert.Equal(1, catalogReleases);
-        Assert.Equal(0, poolTrims);
+        Assert.False(Step(20f, signal: false, playback, end, panel, nativePopup));
+        Assert.Equal(["catalog"], steps);
 
-        // First safe frame: runs catalog re-check, pool trim, unload, and GC once.
-        Step(25f, signal: false, false, false, false);
-        Assert.Equal(2, catalogReleases);
-        Assert.Equal(1, poolTrims);
-        Assert.Equal(1, unloads);
-        Assert.Equal(1, compacts);
+        // First safe frame (no new signal): runs catalog re-check, pool trim, unload, and compact in order once.
+        Assert.True(Step(25f, signal: false, false, false, false, popup: false));
+        Assert.Equal(["catalog", "catalog", "pool", "unload", "compact"], steps);
 
-        // Repeated signal inside 30s cooldown: catalog releases immediately, but pool trim & GC wait out cooldown.
-        Step(35f, signal: true, false, false, false);
-        Assert.Equal(3, catalogReleases);
-        Assert.Equal(1, poolTrims);
-        Assert.Equal(1, unloads);
-        Assert.Equal(1, compacts);
+        // Next safe frame with no new signal does not repeat or poll popup state.
+        var checksBeforeIdle = popupChecks;
+        Assert.False(Step(26f, signal: false, false, false, false, popup: false));
+        Assert.Equal(checksBeforeIdle, popupChecks);
+        Assert.Equal(5, steps.Count);
+
+        // Repeated signal inside 30s cooldown: catalog releases immediately, pool trim & GC wait out cooldown without polling popup.
+        var checksBeforeCooldown = popupChecks;
+        Assert.False(Step(35f, signal: true, false, false, false, popup: true));
+        Assert.Equal(checksBeforeCooldown, popupChecks);
+        Assert.Equal(6, steps.Count);
 
         // After 30s cooldown expires: runs once more.
-        Step(55f, signal: false, false, false, false);
-        Assert.Equal(4, catalogReleases);
-        Assert.Equal(2, poolTrims);
-        Assert.Equal(2, unloads);
-        Assert.Equal(2, compacts);
+        Assert.True(Step(55f, signal: false, false, false, false, popup: false));
+        Assert.Equal(
+            [
+                "catalog",
+                "catalog",
+                "pool",
+                "unload",
+                "compact",
+                "catalog",
+                "catalog",
+                "pool",
+                "unload",
+                "compact",
+            ],
+            steps
+        );
     }
 
     [Fact]
-    public void Safe_low_memory_unload_advances_cooldown_even_when_a_step_throws()
+    public void Safe_low_memory_unload_completes_remaining_steps_and_advances_cooldown_when_steps_throw()
     {
         var policy = new AndroidPowerPolicy();
-        var unloads = 0;
-        var compacts = 0;
+        var steps = new List<string>();
 
-        Assert.True(policy.PrepareUnload(10f, true, false, false, false, () => { }));
-        using (policy.BeginUnload(10f))
-        {
-            AndroidPowerGovernor.TryLowMemoryStep(
-                "release_idle_cards",
-                () => throw new InvalidOperationException("pool boom")
-            );
-            AndroidPowerGovernor.TryLowMemoryStep(
-                "unload_unused_assets",
-                () =>
-                {
-                    unloads++;
-                    throw new InvalidOperationException("unload boom");
-                }
-            );
-            AndroidPowerGovernor.TryLowMemoryStep("compact_managed_heap", () => compacts++);
-        }
+        var ran = AndroidPowerGovernor.TryHandleLowMemory(
+            policy,
+            10f,
+            signal: true,
+            playback: false,
+            end: false,
+            panel: false,
+            isNativePopupOpen: () => throw new InvalidOperationException("popup boom"),
+            releaseCatalog: () =>
+            {
+                steps.Add("catalog");
+                throw new InvalidOperationException("catalog boom");
+            },
+            releaseIdleCards: () =>
+            {
+                steps.Add("pool");
+                throw new InvalidOperationException("pool boom");
+            },
+            unloadUnusedAssets: () =>
+            {
+                steps.Add("unload");
+                throw new InvalidOperationException("unload boom");
+            },
+            compactManagedHeap: () => steps.Add("compact")
+        );
 
-        Assert.Equal(1, unloads);
-        Assert.Equal(1, compacts);
+        Assert.True(ran);
+        Assert.Equal(["catalog", "pool", "unload", "compact"], steps);
+
         // Cooldown advanced and pending flag cleared despite step exceptions.
-        Assert.False(policy.PrepareUnload(11f, false, false, false, false, () => { }));
-        Assert.False(policy.PrepareUnload(39f, true, false, false, false, () => { }));
-        Assert.True(policy.PrepareUnload(40f, false, false, false, false, () => { }));
+        Assert.False(
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                11f,
+                signal: false,
+                playback: false,
+                end: false,
+                panel: false,
+                isNativePopupOpen: () => false,
+                releaseCatalog: () => steps.Add("unexpected"),
+                releaseIdleCards: () => steps.Add("unexpected"),
+                unloadUnusedAssets: () => steps.Add("unexpected"),
+                compactManagedHeap: () => steps.Add("unexpected")
+            )
+        );
+        Assert.False(
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                39f,
+                signal: true,
+                playback: false,
+                end: false,
+                panel: false,
+                isNativePopupOpen: () => false,
+                releaseCatalog: () => steps.Add("cooldown_catalog"),
+                releaseIdleCards: () => steps.Add("unexpected"),
+                unloadUnusedAssets: () => steps.Add("unexpected"),
+                compactManagedHeap: () => steps.Add("unexpected")
+            )
+        );
+        Assert.True(
+            AndroidPowerGovernor.TryHandleLowMemory(
+                policy,
+                40f,
+                signal: false,
+                playback: false,
+                end: false,
+                panel: false,
+                isNativePopupOpen: () => false,
+                releaseCatalog: () => steps.Add("after_cooldown_catalog"),
+                releaseIdleCards: () => steps.Add("after_cooldown_pool"),
+                unloadUnusedAssets: () => steps.Add("after_cooldown_unload"),
+                compactManagedHeap: () => steps.Add("after_cooldown_compact")
+            )
+        );
+        Assert.Equal(
+            [
+                "catalog",
+                "pool",
+                "unload",
+                "compact",
+                "cooldown_catalog",
+                "after_cooldown_catalog",
+                "after_cooldown_pool",
+                "after_cooldown_unload",
+                "after_cooldown_compact",
+            ],
+            steps
+        );
     }
 }

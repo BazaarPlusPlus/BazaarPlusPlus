@@ -443,7 +443,8 @@ internal sealed class AndroidHostRuntime
                     () => android.KeepScreenAwake.Value,
                     () => _touchUi?.LowMemory(),
                     () => android.FrameRateMode.Value,
-                    () => AndroidCardRental.ReleaseIdlePool("low_memory")
+                    () => AndroidCardRental.ReleaseIdlePool("low_memory"),
+                    static () => AndroidNativeHud.HasPopup
                 );
                 _power = power;
                 Guarded("power_start", power.Start);

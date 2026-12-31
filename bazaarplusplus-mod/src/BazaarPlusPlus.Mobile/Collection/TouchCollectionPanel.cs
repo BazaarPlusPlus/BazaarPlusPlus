@@ -195,6 +195,7 @@ internal sealed class TouchCollectionPanel
         _loading = false;
         _railModel = null;
         _headerSupporters = Array.Empty<BPPSupporterSample>();
+        ClearRailContent();
         _state.ReleaseHiddenCatalog();
         if (catalogCards > 0 || visibleCards > 0)
         {
@@ -536,15 +537,22 @@ internal sealed class TouchCollectionPanel
         _skin.Select(tab.Background, active);
     }
 
-    private void RenderRail(CollectionPanelViewModel model)
+    private void ClearRailContent()
     {
-        _railModel = model;
+        if (_railContent == null)
+            return;
         for (var index = _railContent.childCount - 1; index >= 0; index--)
         {
             var child = _railContent.GetChild(index).gameObject;
             child.SetActive(false);
             UnityEngine.Object.Destroy(child);
         }
+    }
+
+    private void RenderRail(CollectionPanelViewModel model)
+    {
+        _railModel = model;
+        ClearRailContent();
         var flow = new ChipFlow(
             _railContent,
             _font,

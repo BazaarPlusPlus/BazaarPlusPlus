@@ -161,13 +161,16 @@ internal sealed class AndroidPowerPolicy
     public static bool DeferBackground(bool saver, bool highThermal, bool playback) =>
         MobilePowerPolicy.ShouldDeferBackgroundWork(saver, highThermal, playback);
 
+    public bool HasPendingUnload => _pendingUnload;
+
     public bool PrepareUnload(
         float now,
         bool signal,
         bool playback,
         bool end,
         bool panel,
-        Action releaseCatalog
+        Action releaseCatalog,
+        Func<bool>? isNativePopupOpen = null
     )
     {
         if (signal)
@@ -176,6 +179,8 @@ internal sealed class AndroidPowerPolicy
             releaseCatalog();
         }
         if (!_pendingUnload || playback || end || panel || now < _nextUnload)
+            return false;
+        if (isNativePopupOpen?.Invoke() == true)
             return false;
         // Collection may have been open when the signal arrived.
         if (!signal)
@@ -201,7 +206,8 @@ internal sealed class AndroidPowerGovernor(
     Func<bool> keepAwake,
     Action releaseCatalog,
     Func<string>? frameRateMode = null,
-    Action? releaseIdleCards = null
+    Action? releaseIdleCards = null,
+    Func<bool>? isNativePopupOpen = null
 ) : IDisposable
 {
     private const float BoardUpdatingRetryDelaySeconds = 2f;
@@ -241,25 +247,46 @@ internal sealed class AndroidPowerGovernor(
         Application.lowMemory += _callback;
     }
 
-    internal static bool TryBeginLowMemoryUnload(
+    internal static bool TryHandleLowMemory(
         AndroidPowerPolicy policy,
         float now,
         bool signal,
         bool playback,
         bool end,
         bool panel,
+        Func<bool>? isNativePopupOpen,
         Action releaseCatalog,
         Action? releaseIdleCards,
-        out AndroidPowerPolicy.UnloadScope scope
+        Action unloadUnusedAssets,
+        Action compactManagedHeap
     )
     {
-        if (!policy.PrepareUnload(now, signal, playback, end, panel, releaseCatalog))
-        {
-            scope = default;
+        if (!signal && !policy.HasPendingUnload)
             return false;
+        Action safeCatalog = () => TryLowMemoryStep("release_catalog", releaseCatalog);
+        Func<bool>? safePopup =
+            isNativePopupOpen == null
+                ? null
+                : () =>
+                {
+                    try
+                    {
+                        return isNativePopupOpen();
+                    }
+                    catch (Exception exception)
+                    {
+                        LogLowMemoryStepFailure("native_popup_check", exception);
+                        return false;
+                    }
+                };
+        if (!policy.PrepareUnload(now, signal, playback, end, panel, safeCatalog, safePopup))
+            return false;
+        using (policy.BeginUnload(now))
+        {
+            TryLowMemoryStep("release_idle_cards", releaseIdleCards);
+            TryLowMemoryStep("unload_unused_assets", unloadUnusedAssets);
+            TryLowMemoryStep("compact_managed_heap", compactManagedHeap);
         }
-        scope = policy.BeginUnload(now);
-        TryLowMemoryStep("release_idle_cards", releaseIdleCards);
         return true;
     }
 
@@ -283,6 +310,10 @@ internal sealed class AndroidPowerGovernor(
             ("step", step),
             ("error", exception.GetType().Name)
         );
+
+    private static void UnloadUnusedAssets() => Resources.UnloadUnusedAssets();
+
+    private static void CompactLowMemoryManagedHeap() => CompactManagedHeap("low_memory");
 
     private static void CompactManagedHeap(string reason)
     {
@@ -426,36 +457,19 @@ internal sealed class AndroidPowerGovernor(
             );
         ApplyWakeInterval(_desiredInterval, currentInterval);
 
-        if (
-            TryBeginLowMemoryUnload(
-                _policy,
-                now,
-                Interlocked.Exchange(ref _lowMemory, 0) != 0,
-                playback,
-                end,
-                panel,
-                releaseCatalog,
-                releaseIdleCards,
-                out var unloadScope
-            )
-        )
-        {
-            using (unloadScope)
-            {
-                try
-                {
-                    Resources.UnloadUnusedAssets();
-                }
-                catch (Exception exception)
-                {
-                    LogLowMemoryStepFailure("unload_unused_assets", exception);
-                }
-                TryLowMemoryStep(
-                    "compact_managed_heap",
-                    static () => CompactManagedHeap("low_memory")
-                );
-            }
-        }
+        TryHandleLowMemory(
+            _policy,
+            now,
+            Interlocked.Exchange(ref _lowMemory, 0) != 0,
+            playback,
+            end,
+            panel,
+            isNativePopupOpen,
+            releaseCatalog,
+            releaseIdleCards,
+            UnloadUnusedAssets,
+            CompactLowMemoryManagedHeap
+        );
 
         var awake = _policy.StayAwake(now, BatterySaver, playback, Downloading, keepAwake());
         var timeout = awake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;

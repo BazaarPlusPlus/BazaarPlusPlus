@@ -448,6 +448,32 @@ public sealed class CardRentalCoreTests
         Assert.True(rental.IsBalanced);
     }
 
+    [Fact]
+    public void ReleaseIdlePool_preserves_unreturned_pending_lease_across_repeated_pauses()
+    {
+        var backend = new FakeBackend();
+        var rental = new CardRentalCore<FakeCard, string>(backend);
+
+        var pending = rental.Rent(new(Small, CardTier.Bronze), "grid");
+        Assert.Equal(CardRentalLeaseState.Pending, pending.State);
+        Assert.True(rental.HasLiveLeases);
+
+        Assert.Equal(0, rental.ReleaseIdlePool());
+        Assert.Equal(0, rental.ReleaseIdlePool());
+        Assert.Equal(0, rental.Destroyed);
+        Assert.Equal(1, rental.ActiveLeases);
+        Assert.True(rental.HasLiveLeases);
+
+        for (var step = 0; step < 4 && pending.State == CardRentalLeaseState.Pending; step++)
+        {
+            backend.CompleteAll();
+            rental.Tick();
+        }
+        Assert.Equal(CardRentalLeaseState.Ready, pending.State);
+        Assert.True(pending.Card!.Alive);
+        Assert.True(rental.IsBalanced);
+    }
+
     private static CardRentalLease<FakeCard> RentReady(
         CardRentalCore<FakeCard, string> rental,
         FakeBackend backend,
