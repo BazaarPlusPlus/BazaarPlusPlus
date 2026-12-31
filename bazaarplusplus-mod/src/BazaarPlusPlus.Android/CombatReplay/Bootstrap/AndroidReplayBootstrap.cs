@@ -31,7 +31,8 @@ internal static class AndroidReplayBootstrap
 
     public static async Task<bool> EnsureBootstrapReadyAsync(
         string battleId,
-        AndroidReplayPlayerHeroOverride playerHero
+        AndroidReplayPlayerHeroOverride playerHero,
+        CancellationToken ct = default
     )
     {
         if (IsBootstrapReady())
@@ -55,7 +56,8 @@ internal static class AndroidReplayBootstrap
                     Il2CppSystem.Threading.CancellationToken.None
                 ),
                 "SceneLoader.LoadScene(GameScene)",
-                SceneTimeout
+                SceneTimeout,
+                ct
             );
         }
         if (!SceneLoader.IsSceneLoaded(SceneID.GameplayLoading))
@@ -67,27 +69,30 @@ internal static class AndroidReplayBootstrap
                     Il2CppSystem.Threading.CancellationToken.None
                 ),
                 "SceneLoader.LoadSceneAdditive(GameplayLoading)",
-                SceneTimeout
+                SceneTimeout,
+                ct
             );
         }
         Stage(battleId, "wait_game_service_manager");
-        await AndroidReplayGameServices.WaitUntilAsync(
+        await AndroidMainThread.Host.WhenAsync(
             () => GameServiceManager.Instance is { WasCollected: false } manager && manager != null,
-            BootstrapTimeout
+            BootstrapTimeout,
+            ct
         );
         Stage(battleId, "bootstrap_managers");
         // GameServiceManager.Init needs AppState.SharedVariablesSo to load the board UI.
         AndroidReplayGameServices.EnsureAppStateHandlersInitialized();
-        await AndroidReplayGameServices.BootstrapManagersAsync(playerHero.ReplayHero);
+        await AndroidReplayGameServices.BootstrapManagersAsync(playerHero.ReplayHero, ct);
         Stage(battleId, "wait_bootstrap_ready");
-        await AndroidReplayGameServices.WaitUntilAsync(IsBootstrapReady, BootstrapTimeout);
+        await AndroidMainThread.Host.WhenAsync(IsBootstrapReady, BootstrapTimeout, ct);
         await Il2CppTasks.AwaitAsync(
             SceneLoader.SetActiveScene(
                 SceneID.GameScene,
                 Il2CppSystem.Threading.CancellationToken.None
             ),
             "SceneLoader.SetActiveScene(GameScene)",
-            SceneTimeout
+            SceneTimeout,
+            ct
         );
         SceneLoader.LoadingComplete();
         if (SceneLoader.IsSceneLoaded(SceneID.GameplayLoading))
@@ -97,7 +102,8 @@ internal static class AndroidReplayBootstrap
                     Il2CppSystem.Threading.CancellationToken.None
                 ),
                 "SceneLoader.UnloadScene(GameplayLoading)",
-                SceneTimeout
+                SceneTimeout,
+                ct
             );
         // Entering GameScene mutes sound effects until the loading-screen fade-out. Bootstrap skips
         // the screen, so signal the fade-out directly.
@@ -122,7 +128,8 @@ internal static class AndroidReplayBootstrap
         PvpBattleManifest manifest,
         CombatSequenceMessages sequence,
         IReplayPlaybackOutcomeSink outcome,
-        Func<ReplayPlaybackPublishOutcome> publishStarting
+        Func<ReplayPlaybackPublishOutcome> publishStarting,
+        Func<Task>? restoreSockets = null
     )
     {
         var battleId = outcome.BattleId;
@@ -200,6 +207,12 @@ internal static class AndroidReplayBootstrap
                     outcome
                 )
         );
+        if (restoreSockets != null)
+            await QualityAsync(
+                outcome,
+                ReplayPlaybackReasonCode.PresentationWarmupFailed,
+                restoreSockets
+            );
         AndroidReplaySavedState.SanitizeSpawnEvents(sequence, battleId);
         Stage(battleId, "rebuild_skills");
         await AndroidReplayGameServices.RebuildSkillPresentationAsync();

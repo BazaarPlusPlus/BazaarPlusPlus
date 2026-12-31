@@ -29,27 +29,43 @@ public sealed record FullRunReplayHudSnapshot(
     int TotalSteps,
     FullRunReplayStep? CurrentStep,
     FullRunReplayStep? UpcomingStep,
-    string? StatusMessage
+    FullRunReplayStatus? Status
 )
 {
     public IReadOnlyList<FullRunDaySegment> DaySegments { get; init; } = [];
     public int StepNumber => TotalSteps <= 0 ? 0 : Math.Clamp(CurrentIndex, -1, TotalSteps - 1) + 1;
     public float StepProgress => TotalSteps <= 0 ? 0 : (float)StepNumber / TotalSteps;
-    public bool IsCurrentStepPlayablePvp { get; init; }
-    public bool IsCurrentStepPlayablePve { get; init; }
+    private bool CombatAvailable => !HasCompletedCurrentCombat && !Phase.IsPlayingCombat();
+    public bool IsCurrentStepPlayablePvp =>
+        CombatAvailable
+        && CurrentStep
+            is { Kind: FullRunReplayStepKind.PvpCombat, PvpBattle.HasLocalPayload: true };
+    public bool IsCurrentStepPlayablePve =>
+        CombatAvailable
+        && CurrentStep is { Kind: FullRunReplayStepKind.PveCombat, PveBattle: not null };
     public bool IsCurrentStepPlayableCombat => IsCurrentStepPlayablePvp || IsCurrentStepPlayablePve;
-    public bool CanPlayPve => Phase == Ready && CurrentStep?.PveBattle != null;
+    public bool HasCompletedCurrentCombat { get; init; }
+    public FullRunReplayStep? LiveStep { get; init; }
+    public IReadOnlyList<int> CombatStepIndices { get; init; } = [];
+    public int? NextCombatStepIndex =>
+        CombatStepIndices.Where(i => i > CurrentIndex).Cast<int?>().FirstOrDefault();
+    public int? PreviousCombatStepIndex =>
+        CombatStepIndices.Where(i => i < CurrentIndex).Cast<int?>().LastOrDefault();
+    private bool CanNavigate => Phase is Ready or Faulted || Phase.IsPlayingCombat();
+    public bool CanJumpToNextCombat => CanNavigate && NextCombatStepIndex.HasValue;
+    public bool CanJumpToPreviousCombat => CanNavigate && PreviousCombatStepIndex.HasValue;
+    public bool CanPlayPve => Phase == Ready && IsCurrentStepPlayablePve;
+    public bool CanPlayPvp => Phase == Ready && IsCurrentStepPlayablePvp;
     public bool CanStepNext =>
-        (Phase == Ready && IsCurrentStepPlayableCombat)
-        || ((Phase == Ready || Phase.IsPlayingCombat()) && UpcomingStep != null);
-    public bool CanStepPrev => Phase is Ready or Faulted && CurrentIndex > 0;
-    public bool CanPlayPvp => Phase == Ready && CurrentStep?.PvpBattle?.HasLocalPayload == true;
+        Phase.IsPlayingCombat()
+        || Phase == Ready && (IsCurrentStepPlayableCombat || UpcomingStep != null);
+    public bool CanStepPrev => CanNavigate && CurrentIndex > 0;
 
     public FullRunReplayTargetHint? TargetHint(bool chinese) =>
         Phase == Ready
         || Phase == Stepping
             && UpcomingStep?.Kind == FullRunReplayStepKind.CommitToPedestal
-            && ReferenceEquals(FullRunReplayGuard.LiveStep, UpcomingStep)
+            && ReferenceEquals(LiveStep, UpcomingStep)
             ? FullRunReplayTargetHint.From(UpcomingStep, chinese)
             : null;
 
@@ -76,6 +92,8 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
     private int index = -1;
     private bool hasPlayedCurrentCombat;
     private CancellationTokenSource? playback;
+    private volatile bool exiting;
+    private int? interruptTarget;
     private volatile FullRunReplayHudSnapshot snapshot = new(Idle, -1, 0, null, null, null);
     public FullRunReplayHudSnapshot Snapshot => snapshot;
 
@@ -97,13 +115,35 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             try
             {
                 guard = FullRunReplayGuard.Begin(record.RunId);
+                var startup = CancellationTokenSource.CreateLinkedTokenSource(
+                    ct,
+                    CancellationToken.None
+                );
+                playback = startup;
+                ct = startup.Token;
                 Publish(Starting);
                 ct.ThrowIfCancellationRequested();
                 if (!record.Events.Any(e => e.MessageBytes is { Length: > 0 }))
-                    throw new InvalidOperationException("No replay messages available.");
-                var (built, exited) = await BuildTimelineAsync(record);
+                    throw new FullRunReplayException(FullRunReplayStatusCode.MissingReplay);
+                var built = host.CanDecodeOffThread
+                    ? await Task.Run(
+                        () =>
+                            FullRunReplayTimelineBuilder.BuildAsync(
+                                record,
+                                host.InspectMessage,
+                                null,
+                                ct
+                            ),
+                        ct
+                    )
+                    : await FullRunReplayTimelineBuilder.BuildAsync(
+                        record,
+                        host.InspectMessage,
+                        host.YieldFrameAsync,
+                        ct
+                    );
                 ct.ThrowIfCancellationRequested();
-                if (exited || canEnter?.Invoke() == false)
+                if (canEnter?.Invoke() == false)
                 {
                     Clear();
                     Publish(Idle);
@@ -115,10 +155,11 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
                 {
                     await RollbackAsync(
                         true,
-                        new InvalidOperationException("Could not start replay.")
+                        new FullRunReplayException(FullRunReplayStatusCode.StartFailed)
                     );
                     return false;
                 }
+                ct.ThrowIfCancellationRequested();
                 index = 0;
                 await SetReadyAsync();
                 return true;
@@ -127,35 +168,20 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             {
                 if (guard != null)
                     await RollbackAsync(attempted, ex);
+                if (exiting && ex is OperationCanceledException)
+                    return false;
+                if (ex is FullRunReplayException)
+                    return false;
                 throw;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref playback, null)?.Dispose();
             }
         }
         finally
         {
             gate.Release();
-        }
-    }
-
-    private async Task<(FullRunReplayTimeline Timeline, bool Exited)> BuildTimelineAsync(
-        FullRunReplayRecord record
-    )
-    {
-        // ExitAsync cancels and takes this source, then waits for the gate this start holds.
-        var source = new CancellationTokenSource();
-        var exit = source.Token;
-        playback = source;
-        try
-        {
-            var built = host.CanDecodeOffThread
-                ? await Task.Run(() =>
-                    FullRunReplayTimelineBuilder.Build(record, host.InspectMessage)
-                )
-                : FullRunReplayTimelineBuilder.Build(record, host.InspectMessage);
-            return (built, exit.IsCancellationRequested);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref playback, null)?.Dispose();
         }
     }
 
@@ -169,7 +195,8 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         finally
         {
             Clear();
-            Fault(error);
+            if (!exiting)
+                Fault(error);
         }
     }
 
@@ -177,54 +204,61 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
     {
         var current = snapshot;
         if (current.Phase.IsPlayingCombat())
-        {
-            var combatIndex = current.CurrentIndex;
-            // Exactly one skip owns the cancellation source. Queue advancement before
-            // signalling the host so it cannot overlap combat cleanup.
-            var active = Interlocked.Exchange(ref playback, null);
-            if (active == null)
-                return Task.CompletedTask;
-            return SkipCombatAsync(active, combatIndex, ct);
-        }
+            return InterruptAsync(Math.Min(current.CurrentIndex + 1, current.TotalSteps - 1), ct);
         return RunReadyAsync(() =>
             snapshot.IsCurrentStepPlayableCombat ? PlayCombatAsync(ct) : MoveToAsync(index + 1, ct)
         );
     }
 
-    internal async Task SkipCombatAsync(
-        CancellationTokenSource active,
-        int combatIndex,
-        CancellationToken ct
-    )
-    {
-        using (active)
-        {
-            var advance = RunReadyAsync(
-                () => index == combatIndex ? MoveToAsync(combatIndex + 1, ct) : Task.CompletedTask,
-                wait: true
-            );
-            try
-            {
-                active.Cancel();
-            }
-            finally
-            {
-                await advance;
-            }
-        }
-    }
-
     public Task StepPreviousAsync(CancellationToken ct = default) =>
-        NavigateAsync(() => index - 1, ct);
+        JumpToStepAsync(snapshot.CurrentIndex - 1, ct);
 
     public Task JumpToDayAsync(int day, CancellationToken ct = default) =>
-        NavigateAsync(
-            () => timeline!.DaySegments.FirstOrDefault(s => s.Day == day)?.StartStepIndex ?? -1,
+        JumpToStepAsync(
+            snapshot.DaySegments.FirstOrDefault(s => s.Day == day)?.StartStepIndex ?? -1,
             ct
         );
 
-    private Task NavigateAsync(Func<int> destination, CancellationToken ct) =>
-        RunReadyAsync(() => MoveToAsync(destination(), ct, navigating: true), recover: true);
+    public Task StepToNextCombatAsync(CancellationToken ct = default) =>
+        JumpToStepAsync(snapshot.NextCombatStepIndex ?? -1, ct);
+
+    public Task StepToPreviousCombatAsync(CancellationToken ct = default) =>
+        JumpToStepAsync(snapshot.PreviousCombatStepIndex ?? -1, ct);
+
+    public Task JumpToStepAsync(int targetIndex, CancellationToken ct = default)
+    {
+        if (targetIndex < 0 || targetIndex >= snapshot.TotalSteps)
+            return Task.CompletedTask;
+        if (snapshot.Phase.IsPlayingCombat())
+            return InterruptAsync(targetIndex, ct);
+        return RunReadyAsync(() => MoveToAsync(targetIndex, ct, navigating: true), recover: true);
+    }
+
+    private async Task InterruptAsync(int target, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || exiting)
+            return;
+        using var active = Interlocked.Exchange(ref playback, null);
+        if (active == null)
+            return;
+        // Combat owns the gate through native cleanup. It consumes the destination before publishing Ready.
+        interruptTarget = target;
+        var finished = gate.WaitAsync();
+        Cancel(active);
+        await finished;
+        gate.Release();
+    }
+
+    private static void Cancel(CancellationTokenSource? active)
+    {
+        try
+        {
+            active?.Cancel();
+        }
+        catch (AggregateException)
+        { /* A native callback must not veto navigation or teardown. */
+        }
+    }
 
     private async Task MoveToAsync(int target, CancellationToken ct, bool navigating = false)
     {
@@ -235,10 +269,10 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         if (ct.IsCancellationRequested)
         {
             if (snapshot.Phase == Ready)
-                await SetReadyAsync("Navigation cancelled.");
+                await SetReadyAsync(new(FullRunReplayStatusCode.NavigationCancelled));
             return;
         }
-        Publish(Stepping);
+        Publish(Stepping, liveStep: navigating ? null : run.Steps[target]);
         if (reset)
         {
             await host.ResetToStepAsync(run, target, ct);
@@ -246,11 +280,22 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             hasPlayedCurrentCombat = false;
             return;
         }
+        var slice =
+            host.CanDecodeOffThread || target == index + 1
+                ? null
+                : System.Diagnostics.Stopwatch.StartNew();
         while (index < target)
         {
+            if (exiting)
+                return;
+            if (slice is { ElapsedMilliseconds: >= 10 } && !ct.IsCancellationRequested)
+            {
+                await host.YieldFrameAsync(ct);
+                slice.Restart();
+            }
             if (ct.IsCancellationRequested)
             {
-                await SetReadyAsync("Navigation cancelled.");
+                await SetReadyAsync(new(FullRunReplayStatusCode.NavigationCancelled));
                 return;
             }
             await host.ApplyStepAsync(run.Steps[index + 1], navigating || index + 1 < target, ct);
@@ -265,7 +310,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             return;
         var step = snapshot.CurrentStep!;
         var isPve = snapshot.IsCurrentStepPlayablePve;
-        var label = isPve ? "PvE" : "PvP";
+        FullRunReplayStatus? status = null;
         var source = CancellationTokenSource.CreateLinkedTokenSource(ct, CancellationToken.None);
         var token = source.Token;
         playback = source;
@@ -281,23 +326,43 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         }
         catch (OperationCanceledException)
         {
-            await SetReadyAsync($"{label} playback cancelled.");
+            status = new(FullRunReplayStatusCode.PlaybackCancelled);
         }
         catch (Exception ex)
         {
-            await SetReadyAsync($"{label} playback failed. " + ex.Message);
+            status = ex is FullRunReplayException failure
+                ? new(failure.Code)
+                : new(
+                    isPve ? FullRunReplayStatusCode.PveFailed : FullRunReplayStatusCode.PvpFailed,
+                    ex.Message
+                );
         }
         finally
         {
             Interlocked.Exchange(ref playback, null)?.Dispose();
         }
+        var destination = interruptTarget;
+        interruptTarget = null;
+        if (exiting)
+            return;
+        var target = destination ?? index;
+        if (host.CombatChangedBoard)
+        {
+            Publish(Stepping);
+            await host.RestoreAfterCombatAsync(target, CancellationToken.None);
+            if (target != index)
+                hasPlayedCurrentCombat = false;
+            index = target;
+        }
+        else if (target != index)
+            await MoveToAsync(target, CancellationToken.None, navigating: true);
+        if (!exiting)
+            await SetReadyAsync(destination.HasValue ? null : status);
     }
 
-    private async Task RunReadyAsync(Func<Task> operation, bool recover = false, bool wait = false)
+    private async Task RunReadyAsync(Func<Task> operation, bool recover = false)
     {
-        if (wait)
-            await gate.WaitAsync();
-        else if (!gate.Wait(0))
+        if (exiting || !gate.Wait(0))
             return;
         try
         {
@@ -306,12 +371,13 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             if (snapshot.Phase != Ready && !canRecover)
                 return;
             await operation();
-            if (snapshot.Phase == Stepping || snapshot.Phase.IsPlayingCombat())
+            if (!exiting && snapshot.Phase == Stepping)
                 await SetReadyAsync();
         }
         catch (Exception ex)
         {
-            Fault(ex);
+            if (!exiting)
+                Fault(ex);
             throw;
         }
         finally
@@ -322,16 +388,9 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
 
     public async Task ExitAsync(CancellationToken ct = default)
     {
-        // Playback owns the gate until the host has finished combat cleanup.
+        exiting = true;
         using var active = Interlocked.Exchange(ref playback, null);
-        try
-        {
-            active?.Cancel();
-        }
-        catch (AggregateException)
-        {
-            // Cancellation callbacks may fail. Scene teardown must still run.
-        }
+        Cancel(active);
         await gate.WaitAsync();
         try
         {
@@ -347,6 +406,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             try
             {
                 Publish(Idle);
+                exiting = false;
             }
             finally
             {
@@ -357,7 +417,12 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
 
     private void Fault(Exception error)
     {
-        Publish(Faulted, error.Message);
+        Publish(
+            Faulted,
+            error is FullRunReplayException failure
+                ? new(failure.Code)
+                : new(FullRunReplayStatusCode.Failed, error.Message)
+        );
         BppLog.ErrorEvent(
             new BppLogEvent(BppLogFeatureScope.CombatReplay, "combat_replay.full_run.faulted"),
             error
@@ -366,6 +431,7 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
 
     private void Clear()
     {
+        host.ClearDecodedMessages();
         timeline = null;
         index = -1;
         hasPlayedCurrentCombat = false;
@@ -373,14 +439,24 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         guard = null;
     }
 
-    private async Task SetReadyAsync(string? error = null)
+    private async Task SetReadyAsync(FullRunReplayStatus? error = null)
     {
         var steps = timeline!.Steps;
+        if (exiting)
+            return;
+        await host.FlushPendingBoardAsync(CancellationToken.None);
+        if (exiting)
+            return;
         await host.SyncStorageAsync(index + 1 < steps.Count ? steps[index + 1] : null);
-        Publish(Ready, error);
+        if (!exiting)
+            Publish(Ready, error);
     }
 
-    private void Publish(FullRunReplayPhase phase, string? error = null)
+    private void Publish(
+        FullRunReplayPhase phase,
+        FullRunReplayStatus? error = null,
+        FullRunReplayStep? liveStep = null
+    )
     {
         var steps = timeline?.Steps;
         var current = index >= 0 ? steps![index] : null;
@@ -393,14 +469,10 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
             error
         )
         {
+            LiveStep = liveStep,
+            CombatStepIndices = timeline?.CombatStepIndices ?? [],
+            HasCompletedCurrentCombat = hasPlayedCurrentCombat && !phase.IsPlayingCombat(),
             DaySegments = timeline?.DaySegments ?? [],
-            IsCurrentStepPlayablePve =
-                !hasPlayedCurrentCombat
-                && current is { Kind: FullRunReplayStepKind.PveCombat, PveBattle: not null },
-            IsCurrentStepPlayablePvp =
-                !hasPlayedCurrentCombat
-                && current
-                    is { Kind: FullRunReplayStepKind.PvpCombat, PvpBattle.HasLocalPayload: true },
         };
     }
 }

@@ -8,7 +8,6 @@ using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Mobile.FullRunReplay;
 using Il2Cpp;
 using Il2CppTheBazaar;
-using Il2CppTheBazaar.Game.Cards;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
@@ -20,14 +19,10 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
     public AndroidFullRunReplayRuntime(AndroidComposition composition, Func<TouchRect?> clockPanel)
         : base(
             new HistoryPanelRepository(composition.DatabasePath),
-            new FullRunReplayHighlightCoordinator<
-                UnityEngine.Component,
-                EncounterCardVFXController,
-                CardVFXController
-            >(AndroidFullRunReplayHighlightAdapter.Instance)
+            FullRunReplayHighlightCoordinator.Create(AndroidFullRunReplayHighlightAdapter.Instance)
         )
     {
-        Session = new(new AndroidFullRunReplayHost(composition, this));
+        Session = new(new AndroidFullRunReplayHost(composition, Lifecycle));
         _hud = new(
             Session,
             ExitAsync,
@@ -38,8 +33,6 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
         );
     }
 
-    protected override bool ReserveWhileLoading => true;
-    protected override bool ClearHighlightOnSceneLoss => true;
     protected override bool InLobby => AndroidLobbyScene.IsActive();
     protected override bool GameSceneLoaded => SceneLoader.IsSceneLoaded(SceneID.GameScene);
     protected override bool SavedReplayAllowsStart => !AndroidReplayGuard.IsActive;

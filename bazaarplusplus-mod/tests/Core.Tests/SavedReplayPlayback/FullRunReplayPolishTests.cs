@@ -187,15 +187,7 @@ public sealed partial class FullRunReplayTests
         );
         var moving = snapshot with { Phase = FullRunReplayPhase.Stepping, UpcomingStep = upgrade };
         Assert.Null(moving.TargetHint(true));
-        try
-        {
-            FullRunReplayGuard.LiveStep = upgrade;
-            Assert.Equal("强化", moving.TargetHint(true)?.Label);
-        }
-        finally
-        {
-            FullRunReplayGuard.LiveStep = null;
-        }
+        Assert.Equal("强化", (moving with { LiveStep = upgrade }).TargetHint(true)?.Label);
     }
 
     [Fact]
@@ -351,10 +343,10 @@ public sealed partial class FullRunReplayTests
     [Fact]
     public void MovementReturnsToSocketAndSaleShrinksAway()
     {
-        Assert.Equal((0f, 1f), FullRunReplayBoard.Motion(0, false));
-        Assert.True(FullRunReplayBoard.Motion(.5f, false).Lift > 0);
-        Assert.Equal((0f, 1f), FullRunReplayBoard.Motion(1, false));
-        Assert.True(FullRunReplayBoard.Motion(1, true).Scale < .5f);
+        Assert.Equal((0f, 1f), FullRunReplayActionCoordinator.Motion(0, false));
+        Assert.True(FullRunReplayActionCoordinator.Motion(.5f, false).Lift > 0);
+        Assert.Equal((0f, 1f), FullRunReplayActionCoordinator.Motion(1, false));
+        Assert.True(FullRunReplayActionCoordinator.Motion(1, true).Scale < .5f);
     }
 
     [Fact]

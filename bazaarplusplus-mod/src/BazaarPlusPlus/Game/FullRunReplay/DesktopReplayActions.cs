@@ -26,25 +26,18 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     public static async Task<FullRunReplayActionCoordinator?> BeforeAsync(
         NetMessageGameSim sim,
-        byte[] bytes
+        byte[] bytes,
+        FullRunReplayStep? step
     )
     {
-        if (FullRunReplayGuard.LiveStep is not { } step)
+        if (step == null)
             return null;
         var action = new DesktopReplayActions(sim);
-        var first = step.Messages.FirstOrDefault(f =>
-            f.Metadata.MessageKind == FullRunMessageKind.GameSim
-        );
         action.ReadEvents();
-        return await FullRunReplayActionCoordinator.BeginAsync(
-            new(
-                step.Kind,
-                step.TargetInstanceId,
-                ReferenceEquals(first?.Bytes, bytes),
-                step.Kind == CommitToPedestal
-                    && step.TargetInstanceId is { } target
-                    && sim.Data.Cards.ContainsKey(target)
-            ),
+        return await FullRunReplayActionCoordinator.BeforeAsync(
+            step,
+            bytes,
+            sim.Data.Cards.ContainsKey,
             action._events,
             action
         );
@@ -122,7 +115,7 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
         if (_sale == null)
             return;
         await AnimateAsync(_sale, true);
-        if (_sale.CardData is ItemCard sold)
+        if (_sale != null && _sale.CardData is ItemCard sold)
             ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
     }
 
@@ -135,7 +128,7 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     // Direct GameSim dispatch otherwise changes to Choice and removes the NPC before
     // the upgrade. Mirror PedestalState's observed drop and consume its upgrade once.
-    public async Task TryPlayPedestalAsync(string target)
+    public async Task<IReadOnlyList<FullRunReplaySimEvent>?> TryPlayPedestalAsync(string target)
     {
         var state = AppState.CurrentState as PedestalState;
         var board = Singleton<BoardManager>.Instance;
@@ -150,34 +143,40 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
             || item == null
             || _transition is not { } transition
         )
-            return;
+            return null;
 
         if (Data.CurrentEncounterController == null)
             await DesktopFullRunReplayHost.EnsureEncounterPortraitAsync(board);
         state.CanHandleCurrentUpgradeMessage = true;
         try
         {
-            item.ShowCard(true);
-            Events.PedestalRequirementMet.Trigger();
-            await Task.Yield();
-            Events.ItemDroppedOnPedestal.Trigger(item);
-            await Task.Yield();
-            if (state.HandleCardUpgradedEvent(sim) | state.HandleCardEnchantmentEvent(sim))
-            {
-                // The native helpers remove the transition. Dispatch it once after the effect.
-                sim.Data.Events.Add(transition);
-                try
+            await FullRunReplayActionCoordinator.DropAsync(
+                () => item != null,
+                () =>
                 {
-                    await BootstrapManagerInitializer.WaitUntilAsync(
+                    item.ShowCard(true);
+                    Events.PedestalRequirementMet.Trigger();
+                },
+                () => Events.ItemDroppedOnPedestal.Trigger(item),
+                async () => await Task.Yield(),
+                () =>
+                {
+                    if (
+                        !(
+                            state.HandleCardUpgradedEvent(sim)
+                            | state.HandleCardEnchantmentEvent(sim)
+                        )
+                    )
+                        return false;
+                    sim.Data.Events.Add(transition);
+                    return true;
+                },
+                () =>
+                    BootstrapManagerInitializer.WaitUntilAsync(
                         () => state._animationCompleted,
                         TimeSpan.FromSeconds(4)
-                    );
-                }
-                catch (TimeoutException)
-                {
-                    // An interrupted visual script must not block the next choice.
-                }
-            }
+                    )
+            );
         }
         finally
         {
@@ -187,6 +186,7 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
             // Native pedestal handlers can consume events before the normal dispatch.
             ReadEvents();
         }
+        return _events;
     }
 
     // GameSim sets NewTier immediately before this event and disposes shop cards
@@ -207,36 +207,26 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
     private static ItemController? Item(string id) =>
         DesktopFullRunReplayHighlightAdapter.TryResolveCardController(id) as ItemController;
 
-    public async Task FinishPresentationAsync(
-        bool animateMove,
-        bool waitForAnimations,
-        FullRunReplayItemRole? landRole,
-        IReadOnlyList<string> skippedUpgradeIds
-    )
+    public Task AnimateMoveAsync() =>
+        _move != null ? AnimateAsync(_move, false) : Task.CompletedTask;
+
+    public Task WaitForAnimationsAsync()
     {
-        if (animateMove && _move != null)
-            await AnimateAsync(_move, false);
-        if (waitForAnimations)
-        {
-            var board = Singleton<BoardManager>.Instance;
-            try
-            {
-                await BootstrapManagerInitializer.WaitUntilAsync(
-                    () =>
-                        (_purchase == null || _purchase.IsCardIdle())
-                        && (
-                            board == null
-                            || !board.IsPlayingUpgradeOrFuseAnimation
-                                && board._enchantManager?.IsEnchanting != true
-                        ),
-                    TimeSpan.FromSeconds(4)
-                );
-            }
-            catch (TimeoutException)
-            {
-                // A missing native animation callback must not block navigation.
-            }
-        }
+        var board = Singleton<BoardManager>.Instance;
+        return BootstrapManagerInitializer.WaitUntilAsync(
+            () =>
+                (_purchase == null || _purchase.IsCardIdle())
+                && (
+                    board == null
+                    || !board.IsPlayingUpgradeOrFuseAnimation
+                        && board._enchantManager?.IsEnchanting != true
+                ),
+            TimeSpan.FromSeconds(4)
+        );
+    }
+
+    public void Land(FullRunReplayItemRole landRole)
+    {
         var landed =
             landRole == FullRunReplayItemRole.Move ? _move
             : landRole == FullRunReplayItemRole.Purchase ? _purchase
@@ -245,20 +235,21 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
             ReplayMusicSession.TryPlay(() =>
                 landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
             );
-        foreach (var id in skippedUpgradeIds)
-        {
-            var card = DesktopFullRunReplayHost.FindCard(id);
-            if (card == null)
-                continue;
-            var controller = Data.CardAndSkillLookup?.GetCardController(card);
-            if (controller == null)
-                continue;
-            controller.VFXController?.PlayCardUpgradeVFX();
-            if (controller is ItemController item)
-                await item.UpdateCard();
-            else if (controller is SkillController skill)
-                await skill.UpdateCard(card);
-        }
+    }
+
+    public async Task UpgradeAsync(string id)
+    {
+        var card = DesktopFullRunReplayHost.FindCard(id);
+        if (card == null)
+            return;
+        var controller = Data.CardAndSkillLookup?.GetCardController(card);
+        if (controller == null)
+            return;
+        controller.VFXController?.PlayCardUpgradeVFX();
+        if (controller is ItemController item)
+            await item.UpdateCard();
+        else if (controller is SkillController skill)
+            await skill.UpdateCard(card);
     }
 
     public void Restore()
@@ -288,7 +279,7 @@ internal sealed class DesktopReplayActions(NetMessageGameSim sim) : IFullRunRepl
         while (rig != null && item != null && item.gameObject.activeInHierarchy)
         {
             var t = Mathf.Clamp01((Time.unscaledTime - startTime) / (selling ? .2f : .3f));
-            var (lift, size) = FullRunReplayBoard.Motion(t, selling);
+            var (lift, size) = FullRunReplayActionCoordinator.Motion(t, selling);
             rig.localPosition = start + (selling ? Vector3.forward : Vector3.up) * lift;
             rig.localScale = scale * size;
             if (t >= 1)

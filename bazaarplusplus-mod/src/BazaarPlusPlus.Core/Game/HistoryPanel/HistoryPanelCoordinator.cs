@@ -353,11 +353,16 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
 
         _launchingRun = _replayReturnPending = true;
         string? failure = null;
+        var cancelled = false;
         try
         {
             _replayReturn.Hide();
             if (await _launchFullRunReplay(run.RunId))
                 return true;
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
         }
         catch (Exception ex)
         {
@@ -371,17 +376,21 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         {
             try
             {
-                _replayReturn.Show();
+                if (_replayReturn.LobbyActive())
+                {
+                    _replayReturn.Show();
+                    _replayReturnPending = false;
+                }
             }
             finally
             {
-                _replayReturnPending = false;
-                SetStatusMessage(
-                    failure == null
-                        ? HistoryPanelText.FullReplayFailed()
-                        : HistoryPanelText.ReplayFailed(failure),
-                    StatusSeverity.Failure
-                );
+                if (!cancelled)
+                    SetStatusMessage(
+                        failure == null
+                            ? HistoryPanelText.FullReplayFailed()
+                            : HistoryPanelText.ReplayFailed(failure),
+                        StatusSeverity.Failure
+                    );
                 _requestUiRefresh();
             }
         }

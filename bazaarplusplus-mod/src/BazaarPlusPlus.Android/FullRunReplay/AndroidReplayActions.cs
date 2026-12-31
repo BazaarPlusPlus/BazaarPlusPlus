@@ -20,6 +20,10 @@ namespace BazaarPlusPlus.Android.FullRunReplay;
 
 internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunReplayActionHost
 {
+    private static bool Alive(
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] UnityEngine.Object? value
+    ) => value is { WasCollected: false } && value != null;
+
     private ItemController? _purchase;
     private ItemController? _move;
     private ItemController? _sale;
@@ -31,25 +35,18 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     public static async Task<FullRunReplayActionCoordinator?> BeforeAsync(
         NetMessageGameSim sim,
-        byte[] bytes
+        byte[] bytes,
+        FullRunReplayStep? step
     )
     {
-        if (FullRunReplayGuard.LiveStep is not { } step)
+        if (step == null)
             return null;
         var action = new AndroidReplayActions(sim);
-        var first = step.Messages.FirstOrDefault(f =>
-            f.Metadata.MessageKind == FullRunMessageKind.GameSim
-        );
         action.ReadEvents();
-        return await FullRunReplayActionCoordinator.BeginAsync(
-            new(
-                step.Kind,
-                step.TargetInstanceId,
-                ReferenceEquals(first?.Bytes, bytes),
-                step.Kind == CommitToPedestal
-                    && step.TargetInstanceId is { } target
-                    && sim.Data.Cards.ContainsKey(target)
-            ),
+        return await FullRunReplayActionCoordinator.BeforeAsync(
+            step,
+            bytes,
+            sim.Data.Cards.ContainsKey,
             action._events,
             action
         );
@@ -90,7 +87,7 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
         switch (role)
         {
             case FullRunReplayItemRole.Move:
-                if (item != null)
+                if (Alive(item))
                     _move = item;
                 break;
             case FullRunReplayItemRole.Sale:
@@ -98,14 +95,14 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
                 break;
             case FullRunReplayItemRole.Purchase:
                 _purchase = item;
-                if (item != null)
+                if (Alive(item))
                 {
                     _clicked = item.IsPurchasedFromClick;
                     item.IsPurchasedFromClick = true;
                 }
                 break;
         }
-        return item != null;
+        return Alive(item);
     }
 
     public void PlayPickup(FullRunReplayItemRole role)
@@ -116,7 +113,7 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
             FullRunReplayItemRole.Sale => _sale,
             _ => _purchase,
         };
-        if (item != null)
+        if (Alive(item))
             ReplayMusicSession.TryPlay(() =>
                 item.soundCardHandler?.SoundCardPickup(item.transform.position)
             );
@@ -124,10 +121,10 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     public async Task PlaySaleAsync()
     {
-        if (_sale == null)
+        if (!Alive(_sale))
             return;
         await AnimateAsync(_sale, true);
-        if (_sale.CardData?.TryCast<ItemCard>() is { } sold)
+        if (Alive(_sale) && _sale.CardData?.TryCast<ItemCard>() is { } sold)
             ReplayMusicSession.TryPlay(() => Events.CardSoldLocal?.Trigger(sold));
     }
 
@@ -143,61 +140,71 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     // Direct GameSim dispatch otherwise changes to Choice and removes the NPC before
     // the upgrade. Mirror PedestalState's observed drop and consume its upgrade once.
-    public async Task TryPlayPedestalAsync(string target)
+    public async Task<IReadOnlyList<FullRunReplaySimEvent>?> TryPlayPedestalAsync(string target)
     {
         var state = AppState.CurrentState?.TryCast<PedestalState>();
         var board = BoardManager.Instance;
         var item = Item(target);
         if (
-            state == null
-            || board == null
-            || board.BoardStatePresentation == null
+            state is not { WasCollected: false }
+            || !Alive(board)
+            || board.BoardStatePresentation is not { WasCollected: false }
             || !board.BoardStatePresentation.HasFeature(
                 BoardStatePresentationFeature.PedestalCollection
             )
-            || item == null
+            || !Alive(item)
             || _transition is not { } transition
         )
-            return;
+            return null;
 
-        if (Data.CurrentEncounterController == null)
+        if (!Alive(Data.CurrentEncounterController))
             await Il2CppTasks.AwaitAsync(
                 board.EnsureCurrentEncounterPortraitAsync(),
                 "Restore pedestal portrait"
             );
+        if (state.WasCollected || !Alive(item) || !Alive(board))
+            return null;
         state.CanHandleCurrentUpgradeMessage = true;
         try
         {
-            item.ShowCard(true);
-            Events.PedestalRequirementMet.Trigger();
-            await AndroidMainThread.Host.FramesAsync(1);
-            Events.ItemDroppedOnPedestal.Trigger(item);
-            await AndroidMainThread.Host.FramesAsync(1);
-            if (state.HandleCardUpgradedEvent(sim) | state.HandleCardEnchantmentEvent(sim))
-            {
-                // The native helpers remove the transition. Dispatch it once after the effect.
-                sim.Data.Events.Add(transition.Cast<IGameSimEvent>());
-                try
+            await FullRunReplayActionCoordinator.DropAsync(
+                () => !state.WasCollected && Alive(item),
+                () =>
                 {
-                    await AndroidReplayGameServices.WaitUntilAsync(
-                        () => state._animationCompleted,
+                    item.ShowCard(true);
+                    Events.PedestalRequirementMet.Trigger();
+                },
+                () => Events.ItemDroppedOnPedestal.Trigger(item),
+                () => AndroidMainThread.Host.FramesAsync(1),
+                () =>
+                {
+                    if (
+                        !(
+                            state.HandleCardUpgradedEvent(sim)
+                            | state.HandleCardEnchantmentEvent(sim)
+                        )
+                    )
+                        return false;
+                    sim.Data.Events.Add(transition.Cast<IGameSimEvent>());
+                    return true;
+                },
+                () =>
+                    AndroidReplayGameServices.WaitUntilAsync(
+                        () => state.WasCollected || state._animationCompleted,
                         TimeSpan.FromSeconds(4)
-                    );
-                }
-                catch (TimeoutException)
-                {
-                    // An interrupted visual script must not block the next choice.
-                }
-            }
+                    )
+            );
         }
         finally
         {
-            state.CanHandleCurrentUpgradeMessage = false;
-            if (item != null)
+            if (!state.WasCollected)
+                state.CanHandleCurrentUpgradeMessage = false;
+            if (Alive(item))
                 item.EnableMovement(true);
             // Native pedestal handlers can consume events before the normal dispatch.
             ReadEvents();
         }
+        return _events;
     }
 
     // GameSim sets NewTier immediately before this event and disposes shop cards
@@ -221,82 +228,79 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
             .TryResolveCardController(id)
             ?.TryCast<ItemController>();
 
-    public async Task FinishPresentationAsync(
-        bool animateMove,
-        bool waitForAnimations,
-        FullRunReplayItemRole? landRole,
-        IReadOnlyList<string> skippedUpgradeIds
-    )
+    public Task AnimateMoveAsync() =>
+        Alive(_move) ? AnimateAsync(_move, false) : Task.CompletedTask;
+
+    public Task WaitForAnimationsAsync()
     {
-        if (animateMove && _move != null)
-            await AnimateAsync(_move, false);
-        if (waitForAnimations)
-        {
-            var board = BoardManager.Instance;
-            try
-            {
-                await AndroidReplayGameServices.WaitUntilAsync(
-                    () =>
-                        (_purchase == null || _purchase.IsCardIdle())
-                        && (
-                            board == null
-                            || !board.IsPlayingUpgradeOrFuseAnimation
-                                && board._enchantManager?.IsEnchanting != true
-                        ),
-                    TimeSpan.FromSeconds(4)
-                );
-            }
-            catch (TimeoutException)
-            {
-                // A missing native animation callback must not block navigation.
-            }
-        }
+        var board = BoardManager.Instance;
+        return AndroidReplayGameServices.WaitUntilAsync(
+            () =>
+                (!Alive(_purchase) || _purchase.IsCardIdle())
+                && (
+                    !Alive(board)
+                    || !board.IsPlayingUpgradeOrFuseAnimation
+                        && !(board._enchantManager is { WasCollected: false, IsEnchanting: true })
+                ),
+            TimeSpan.FromSeconds(4)
+        );
+    }
+
+    public void Land(FullRunReplayItemRole landRole)
+    {
         var landed =
             landRole == FullRunReplayItemRole.Move ? _move
             : landRole == FullRunReplayItemRole.Purchase ? _purchase
             : null;
-        if (landed != null && landed.CardData != null)
+        if (Alive(landed) && landed.CardData != null)
             ReplayMusicSession.TryPlay(() =>
                 landed.soundCardHandler?.SoundCardLand(landed.boardSection, landed.gameObject)
             );
-        foreach (var id in skippedUpgradeIds)
-        {
-            var card = AndroidFullRunReplayHost.FindCard(id);
-            if (card == null)
-                continue;
-            var controller = Data.CardAndSkillLookup?.GetCardController(card);
-            if (controller == null)
-                continue;
-            controller.VFXController?.PlayCardUpgradeVFX();
-            if (controller.TryCast<ItemController>() is { } item)
-                await Il2CppTasks.AwaitAsync(item.UpdateCard(null, false), "Upgrade item");
-            else if (controller.TryCast<SkillController>() is { } skill)
-                await Il2CppTasks.AwaitAsync(skill.UpdateCard(card, false), "Upgrade skill");
-        }
+    }
+
+    public async Task UpgradeAsync(string id)
+    {
+        var card = AndroidFullRunReplayHost.FindCard(id);
+        if (card == null)
+            return;
+        var controller = Data.CardAndSkillLookup is { WasCollected: false } lookup
+            ? lookup.GetCardController(card)
+            : null;
+        if (!Alive(controller))
+            return;
+        controller.VFXController?.PlayCardUpgradeVFX();
+        if (controller.TryCast<ItemController>() is { } item)
+            await Il2CppTasks.AwaitAsync(item.UpdateCard(null, false), "Upgrade item");
+        else if (controller.TryCast<SkillController>() is { } skill)
+            await Il2CppTasks.AwaitAsync(skill.UpdateCard(card, false), "Upgrade skill");
     }
 
     public void Restore()
     {
         if (_upgradeListener != null)
             Events.CardUpgradedSimEvent.RemoveListener(_upgradeListener);
-        if (_purchase is { WasCollected: false } && _purchase != null)
+        if (Alive(_purchase))
             _purchase.IsPurchasedFromClick = _clicked;
-        if (_sale is { WasCollected: false } && _sale != null && _sale.Rig != null)
+        if (Alive(_sale) && Alive(_sale.Rig))
             _sale.ResetRig();
     }
 
     private static async Task AnimateAsync(ItemController item, bool selling)
     {
+        if (!Alive(item))
+            return;
         var rig = item.Rig;
-        if (rig == null)
+        if (!Alive(rig))
             return;
         var start = rig.localPosition;
         var scale = rig.localScale;
         var startTime = Time.unscaledTime;
-        while (rig != null && item != null && item.gameObject.activeInHierarchy)
+        while (
+            Alive(rig) && Alive(item) && Alive(item.gameObject) && item.gameObject.activeInHierarchy
+        )
         {
             var t = Mathf.Clamp01((Time.unscaledTime - startTime) / (selling ? .2f : .3f));
-            var (lift, size) = FullRunReplayBoard.Motion(t, selling);
+            var (lift, size) = FullRunReplayActionCoordinator.Motion(t, selling);
             rig.localPosition = start + (selling ? Vector3.forward : Vector3.up) * lift;
             rig.localScale = scale * size;
             if (t >= 1)
@@ -311,7 +315,7 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
     private static void PlayNativeButton(FullRunReplayStepKind kind)
     {
         var board = BoardManager.Instance;
-        if (board == null || board.soundBoardHandler == null)
+        if (!Alive(board) || board.soundBoardHandler == null)
             return;
         if (kind == Reroll)
             board.soundBoardHandler.SoundReroll(
@@ -324,26 +328,34 @@ internal sealed class AndroidReplayActions(NetMessageGameSim sim) : IFullRunRepl
 
     public static void KillCardTweens()
     {
-        if (Data.CardAndSkillLookup == null)
+        if (
+            Data.CardAndSkillLookup is not { WasCollected: false } lookup
+            || lookup._cardControllerDictionary is not { WasCollected: false } controllers
+        )
             return;
-        foreach (var card in Data.CardAndSkillLookup._cardControllerDictionary.Values)
+        foreach (var card in controllers.Values)
         {
-            if (card == null)
+            if (!Alive(card))
                 continue;
             card.KillMoveSequence(false);
             foreach (var number in card.GetComponentsInChildren<GameNumber>(true))
             {
-                if (number.FadeInSequence != null)
+                if (!Alive(number))
+                    continue;
+                if (number.FadeInSequence is { WasCollected: false })
                     TweenExtensions.Kill(number.FadeInSequence, false);
-                if (number.FadeOutSequence != null)
+                if (number.FadeOutSequence is { WasCollected: false })
                     TweenExtensions.Kill(number.FadeOutSequence, false);
             }
             foreach (var child in card.GetComponentsInChildren<Transform>(true))
-                DOTween.Kill(child, false);
+                if (Alive(child))
+                    DOTween.Kill(child, false);
             foreach (var graphic in card.GetComponentsInChildren<Graphic>(true))
-                DOTween.Kill(graphic, false);
+                if (Alive(graphic))
+                    DOTween.Kill(graphic, false);
             foreach (var group in card.GetComponentsInChildren<CanvasGroup>(true))
-                DOTween.Kill(group, false);
+                if (Alive(group))
+                    DOTween.Kill(group, false);
         }
     }
 }

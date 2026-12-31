@@ -12,6 +12,8 @@ public sealed class FullRunHistoryTests
     [InlineData(true, false, "")]
     [InlineData(true, true, "reject")]
     [InlineData(true, true, "throw")]
+    [InlineData(true, true, "cancel")]
+    [InlineData(true, true, "outside")]
     [InlineData(true, true, "exit")]
     public async Task Launch_requires_a_record_and_host_and_preserves_return(
         bool recorded,
@@ -106,6 +108,21 @@ public sealed class FullRunHistoryTests
                 coordinator.TickHidden();
                 Assert.Equal(["hide", "selected"], calls);
             }
+            coordinator.TickHidden();
+        }
+        else if (outcome is "cancel" or "outside")
+        {
+            lobby = false;
+            if (outcome == "cancel")
+                launch.SetCanceled();
+            else
+                launch.SetResult(false);
+            Assert.False(await start);
+            coordinator.TickHidden();
+            Assert.True(coordinator.ReplayReturnPending);
+            Assert.Equal(["hide", "selected"], calls);
+            Assert.Equal(outcome == "cancel", string.IsNullOrWhiteSpace(state.StatusMessage));
+            lobby = true;
             coordinator.TickHidden();
         }
         else

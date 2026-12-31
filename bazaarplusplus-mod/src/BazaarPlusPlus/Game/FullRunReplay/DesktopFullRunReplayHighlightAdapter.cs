@@ -13,8 +13,16 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
 
     public static Vector3? TryGetTargetWorldPosition(FullRunReplayTargetHint hint)
     {
-        var controller = ResolveTarget(hint);
-        return controller != null ? controller.transform.position : null;
+        try
+        {
+            var controller = ResolveTarget(hint);
+            if (controller != null && controller.transform is { } transform && transform != null)
+                return transform.position;
+        }
+        catch (Exception)
+        { /* The target may despawn during a scene change. */
+        }
+        return null;
     }
 
     private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
@@ -86,10 +94,7 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
             if (vfx.highlightEffect == null || vfx.highlightEffect.gameObject == null)
                 return false;
             vfx.OnHoverEnter();
-            if (IsEncounterHighlightActive(vfx))
-                return true;
-            vfx.OnHoverExit();
-            return false;
+            return true;
         }
         catch (Exception)
         {
@@ -132,29 +137,30 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
     {
         try
         {
-            var particle = vfx.hintEffectVFX;
-            if (particle == null || particle.gameObject == null)
-                return false;
-            try
-            {
-                vfx.PlayHintEffectVFX();
-            }
-            catch (Exception)
-            {
-                // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
-                // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
-            }
-            if (!IsParticleVisiblyPlaying(particle))
-            {
-                if (!particle.gameObject.activeSelf)
-                    particle.gameObject.SetActive(true);
-                particle.Play();
-            }
-            return IsParticleVisiblyPlaying(particle);
+            vfx.PlayHintEffectVFX();
+            return true;
         }
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    public void PlayFallback(CardVFXController vfx)
+    {
+        try
+        {
+            if (vfx == null)
+                return;
+            var particle = vfx.hintEffectVFX;
+            if (particle == null || particle.gameObject == null)
+                return;
+            if (!particle.gameObject.activeSelf)
+                particle.gameObject.SetActive(true);
+            particle.Play();
+        }
+        catch (Exception)
+        { /* Optional native particles can disappear with the board. */
         }
     }
 

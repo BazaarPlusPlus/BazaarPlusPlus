@@ -18,16 +18,41 @@ public static class FullRunReplayTimelineBuilder
     public static FullRunReplayTimeline Build(
         FullRunReplayRecord run,
         Func<byte[], FullRunMessageMetadata>? inspectMessage = null
+    ) => BuildAsync(run, inspectMessage, null, default).GetAwaiter().GetResult();
+
+    internal static async Task<FullRunReplayTimeline> BuildAsync(
+        FullRunReplayRecord run,
+        Func<byte[], FullRunMessageMetadata>? inspectMessage,
+        Func<CancellationToken, Task>? yieldFrame,
+        CancellationToken ct
     )
     {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        async Task YieldAsync()
+        {
+            await yieldFrame!(ct);
+            ct.ThrowIfCancellationRequested();
+            timer.Restart();
+        }
         var pveCombatFrames = new List<(long Seq, byte[] Bytes)>();
-        var groups = GroupFrames(run.Events, inspectMessage, pveCombatFrames);
+        var groups = await GroupFrames(
+            run.Events,
+            inspectMessage,
+            pveCombatFrames,
+            ct,
+            () => yieldFrame != null && timer.ElapsedMilliseconds >= 10,
+            YieldAsync
+        );
         var steps = new List<FullRunReplayStep>();
         int? day = null,
             hour = null;
         string? state = null;
         foreach (var group in groups)
         {
+            ct.ThrowIfCancellationRequested();
+            if (yieldFrame != null && timer.ElapsedMilliseconds >= 10)
+                await YieldAsync();
+            var before = state;
             var command = group.Command;
             var args = ParseObject(command?.CommandArgsJson);
             var transition = false;
@@ -62,7 +87,10 @@ public static class FullRunReplayTimelineBuilder
                 Scalar(args, "targetSection"),
                 group.Frames.AsReadOnly(),
                 transition
-            );
+            )
+            {
+                StateBefore = before,
+            };
             if (
                 step.Kind == MoveItem
                 && !transition
@@ -88,10 +116,13 @@ public static class FullRunReplayTimelineBuilder
         return new(run, steps.AsReadOnly());
     }
 
-    private static List<Group> GroupFrames(
+    private static async Task<List<Group>> GroupFrames(
         IReadOnlyList<FullRunStreamEventRecord> events,
         Func<byte[], FullRunMessageMetadata>? inspect,
-        List<(long Seq, byte[] Bytes)> pveCombatFrames
+        List<(long Seq, byte[] Bytes)> pveCombatFrames,
+        CancellationToken ct,
+        Func<bool> due,
+        Func<Task> yieldFrame
     )
     {
         var setup = new Group(null);
@@ -100,6 +131,9 @@ public static class FullRunReplayTimelineBuilder
         Group? current = setup;
         foreach (var row in events)
         {
+            ct.ThrowIfCancellationRequested();
+            if (due())
+                await yieldFrame();
             if (row.Kind == RunMessageStreamKinds.Command)
             {
                 current = new Group(row);
@@ -196,7 +230,20 @@ public static class FullRunReplayTimelineBuilder
                 continue;
             pveIndex++;
             var opening = step.Messages;
-            var closing = steps[i + 1].Messages;
+            var next = i + 1;
+            while (
+                next < steps.Count
+                && steps[next]
+                    .Messages.All(m =>
+                        m.Metadata.MessageKind
+                            is FullRunMessageKind.Error
+                                or FullRunMessageKind.Unknown
+                    )
+            )
+                next++;
+            if (next == steps.Count || steps[next].Kind is PveCombat or PvpCombat)
+                continue;
+            var closing = steps[next].Messages;
             if (
                 opening.LastOrDefault(m => m.Metadata.MessageKind == FullRunMessageKind.GameSim)
                     is not { } spawn

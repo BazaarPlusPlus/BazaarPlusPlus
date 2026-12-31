@@ -34,8 +34,51 @@ public sealed class FullRunReplayDrawerState
     }
 }
 
+public enum FullRunReplayStatusCode
+{
+    NavigationCancelled,
+    PlaybackCancelled,
+    PveFailed,
+    PvpFailed,
+    MissingBattle,
+    MissingReplay,
+    StorageBusy,
+    StartFailed,
+    Failed,
+}
+
+public sealed record FullRunReplayStatus(FullRunReplayStatusCode Code, string? Detail = null);
+
+internal sealed class FullRunReplayException(FullRunReplayStatusCode code)
+    : Exception(code.ToString())
+{
+    public FullRunReplayStatusCode Code { get; } = code;
+}
+
 public static class FullRunReplayHudText
 {
+    public static string FormatStatus(FullRunReplayStatus status, bool chinese)
+    {
+        var (zh, en) = status.Code switch
+        {
+            FullRunReplayStatusCode.NavigationCancelled => ("已取消跳转", "Navigation cancelled."),
+            FullRunReplayStatusCode.PlaybackCancelled => (
+                "已取消战斗回放",
+                "Combat playback cancelled."
+            ),
+            FullRunReplayStatusCode.PveFailed => ("野怪战斗回放失败", "PvE playback failed."),
+            FullRunReplayStatusCode.PvpFailed => ("玩家战斗回放失败", "PvP playback failed."),
+            FullRunReplayStatusCode.MissingBattle => ("找不到战斗记录", "Missing battle."),
+            FullRunReplayStatusCode.MissingReplay => ("缺少回放数据", "Missing replay."),
+            FullRunReplayStatusCode.StorageBusy => ("回放存储正忙", "Replay storage busy."),
+            FullRunReplayStatusCode.StartFailed => ("无法启动回放", "Could not start replay."),
+            _ => ("回放失败", "Replay failed."),
+        };
+        return chinese ? zh
+            : status.Detail is { Length: > 0 } detail ? en + " " + detail
+            : en;
+    }
+
     public static string FormatDayToggle(FullRunReplayStep step, bool hasDays, bool expanded)
     {
         var day = step.Day is { } d ? $"D{d}" : "D?";
@@ -59,8 +102,8 @@ public static class FullRunReplayHudText
         Func<string, string?>? resolveCardName = null
     )
     {
-        if (snapshot.StatusMessage is { Length: > 0 } message)
-            return message;
+        if (snapshot.Status is { } status)
+            return FormatStatus(status, isChinese);
         if (snapshot.CurrentStep is not { } step)
             return string.Empty;
         if (
@@ -69,7 +112,10 @@ public static class FullRunReplayHudText
             && !snapshot.Phase.IsPlayingCombat()
         )
             return isChinese ? "对局结束" : "Run complete";
-        if (step.Kind is FullRunReplayStepKind.PveCombat or FullRunReplayStepKind.PvpCombat)
+        if (
+            !snapshot.HasCompletedCurrentCombat
+            && step.Kind is FullRunReplayStepKind.PveCombat or FullRunReplayStepKind.PvpCombat
+        )
             return step.FormatUpcomingAction(isChinese);
         return snapshot.UpcomingStep is { } upcoming
                 ? upcoming.FormatUpcomingAction(isChinese, resolveCardName)

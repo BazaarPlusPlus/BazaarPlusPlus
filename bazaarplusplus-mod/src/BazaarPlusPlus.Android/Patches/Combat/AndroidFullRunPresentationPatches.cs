@@ -102,26 +102,26 @@ internal static class AndroidFullRunRewardPatch
     [HarmonyPostfix]
     private static void Postfix(RewardController __instance, NativeTask __result)
     {
-        if (AndroidFullRunPresentation.Active && !__result.IsCompleted)
+        if (
+            AndroidFullRunPresentation.Active
+            && __result is { WasCollected: false, IsCompleted: false }
+        )
         {
             using var scope = AndroidMainThread.Host.Enter();
             _ = FinishAsync(__instance, __result);
         }
     }
 
-    private static async Task FinishAsync(RewardController reward, NativeTask pending)
-    {
-        // Let the native animator and reward loop shut down first. Never signal a
-        // pooled controller after its original despawn has already finished.
-        await AndroidMainThread.Host.DelayAsync(TimeSpan.FromSeconds(1));
-        if (
-            AndroidFullRunPresentation.Active
-            && pending is { WasCollected: false, IsCompleted: false }
-            && reward is { WasCollected: false }
-            && reward != null
-        )
-            reward.OnDespawnComplete("Despawn_Complete");
-    }
+    private static Task FinishAsync(RewardController target, NativeTask pending) =>
+        FullRunBoardPresentation.FinishAsync(
+            () => AndroidMainThread.Host.DelayAsync(TimeSpan.FromMilliseconds(1000)),
+            () =>
+                AndroidFullRunPresentation.Active
+                && pending is { WasCollected: false, IsCompleted: false }
+                && target is { WasCollected: false }
+                && target != null,
+            () => target.OnDespawnComplete("Despawn_Complete")
+        );
 }
 
 [HarmonyPatch(typeof(BoardStatePresentation), "CleanUp")]
@@ -130,25 +130,26 @@ internal static class AndroidFullRunCleanupPatch
     [HarmonyPostfix]
     private static void Postfix(BoardStatePresentation __instance, NativeTask __result)
     {
-        if (AndroidFullRunPresentation.Active && !__result.IsCompleted)
+        if (
+            AndroidFullRunPresentation.Active
+            && __result is { WasCollected: false, IsCompleted: false }
+        )
         {
             using var scope = AndroidMainThread.Host.Enter();
             _ = FinishAsync(__instance, __result);
         }
     }
 
-    private static async Task FinishAsync(BoardStatePresentation presentation, NativeTask pending)
-    {
-        // A replaced visual script can no longer send its Clean Up completion event.
-        await AndroidMainThread.Host.DelayAsync(TimeSpan.FromSeconds(1.5));
-        if (
-            AndroidFullRunPresentation.Active
-            && pending is { WasCollected: false, IsCompleted: false }
-            && presentation is { WasCollected: false }
-            && presentation != null
-        )
-            presentation.CleanUpComplete();
-    }
+    private static Task FinishAsync(BoardStatePresentation target, NativeTask pending) =>
+        FullRunBoardPresentation.FinishAsync(
+            () => AndroidMainThread.Host.DelayAsync(TimeSpan.FromMilliseconds(1500)),
+            () =>
+                AndroidFullRunPresentation.Active
+                && pending is { WasCollected: false, IsCompleted: false }
+                && target is { WasCollected: false }
+                && target != null,
+            () => target.CleanUpComplete()
+        );
 }
 
 [HarmonyPatch(typeof(BoardManager), "UpdateEncounterVisualization")]
@@ -159,6 +160,9 @@ internal static class AndroidFullRunEncounterPatch
     {
         if (
             !AndroidFullRunPresentation.Active
+            || __instance is not { WasCollected: false }
+            || __instance == null
+            || Data.CardAndSkillLookup is not { WasCollected: false }
             || __instance.CurrentState
                 is not (ERunState.Encounter or ERunState.Combat or ERunState.Loot)
                 && AppState.CurrentState?.TryCast<ReplayState>() == null
@@ -171,7 +175,7 @@ internal static class AndroidFullRunEncounterPatch
             return true;
         foreach (var card in Data.Entities.Values)
         {
-            if (card == null || card.TemplateId.ToString() != id.ToString())
+            if (card is not { WasCollected: false } || card.TemplateId.ToString() != id.ToString())
                 continue;
             if (
                 !__instance.IsEncounterCard(card)

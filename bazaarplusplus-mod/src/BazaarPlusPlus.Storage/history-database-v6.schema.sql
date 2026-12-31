@@ -279,6 +279,7 @@ CREATE INDEX idx_combat_replay_videos_battle
     ON combat_replay_videos(battle_id, started_at_ms DESC);
 CREATE INDEX idx_favorite_battles_recent
     ON favorite_battles(favorited_at_ms DESC, battle_id DESC);
+CREATE INDEX idx_run_events_run_kind ON run_events(run_id, kind);
 CREATE UNIQUE INDEX idx_run_screenshots_primary_run
     ON run_screenshots(run_id)
     WHERE is_primary = 1 AND run_id IS NOT NULL;

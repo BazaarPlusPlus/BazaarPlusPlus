@@ -10,7 +10,10 @@ namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 
 internal static class BootstrapManagerInitializer
 {
-    internal static async Task BootstrapManagersAsync(EHero? replayPlayerHero)
+    internal static async Task BootstrapManagersAsync(
+        EHero? replayPlayerHero,
+        CancellationToken ct = default
+    )
     {
         var runManager = Services.Get<RunManager>();
         if (runManager == null)
@@ -36,12 +39,36 @@ internal static class BootstrapManagerInitializer
         // BuildPlayerSkin prefers the run player over the account's paused run or menu hero.
         if (replayPlayerHero is { } hero && hero != EHero.Common && Data.Run?.Player is { } player)
             player.Hero = hero;
-        var boardManager = await boardBuilder.SetUpBoard(boardReference);
+        var setup = boardBuilder.SetUpBoard(boardReference);
+        await WaitForNativeAsync(setup, ct);
+        var boardManager = await setup;
+        ct.ThrowIfCancellationRequested();
         AppStateHandlerInstaller.EnsureAppStateHandlersInitialized();
-        await gameServiceManager.Init(boardManager);
+        await WaitForNativeAsync(gameServiceManager.Init(boardManager), ct);
     }
 
-    internal static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    private static async Task WaitForNativeAsync(Task task, CancellationToken ct)
+    {
+        if (ct.CanBeCanceled && !task.IsCompleted)
+        {
+            var cancelled = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            using var registration = ct.Register(() => cancelled.TrySetResult(true));
+            await Task.WhenAny(task, cancelled.Task);
+            ct.ThrowIfCancellationRequested();
+        }
+        await task;
+    }
+
+    internal static Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout) =>
+        WaitUntilAsync(condition, timeout, default);
+
+    internal static async Task WaitUntilAsync(
+        Func<bool> condition,
+        TimeSpan timeout,
+        CancellationToken ct
+    )
     {
         var deadline = DateTime.UtcNow + timeout;
         while (!condition())
@@ -49,7 +76,7 @@ internal static class BootstrapManagerInitializer
             if (DateTime.UtcNow >= deadline)
                 throw new TimeoutException("Timed out while bootstrapping replay environment.");
 
-            await Task.Delay(100);
+            await Task.Delay(100, ct);
         }
     }
 }

@@ -9,18 +9,35 @@ using BazaarPlusPlus.Infrastructure.Logging;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
+public sealed record FullRunReplayLifecycle(
+    IFullRunReplayHighlight Highlight,
+    Func<bool> IsExiting,
+    Action OnExited,
+    CancellationToken Shutdown
+);
+
 // Keep native card snapshots and decoded combat messages opaque. Only the adapter
 // knows how to apply them, but both hosts must rebuild and release them in the same order.
 public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     SavedReplayCatalog catalog,
     ReplayPayloadOperationGate gate,
-    FullRunReplayRuntimeController runtime
+    FullRunReplayLifecycle lifecycle
 ) : IFullRunReplayHost
     where TCards : class
 {
     private FullRunReplayTimeline? _timeline;
     private PendingSavedReplayRead? _pendingCombatRead;
     private TCards? _previousEntities;
+    private Dictionary<byte[], object?>? _decoded;
+
+    public void ClearDecodedMessages() => _decoded = null;
+
+    protected string? RunId => _timeline?.Run.RunId;
+    protected bool Opening { get; set; }
+    public bool CombatChangedBoard { get; private set; }
+
+    public virtual Task YieldFrameAsync(CancellationToken ct) => Task.CompletedTask;
+
     private long _decodeTicks;
     private int _decodedMessages;
 
@@ -29,24 +46,35 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     // Covers InspectMessage and DecodeCombat. Each host states it, since an IL2CPP serializer must
     // stay on the main thread.
     public abstract bool CanDecodeOffThread { get; }
-    protected abstract Task BootstrapAsync(FullRunReplayRecord run);
+    protected abstract Task BootstrapAsync(FullRunReplayRecord run, CancellationToken ct);
     protected abstract TCards SnapshotCards();
-    protected abstract Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward);
+    protected abstract Task ApplyFrameAsync(
+        byte[] bytes,
+        bool setup,
+        bool fastForward,
+        FullRunReplayStep? liveStep
+    );
     protected abstract Task ReconcileAsync(TCards previous, bool reset);
     protected abstract Task ResetBoardAsync();
-    protected bool Exiting => runtime.Exiting;
+    protected bool Exiting => lifecycle.IsExiting();
     protected virtual CombatStatusBarState? CombatStatus => null;
 
     protected virtual bool IsInStash(string instanceId) => false;
 
     protected virtual Task SetStorageOpenAsync(bool open) => Task.CompletedTask;
 
-    public async Task SyncStorageAsync(FullRunReplayStep? upcoming)
+    public Task FlushPendingBoardAsync(CancellationToken ct)
     {
-        await FlushCardsAsync(reset: true);
+        ct.ThrowIfCancellationRequested();
+        return FlushCardsAsync(reset: true);
+    }
+
+    public async Task SyncStorageAsync(FullRunReplayStep? upcoming, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
         var open =
             upcoming != null
-            && !runtime.Exiting
+            && !Exiting
             && (
                 (
                     upcoming.Kind
@@ -67,7 +95,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
 
     protected virtual void RestoreOpponentUi() { }
 
-    protected abstract void ReleaseScene();
+    protected abstract Task ReleaseSceneAsync(CancellationToken ct);
     protected abstract void ClearContext();
 
     public async Task<bool> StartRunSceneAsync(FullRunReplayTimeline timeline, CancellationToken ct)
@@ -83,7 +111,10 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
             return false;
         _timeline = timeline;
         CombatStatus?.ResetPlayback();
-        await BootstrapAsync(timeline.Run);
+        await BootstrapAsync(timeline.Run, ct);
+        ct.ThrowIfCancellationRequested();
+        if (Opening)
+            _previousEntities = SnapshotCards();
         await ApplyStepAsync(setup, false, ct);
         await FlushCardsAsync(reset: false);
         return true;
@@ -91,22 +122,30 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
 
     public async Task ApplyStepAsync(FullRunReplayStep step, bool fastForward, CancellationToken ct)
     {
-        runtime.Highlight.Clear();
+        if (!fastForward || _previousEntities == null)
+            lifecycle.Highlight.Clear();
         if (fastForward)
         {
-            await SetStorageOpenAsync(false);
-            _previousEntities ??= SnapshotCards();
+            if (_previousEntities == null)
+            {
+                await SetStorageOpenAsync(false);
+                _previousEntities = SnapshotCards();
+            }
         }
         else
         {
             if (CombatStatus is { HasCompletedCombatPlayback: true } status)
                 status.ResetPlayback();
+            if (step.Index != 0)
+                await FlushPendingBoardAsync(ct);
             // The user can toggle storage after the preview.
-            await SyncStorageAsync(step);
+            await SyncStorageAsync(step, ct);
         }
 
         foreach (var frame in step.Messages)
         {
+            if (Exiting)
+                return;
             ct.ThrowIfCancellationRequested();
             var kind = frame.Metadata.MessageKind;
             if (
@@ -118,14 +157,15 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 continue;
             if (kind == FullRunMessageKind.GameStateSync)
                 _previousEntities ??= SnapshotCards();
-            FullRunReplayGuard.LiveStep = !fastForward && step.Index != 0 ? step : null;
+            var liveStep = !fastForward && step.Index != 0 ? step : null;
+            FullRunReplayGuard.IsPlayingLiveStep = liveStep != null;
             try
             {
-                await ApplyFrameAsync(frame.Bytes, step.Index == 0, fastForward);
+                await ApplyFrameAsync(frame.Bytes, step.Index == 0, fastForward, liveStep);
             }
             finally
             {
-                FullRunReplayGuard.LiveStep = null;
+                FullRunReplayGuard.IsPlayingLiveStep = false;
             }
             if (kind == FullRunMessageKind.GameStateSync && !fastForward && step.Index != 0)
                 await FlushCardsAsync(reset: false);
@@ -154,7 +194,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         CancellationToken ct
     )
     {
-        runtime.Highlight.Clear();
+        lifecycle.Highlight.Clear();
         CombatStatus?.ResetPlayback();
         return RestoreBoardAsync(timeline, targetIndex, ct);
     }
@@ -173,8 +213,19 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         var reset = Stopwatch.GetTimestamp();
         _decodeTicks = 0;
         _decodedMessages = 0;
+        var slice = Stopwatch.StartNew();
         for (var i = 0; i <= targetIndex; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!CanDecodeOffThread && slice.ElapsedMilliseconds >= 10)
+            {
+                await YieldFrameAsync(ct);
+                slice.Restart();
+            }
+            if (Exiting)
+                return;
             await ApplyStepAsync(timeline.Steps[i], true, ct);
+        }
         var applied = Stopwatch.GetTimestamp();
         await FlushCardsAsync(reset: false);
         BppLog.InfoEvent(
@@ -194,14 +245,18 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     private static double Milliseconds(long ticks) =>
         Math.Round(ticks * 1000.0 / Stopwatch.Frequency, 1);
 
-    // ApplyFrameAsync decodes and applies in one call. Route its decode through here so the board
-    // restore can report the two apart.
+    // Timeline inspection and board application share the frame buffer identity.
+    // Combat injection uses its own mutable sequence, never a cached board message.
     protected TMessage TimedDecode<TMessage>(Func<byte[], TMessage> decode, byte[] bytes)
     {
         var started = Stopwatch.GetTimestamp();
-        var message = decode(bytes);
-        _decodeTicks += Stopwatch.GetTimestamp() - started;
         _decodedMessages++;
+        _decoded ??= new();
+        if (_decoded.TryGetValue(bytes, out var cached))
+            return (TMessage)cached!;
+        var message = decode(bytes);
+        _decoded.Add(bytes, message);
+        _decodeTicks += Stopwatch.GetTimestamp() - started;
         return message;
     }
 
@@ -209,7 +264,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
 
     protected virtual (PvpBattleManifest Manifest, TSequence Sequence) DecodePveCombat(
         FullRunPveBattleRef battle
-    ) => throw new NotSupportedException("PvE playback is unavailable.");
+    ) => throw new FullRunReplayException(FullRunReplayStatusCode.MissingReplay);
 
     protected abstract Task PrepareOpponentAsync(
         PvpBattleManifest manifest,
@@ -231,11 +286,12 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         CancellationToken ct
     )
     {
-        runtime.Highlight.Clear();
+        CombatChangedBoard = false;
+        lifecycle.Highlight.Clear();
         await SetStorageOpenAsync(false);
         var pending = new PendingSavedReplayRead(AcquirePlayback());
         _pendingCombatRead = pending;
-        runtime.Disposing += AbandonCombatRead;
+        using var shutdown = lifecycle.Shutdown.Register(AbandonCombatRead);
         try
         {
             var decodeOffThread = CanDecodeOffThread;
@@ -248,15 +304,18 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 return;
             if (result.Exception != null)
                 ExceptionDispatchInfo.Capture(result.Exception).Throw();
-            var manifest = result.Manifest ?? throw new InvalidDataException("Missing battle.");
-            var payload = result.Payload ?? throw new InvalidDataException("Missing replay.");
+            var manifest =
+                result.Manifest
+                ?? throw new FullRunReplayException(FullRunReplayStatusCode.MissingBattle);
+            var payload =
+                result.Payload
+                ?? throw new FullRunReplayException(FullRunReplayStatusCode.MissingReplay);
             var sequence = decodeOffThread ? result.Decoded! : DecodeCombat(payload);
             using var playbackLease = pending.TakeOwnerLease();
             await PlayCombatAsync(step, manifest, sequence, ct);
         }
         finally
         {
-            runtime.Disposing -= AbandonCombatRead;
             if (ReferenceEquals(_pendingCombatRead, pending))
                 _pendingCombatRead = null;
             pending.ReleaseOwner();
@@ -269,7 +328,8 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         CancellationToken ct
     )
     {
-        runtime.Highlight.Clear();
+        CombatChangedBoard = false;
+        lifecycle.Highlight.Clear();
         await SetStorageOpenAsync(false);
         using var lease = AcquirePlayback();
         var (manifest, sequence) = DecodePveCombat(battle);
@@ -283,7 +343,8 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     }
 
     private IDisposable AcquirePlayback() =>
-        gate.TryAcquirePlayback() ?? throw new InvalidOperationException("Replay storage busy.");
+        gate.TryAcquirePlayback()
+        ?? throw new FullRunReplayException(FullRunReplayStatusCode.StorageBusy);
 
     private async Task PlayCombatAsync(
         FullRunReplayStep step,
@@ -303,6 +364,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
         {
             // The player can skip or exit during the read. Cleanup below still has to run.
             ct.ThrowIfCancellationRequested();
+            CombatChangedBoard = true;
             if (step.Kind == FullRunReplayStepKind.PvpCombat)
                 await PrepareOpponentAsync(manifest, sequence, outcome);
             ct.ThrowIfCancellationRequested();
@@ -330,19 +392,22 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 )
                     status?.ResetPlayback();
                 CleanupCombat(manifest.BattleId);
-                runtime.Highlight.Clear();
-                // Skip restores the board before advancing. Exit tears it down instead.
-                if (!runtime.Exiting)
-                    await RestoreBoardAsync(_timeline!, step.Index, CancellationToken.None);
+                lifecycle.Highlight.Clear();
             }
         }
+    }
+
+    public Task RestoreAfterCombatAsync(int targetIndex, CancellationToken ct)
+    {
+        CombatChangedBoard = false;
+        return RestoreBoardAsync(_timeline!, targetIndex, ct);
     }
 
     public async Task ExitRunSceneAsync(CancellationToken ct)
     {
         try
         {
-            runtime.Highlight.Clear();
+            lifecycle.Highlight.Clear();
             if (_timeline != null)
             {
                 try
@@ -353,17 +418,19 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
                 {
                     CombatStatus?.ResetPlayback();
                     RestoreOpponentUi();
-                    ReleaseScene();
+                    await ReleaseSceneAsync(ct);
                 }
             }
         }
         finally
         {
             AbandonCombatRead();
+            Opening = false;
+            ClearDecodedMessages();
             _timeline = null;
             ClearContext();
             _previousEntities = null;
-            runtime.OnExited();
+            lifecycle.OnExited();
         }
     }
 }

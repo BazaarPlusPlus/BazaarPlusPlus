@@ -57,20 +57,4 @@ public static class FullRunReplayBoard
             return false;
         }
     }
-
-    // The native 0.3 s MoveAsync owns the root transform. Lift the rig independently.
-    public static (float Lift, float Scale) Motion(float progress, bool selling)
-    {
-        var arc = 4 * progress * (1 - progress);
-        return selling
-            ? (1.6f * progress + .4f * arc, 1 - .65f * progress * progress)
-            : (.42f * arc, 1 + .07f * arc);
-    }
-
-    public static Guid? MonsterPortraitToRestore(string? encounterId, Guid? displayedTemplateId) =>
-        Guid.TryParse(encounterId, out var monster)
-        && monster != Guid.Empty
-        && monster != displayedTemplateId
-            ? monster
-            : null;
 }

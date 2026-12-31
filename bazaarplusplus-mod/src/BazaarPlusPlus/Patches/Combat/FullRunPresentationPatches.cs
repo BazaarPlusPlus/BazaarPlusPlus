@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Game.FullRunReplay;
 #nullable enable
 using DG.Tweening;
 using HarmonyLib;
@@ -109,14 +110,12 @@ internal static class FullRunRewardPatch
             _ = FinishAsync(__instance, __result);
     }
 
-    private static async Task FinishAsync(RewardController reward, NativeTask pending)
-    {
-        // Let the native animator and reward loop shut down first. Never signal a
-        // pooled controller after its original despawn has already finished.
-        await Task.Delay(1000);
-        if (BppPatchHost.FullRunReplayActive && !pending.IsCompleted && reward != null)
-            reward.OnDespawnComplete("Despawn_Complete");
-    }
+    private static Task FinishAsync(RewardController target, NativeTask pending) =>
+        FullRunBoardPresentation.FinishAsync(
+            () => Task.Delay(1000),
+            () => !pending.IsCompleted && target != null,
+            () => target.OnDespawnComplete("Despawn_Complete")
+        );
 }
 
 [HarmonyPatch(typeof(BoardStatePresentation), "CleanUp")]
@@ -129,23 +128,28 @@ internal static class FullRunCleanupPatch
             _ = FinishAsync(__instance, __result);
     }
 
-    private static async Task FinishAsync(BoardStatePresentation presentation, NativeTask pending)
-    {
-        // A replaced visual script can no longer send its Clean Up completion event.
-        await Task.Delay(1500);
-        if (BppPatchHost.FullRunReplayActive && !pending.IsCompleted && presentation != null)
-            presentation.CleanUpComplete();
-    }
+    private static Task FinishAsync(BoardStatePresentation target, NativeTask pending) =>
+        FullRunBoardPresentation.FinishAsync(
+            () => Task.Delay(1500),
+            () => !pending.IsCompleted && target != null,
+            () => target.CleanUpComplete()
+        );
 }
 
 [HarmonyPatch(typeof(BoardManager), "UpdateEncounterVisualization")]
 internal static class FullRunEncounterPatch
 {
+    private static readonly System.Reflection.MethodInfo? RestorePortrait = AccessTools.Method(
+        typeof(BoardManager),
+        "EnsureCurrentEncounterPortraitAsync"
+    );
+
     [HarmonyPrefix]
     private static bool Prefix(BoardManager __instance, ref NativeTask __result)
     {
         if (
             !BppPatchHost.FullRunReplayActive
+            || Data.CardAndSkillLookup == null
             || __instance.CurrentState
                 is not (ERunState.Encounter or ERunState.Combat or ERunState.Loot)
                 && AppState.CurrentState is not ReplayState
@@ -164,12 +168,7 @@ internal static class FullRunEncounterPatch
                 return true;
             // A transition can run before the selected card is bound. The native repair spawns
             // the missing controller and sets CurrentEncounterController before re-entry.
-            if (
-                AccessTools
-                    .Method(typeof(BoardManager), "EnsureCurrentEncounterPortraitAsync")
-                    ?.Invoke(__instance, null)
-                is not Task restore
-            )
+            if (RestorePortrait?.Invoke(__instance, null) is not Task restore)
                 return true;
             __result = restore;
             return false;

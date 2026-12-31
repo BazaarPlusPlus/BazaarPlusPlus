@@ -15,10 +15,10 @@ public sealed partial class FullRunReplayTests
     [InlineData(FullRunReplayPhase.PlayingPvp, true)]
     [InlineData(FullRunReplayPhase.PlayingPve, true)]
     [InlineData(FullRunReplayPhase.Starting, false)]
-    [InlineData(FullRunReplayPhase.Stepping, false)]
+    [InlineData(FullRunReplayPhase.Stepping, true)]
     [InlineData(FullRunReplayPhase.Idle, false)]
     [InlineData(FullRunReplayPhase.Exiting, false)]
-    public void SceneLossOnlyExitsSettledScenesAndCombat(FullRunReplayPhase phase, bool exit) =>
+    public void SceneLossExitsOwnedScenes(FullRunReplayPhase phase, bool exit) =>
         Assert.Equal(exit, FullRunReplayRuntimeController.ShouldExitOnSceneLoss(phase));
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed partial class FullRunReplayTests
     {
         using var storage = new SavedReplayPlaybackHarness();
         using var read = new ManualResetEventSlim();
-        using var runtime = new Runtime(storage, new Store(read), reserve: true);
+        using var runtime = new Runtime(storage, new Store(read));
         var start = runtime.Start();
         try
         {
@@ -66,7 +66,7 @@ public sealed partial class FullRunReplayTests
         {
             read.Set();
         }
-        Assert.False(await start);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
         Assert.Empty(runtime.Events);
         Assert.True(await runtime.Start());
     }
@@ -97,7 +97,7 @@ public sealed partial class FullRunReplayTests
     public async Task LobbyReturnClearsHighlightBeforeReleasingTheScene()
     {
         using var storage = new SavedReplayPlaybackHarness();
-        using var runtime = new Runtime(storage, new Store(), reserve: true);
+        using var runtime = new Runtime(storage, new Store());
         Assert.True(await runtime.Start());
         runtime.Events.Clear();
         runtime.Lobby = true;
@@ -145,18 +145,7 @@ public sealed partial class FullRunReplayTests
         runtime.Events.Clear();
         await runtime.Host.ResetToStepAsync(timeline, 1, default);
         Assert.Equal(
-            [
-                "clear",
-                "snapshot",
-                "reset",
-                "clear",
-                "fold 2",
-                "fold 3",
-                "fold 4",
-                "clear",
-                "fold 6",
-                "reconcile",
-            ],
+            ["clear", "snapshot", "reset", "fold 2", "fold 3", "fold 4", "fold 6", "reconcile"],
             runtime.Events
         );
         runtime.Events.Clear();
@@ -275,7 +264,8 @@ public sealed partial class FullRunReplayTests
         else
         {
             Assert.Contains("reset", runtime.Events);
-            Assert.Equal(["reconcile", "clear", "live 20"], runtime.Events.TakeLast(3));
+            Assert.Equal(["fold 20", "reconcile"], runtime.Events.TakeLast(2));
+            Assert.Single(runtime.Events, e => e == "reset");
             Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
         }
     }
@@ -331,7 +321,7 @@ public sealed partial class FullRunReplayTests
             ["leave", "cleanup battle"],
             runtime.Events.Where(e => e is "leave" or "cleanup battle")
         );
-        Assert.Equal(exit, !runtime.Events.Contains("reset"));
+        Assert.DoesNotContain("reset", runtime.Events);
         Assert.Equal(exit, runtime.Events.Contains("release"));
         Assert.Equal(exit, !runtime.Active);
         if (!exit)
@@ -439,7 +429,7 @@ public sealed partial class FullRunReplayTests
         Finish(context, runtime.Playback.StepNextAsync());
         Assert.True(storage.LeaseIsFree());
         Assert.Equal(FullRunReplayPhase.Ready, runtime.Playback.Snapshot.Phase);
-        Assert.Contains("Missing battle.", runtime.Playback.Snapshot.StatusMessage);
+        Assert.Equal(FullRunReplayStatusCode.MissingBattle, runtime.Playback.Snapshot.Status?.Code);
         Finish(context, runtime.Playback.StepNextAsync());
         Assert.Equal(8, runtime.Playback.Snapshot.CurrentIndex);
     }
@@ -479,7 +469,10 @@ public sealed partial class FullRunReplayTests
         {
             release.Set();
         }
-        Assert.False(context.Finish(start));
+        if (change == "exit")
+            Assert.ThrowsAny<OperationCanceledException>(() => context.Finish(start));
+        else
+            Assert.False(context.Finish(start));
         Finish(context, exit);
         Assert.DoesNotContain("bootstrap", runtime.Events);
         Assert.False(runtime.Active);
@@ -614,14 +607,17 @@ public sealed partial class FullRunReplayTests
         Assert.Contains("cleanup run-pve01", runtime.Events);
         Assert.Contains("reset", runtime.Events);
         Assert.DoesNotContain("opponent", runtime.Events);
-        Assert.Equal("live 16", runtime.Events.Last());
+        Assert.Equal(["fold 16", "reconcile"], runtime.Events.TakeLast(2));
     }
 
-    private sealed class Store(ManualResetEventSlim? read = null) : IFullRunReplayStore
+    private sealed class Store(
+        ManualResetEventSlim? read = null,
+        ManualResetEventSlim? second = null
+    ) : IFullRunReplayStore
     {
         public FullRunReplayRecord LoadFullRunReplay(string runId)
         {
-            read?.Wait(TimeSpan.FromSeconds(5));
+            (runId == "second" ? second : read)?.Wait(TimeSpan.FromSeconds(5));
             return Run();
         }
     }
@@ -637,10 +633,9 @@ public sealed partial class FullRunReplayTests
 
     private sealed class Runtime : FullRunReplayRuntimeController
     {
-        public Runtime(SavedReplayPlaybackHarness storage, Store store, bool reserve = false)
+        public Runtime(SavedReplayPlaybackHarness storage, Store store)
             : base(store, new HighlightLog())
         {
-            ReserveWhileLoading = reserve;
             Host = new(storage, this);
             Session = new(Host);
         }
@@ -652,14 +647,13 @@ public sealed partial class FullRunReplayTests
         public bool GameLoaded = true;
         public bool SavedSession;
         public bool FailHud;
-        protected override bool ReserveWhileLoading { get; }
-        protected override bool ClearHighlightOnSceneLoss => true;
+        public FullRunReplayLifecycle Hooks => Lifecycle;
         protected override FullRunReplaySession Session { get; }
         protected override bool InLobby => Lobby;
         protected override bool GameSceneLoaded => GameLoaded;
         protected override bool SavedReplayAllowsStart => !SavedSession;
 
-        public Task<bool> Start() => StartReplayAsync("run");
+        public Task<bool> Start(string runId = "run") => StartReplayAsync(runId);
 
         public Task Exit() => ExitAsync();
 
@@ -694,13 +688,20 @@ public sealed partial class FullRunReplayTests
         : FullRunReplayHostCoordinator<object, PvpReplayPayload>(
             storage.Catalog,
             storage.Gate,
-            owner
+            owner.Hooks
         )
     {
         public CombatStatusBarState Status { get; } = new(new PauseControl());
         protected override CombatStatusBarState CombatStatus => Status;
         public bool FinishNaturally;
         public bool PausedOnLeave;
+        public TaskCompletionSource? Release;
+        public readonly TaskCompletionSource Releasing = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        public bool PauseBootstrap;
+        public bool Cold;
+        public int Decodes;
         public bool FailRelease;
         public bool StorageOpen;
         private bool _finished;
@@ -755,10 +756,11 @@ public sealed partial class FullRunReplayTests
             return Task.CompletedTask;
         }
 
-        protected override Task BootstrapAsync(FullRunReplayRecord run)
+        protected override Task BootstrapAsync(FullRunReplayRecord run, CancellationToken ct)
         {
             owner.Lobby = false;
-            return Log("bootstrap");
+            Opening = Cold;
+            return PauseBootstrap ? Task.Delay(Timeout.Infinite, ct) : Log("bootstrap");
         }
 
         protected override object SnapshotCards()
@@ -767,9 +769,14 @@ public sealed partial class FullRunReplayTests
             return new object();
         }
 
-        protected override Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward) =>
+        protected override Task ApplyFrameAsync(
+            byte[] bytes,
+            bool setup,
+            bool fastForward,
+            FullRunReplayStep? liveStep
+        ) =>
             Log(
-                $"{(fastForward ? "fold" : setup ? "setup" : "live")} {TimedDecode(b => b[0], bytes)}"
+                $"{(fastForward ? "fold" : setup ? "setup" : "live")} {TimedDecode(b => { Decodes++; return b[0]; }, bytes)}"
             );
 
         protected override Task ReconcileAsync(object previous, bool reset) =>
@@ -838,11 +845,13 @@ public sealed partial class FullRunReplayTests
             owner.Events.Add("cleanup " + battleId);
         }
 
-        protected override void ReleaseScene()
+        protected override Task ReleaseSceneAsync(CancellationToken ct)
         {
             owner.Events.Add("release");
+            Releasing.TrySetResult();
             if (FailRelease)
                 throw new InvalidOperationException();
+            return Release?.Task ?? Task.CompletedTask;
         }
 
         protected override void ClearContext() => owner.Events.Add("forget");

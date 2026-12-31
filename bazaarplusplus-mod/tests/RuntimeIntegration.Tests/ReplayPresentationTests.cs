@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared.Domain.Core;
 using BazaarGameShared.Domain.Core.Types;
+using BazaarGameShared.Infra.Messages;
 using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.CombatReplay.PlaybackUi;
@@ -110,11 +111,33 @@ public sealed partial class CombatReplayStagingCompatibilityTests
             AccessTools.DeclaredMethod(host, "FoldEvent").Invoke(null, [next]);
             Assert.Equal(ETier.Diamond, item.Tier);
             Assert.Equal(EEnchantmentType.Fiery, item.Enchantment);
-            var calls = Members(AccessTools.DeclaredMethod(host, "Fold")).Select(m => m.Name);
-            Assert.Equal(
-                ["get_SelectedInstanceId", "ProcessCardDisposedEvents"],
-                calls.Where(name => name is "get_SelectedInstanceId" or "ProcessCardDisposedEvents")
-            );
+            var selected = new InstanceId("selected");
+            Data.Entities.Add(selected, new ItemCard { InstanceId = selected });
+            var cache = AccessTools.Field(typeof(AppState), "_cachedGameSim");
+            var previous = cache.GetValue(null);
+            try
+            {
+                var message = new NetMessageGameSim(new GameSim { Events = [fusion] });
+                var fold = AccessTools.DeclaredMethod(host, "Fold");
+                var handler = Activator.CreateInstance(fold.GetParameters()[1].ParameterType, true);
+                fold.Invoke(
+                    null,
+                    [
+                        message,
+                        handler,
+                        new Action<NetMessageGameSim>(_ =>
+                            Assert.True(Data.ContainsCard("selected"))
+                        ),
+                    ]
+                );
+                Assert.False(Data.ContainsCard("selected"));
+                Assert.Same(item, Data.GetCard("result"));
+            }
+            finally
+            {
+                Data.Entities.Remove(selected);
+                cache.SetValue(null, previous);
+            }
         }
         finally
         {
@@ -245,14 +268,8 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void ColdBoardWaitsForRevealBeforeInstantUnlockAndCompletesSynchronousUnlocks()
+    public void CompletesSynchronousCarpetUnlocks()
     {
-        AssertAsyncOrder(
-            typeof(DesktopFullRunReplayHost),
-            "ReconcileAsync",
-            "FullRunReplayBoard.WaitForOpeningAsync",
-            "DesktopFullRunReplayHost.ReconcilePresentationAfterStateSyncAsync"
-        );
         var calls = Members(AccessTools.DeclaredMethod(typeof(FullRunCarpetPatch), "Postfix"))
             .Select(m => m.Name);
         Assert.Equal(

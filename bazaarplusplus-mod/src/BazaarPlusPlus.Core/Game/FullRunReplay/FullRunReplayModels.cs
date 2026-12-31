@@ -84,6 +84,12 @@ public sealed record FullRunReplayTimeline(
     IReadOnlyList<FullRunReplayStep> Steps
 )
 {
+    public IReadOnlyList<int> CombatStepIndices { get; } =
+        Steps
+            .Where(s => s.Kind is PvpCombat or PveCombat)
+            .Select(s => s.Index)
+            .ToList()
+            .AsReadOnly();
     public IReadOnlyList<FullRunDaySegment> DaySegments { get; } =
         Steps
             .Where(s => s.Day.HasValue)
@@ -115,6 +121,8 @@ public sealed record FullRunReplayStep(
     FullRunPveBattleRef? PveBattle = null
 )
 {
+    public string? StateBefore { get; init; }
+    public bool IsLoot => Kind == SelectItem && (StateBefore ?? StateName) is "Loot" or "LevelUp";
     public int ActionCount { get; init; } = 1;
 
     public string FormatStateLabel(bool isChinese) =>
@@ -194,6 +202,7 @@ public sealed record FullRunReplayStep(
         {
             Setup => isChinese ? "开始冒险" : "Start run",
             SelectEncounter => Target(isChinese ? "选择遭遇" : "Choose encounter"),
+            SelectItem when IsLoot => Target(isChinese ? "拾取" : "Loot"),
             SelectItem => Target(isChinese ? "购买" : "Buy"),
             SelectSkill => Target(isChinese ? "选择技能" : "Choose skill"),
             MoveItem when ActionCount > 1 => isChinese

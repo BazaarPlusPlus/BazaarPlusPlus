@@ -39,6 +39,7 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
     /// </summary>
     bool TryStartHintHighlight(TCardVfx vfx);
 
+    void PlayFallback(TCardVfx vfx) { }
     bool IsHintHighlightActive(TCardVfx vfx);
 
     void StopHintHighlight(TCardVfx vfx);
@@ -60,6 +61,17 @@ public interface IFullRunHighlightAdapter<TCard, TEncounterVfx, TCardVfx>
     /// <paramref name="card"/>; never clears unrelated native focus.
     /// </summary>
     void HideFocusIndicatorIfShowing(TCard card);
+}
+
+public static class FullRunReplayHighlightCoordinator
+{
+    public static IFullRunReplayHighlight Create<TCard, TEncounter, TCardVfx>(
+        IFullRunHighlightAdapter<TCard, TEncounter, TCardVfx> adapter
+    )
+        where TCard : class
+        where TEncounter : class
+        where TCardVfx : class =>
+        new FullRunReplayHighlightCoordinator<TCard, TEncounter, TCardVfx>(adapter);
 }
 
 public interface IFullRunReplayHighlight
@@ -136,20 +148,33 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
         if (
             !reroll
             && adapter.FindEncounterVfx(liveCard) is { } encounterVfx
-            && adapter.TryStartEncounterHighlight(encounterVfx)
+            && StartEncounter(encounterVfx)
         )
             _highlightedEncounterVfx = encounterVfx;
-        else if (
-            !reroll
-            && adapter.FindHintVfx(liveCard) is { } cardVfx
-            && adapter.TryStartHintHighlight(cardVfx)
-        )
+        else if (!reroll && adapter.FindHintVfx(liveCard) is { } cardVfx && StartHint(cardVfx))
             _highlightedCardVfx = cardVfx;
 
-        if (adapter.TryShowFocusIndicator(liveCard))
+        if (adapter.TryShowFocusIndicator(liveCard) && adapter.IsFocusIndicatorShowing(liveCard))
             _ownsFocusIndicator = true;
 
         return NativeHighlightActive;
+    }
+
+    private bool StartEncounter(TEncounterVfx vfx)
+    {
+        if (!adapter.TryStartEncounterHighlight(vfx))
+            return false;
+        if (adapter.IsEncounterHighlightActive(vfx))
+            return true;
+        adapter.StopEncounterHighlight(vfx);
+        return false;
+    }
+
+    private bool StartHint(TCardVfx vfx)
+    {
+        if (!adapter.TryStartHintHighlight(vfx) || !adapter.IsHintHighlightActive(vfx))
+            adapter.PlayFallback(vfx);
+        return adapter.IsHintHighlightActive(vfx);
     }
 
     private void RefreshActiveState(TCard liveCard)
@@ -179,7 +204,11 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
                 _focusIndicatorDisplaced = true;
             }
         }
-        else if (!_focusIndicatorDisplaced && adapter.TryShowFocusIndicator(liveCard))
+        else if (
+            !_focusIndicatorDisplaced
+            && adapter.TryShowFocusIndicator(liveCard)
+            && adapter.IsFocusIndicatorShowing(liveCard)
+        )
         {
             _ownsFocusIndicator = true;
         }

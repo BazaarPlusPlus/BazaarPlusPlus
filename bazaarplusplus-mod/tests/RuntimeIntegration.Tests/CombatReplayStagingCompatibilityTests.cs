@@ -39,7 +39,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         var initialized = false;
         var boardUiLoaded = false;
 
-        Task BootstrapManagersAsync(EHero? hero)
+        Task BootstrapManagersAsync(EHero? hero, CancellationToken ct)
         {
             Assert.Equal(EHero.Pygmalien, hero);
             try

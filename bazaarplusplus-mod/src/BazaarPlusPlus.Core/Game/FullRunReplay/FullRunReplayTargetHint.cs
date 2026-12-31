@@ -2,12 +2,37 @@ using static BazaarPlusPlus.Game.FullRunReplay.FullRunReplayStepKind;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
+public enum FullRunReplayActionTag
+{
+    Buy,
+    Loot,
+    Sell,
+    Move,
+    Upgrade,
+    Pick,
+    Reroll,
+}
+
+public readonly record struct FullRunReplayActionBadge(FullRunReplayActionTag Tag, string Label);
+
 public readonly record struct FullRunReplayTargetHint(
     FullRunReplayStepKind Kind,
     string? InstanceId,
     string Label
 )
 {
+    public FullRunReplayActionTag Tag { get; init; } =
+        Kind switch
+        {
+            SelectItem => FullRunReplayActionTag.Buy,
+            SellCard => FullRunReplayActionTag.Sell,
+            MoveItem => FullRunReplayActionTag.Move,
+            CommitToPedestal => FullRunReplayActionTag.Upgrade,
+            Reroll => FullRunReplayActionTag.Reroll,
+            _ => FullRunReplayActionTag.Pick,
+        };
+    public FullRunReplayActionBadge Badge => new(Tag, Label);
+
     public static FullRunReplayTargetHint? From(FullRunReplayStep? step, bool chinese)
     {
         if (step == null)
@@ -19,6 +44,10 @@ public readonly record struct FullRunReplayTargetHint(
             return null;
         return step.Kind switch
         {
+            SelectItem when step.IsLoot => new(SelectItem, id, chinese ? "拾取" : "LOOT")
+            {
+                Tag = FullRunReplayActionTag.Loot,
+            },
             SelectItem => new(SelectItem, id, chinese ? "买" : "BUY"),
             SellCard => new(SellCard, id, chinese ? "卖" : "SELL"),
             MoveItem => new(MoveItem, id, chinese ? "移" : "MOVE"),
