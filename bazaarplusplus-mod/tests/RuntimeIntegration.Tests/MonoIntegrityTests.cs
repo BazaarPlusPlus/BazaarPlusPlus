@@ -11,7 +11,12 @@ public sealed class MonoIntegrityTests
     [Fact]
     public void Desktop_inventory_matches_active_payload()
     {
-        IntegrityInventory.Matches("BepInEx/plugins", MonoIntegrity.Plugins);
+        IntegrityInventory.Matches(
+            "BepInEx/plugins",
+            MonoIntegrity
+                .Plugins.Where(name => name is not ("BppAttest.dll" or "libBppAttest.dylib"))
+                .ToArray()
+        );
         IntegrityInventory.Matches("BepInEx/patchers", MonoIntegrity.Patchers);
     }
 
@@ -73,6 +78,46 @@ public sealed class MonoIntegrityTests
             Assert.Equal(
                 new[] { "BazaarPlusPlus.dll", "Nested", "Other.dll", "System.Memory.dll" },
                 MonoIntegrity.UnexpectedFiles(root.FullName).Order()
+            );
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData("Unknown.dll")]
+    [InlineData("Unknown.dylib")]
+    public void Optional_files_are_clean_and_unknown_files_are_dirty(string unknown)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var plugins = root.CreateSubdirectory("plugins");
+            foreach (var file in new[] { "BppAttest.dll", "libBppAttest.dylib" })
+                File.WriteAllText(Path.Combine(plugins.FullName, file), "optional");
+            var probe = MonoIntegrity.Desktop() with
+            {
+                Plugins = () => [],
+                UnexpectedFiles = () => MonoIntegrity.UnexpectedFiles(root.FullName),
+                Owners = () => [],
+                IsDevBuild = () => false,
+                VerifyPayload = () => new([], true),
+            };
+            Assert.Equal(
+                EnvironmentIntegrityVerdict.Clean,
+                new EnvironmentIntegrityMonitor(probe).StartupReport.Verdict
+            );
+            File.WriteAllText(Path.Combine(plugins.FullName, unknown), "unknown");
+            var report = new EnvironmentIntegrityMonitor(probe).StartupReport;
+            Assert.Equal(EnvironmentIntegrityVerdict.Dirty, report.Verdict);
+            Assert.Equal(
+                new EnvironmentIntegrityFinding(
+                    EnvironmentIntegrityReasonCode.ExtraPluginFile,
+                    unknown
+                ),
+                Assert.Single(report.Findings)
             );
         }
         finally

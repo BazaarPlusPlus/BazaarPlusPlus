@@ -17,10 +17,26 @@ internal sealed class GhostBattleClient
     private readonly HttpClient _httpClient;
     private readonly ModApiRoutes _routes;
 
-    public GhostBattleClient(HttpClient httpClient, ModApiRoutes routes)
+    private readonly AttestationClient? _attestation;
+
+    public GhostBattleClient(
+        HttpClient httpClient,
+        ModApiRoutes routes,
+        IClientAttestationSigner? signer = null,
+        string platformKey = "",
+        string productVersion = ""
+    )
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _routes = routes ?? throw new ArgumentNullException(nameof(routes));
+        if (signer != null)
+            _attestation = new AttestationClient(
+                httpClient,
+                routes,
+                signer,
+                platformKey,
+                productVersion
+            );
     }
 
     public async Task<GhostSessionResult> CreateSessionAsync(
@@ -29,7 +45,8 @@ internal sealed class GhostBattleClient
         string platform,
         string flavor,
         CancellationToken cancellationToken,
-        string? authProvider = null
+        string? authProvider = null,
+        TimeSpan? sessionRequestTimeout = null
     )
     {
         if (string.IsNullOrWhiteSpace(gameToken))
@@ -49,8 +66,36 @@ internal sealed class GhostBattleClient
         if (!string.IsNullOrWhiteSpace(flavor))
             payload["flavor"] = flavor.Trim();
 
+        var proof =
+            _attestation == null
+                ? null
+                : await _attestation
+                    .TryCreateProofAsync(gameAccountId.Trim(), cancellationToken)
+                    .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (proof != null)
+            payload["attestation"] = proof;
+        var result = await SendSessionAsync(
+                payload,
+                sessionRequestTimeout ?? SessionRequestTimeout,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (proof != null)
+            await _attestation!
+                .CompleteAsync(gameAccountId.Trim(), proof, result)
+                .ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<GhostSessionResult> SendSessionAsync(
+        JObject payload,
+        TimeSpan requestTimeout,
+        CancellationToken cancellationToken
+    )
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(SessionRequestTimeout);
+        timeout.CancelAfter(requestTimeout);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, _routes.CreateGhostSession)
@@ -70,7 +115,10 @@ internal sealed class GhostBattleClient
             if (!parsed.IsSuccess || parsed.StatusCode != 200)
             {
                 return GhostSessionResult.Failure(
-                    ResolveErrorCode(parsed),
+                    parsed.StatusCode == 403
+                    && parsed.Error.Code is "attestation_required" or "attestation_invalid"
+                        ? parsed.Error.Code
+                        : ResolveErrorCode(parsed),
                     parsed.StatusCode,
                     parsed.RetryAfterSeconds
                 );
@@ -86,7 +134,12 @@ internal sealed class GhostBattleClient
                     && accountId != null
                     && TryReadUnixMilliseconds(body["expires_at_ms"], out var expiresAt)
                 )
-                    return GhostSessionResult.Success(sessionToken, accountId, expiresAt);
+                    return GhostSessionResult.Success(
+                        sessionToken,
+                        accountId,
+                        expiresAt,
+                        body["attested"]?.Type == JTokenType.Boolean && body.Value<bool>("attested")
+                    );
             }
             catch { }
 
@@ -672,6 +725,8 @@ public readonly struct GhostBundleDownloadResult
 
 public readonly struct GhostSessionResult
 {
+    public bool Attested { get; }
+
     private GhostSessionResult(
         bool succeeded,
         string? sessionToken,
@@ -680,9 +735,11 @@ public readonly struct GhostSessionResult
         string? errorCode,
         int? statusCode,
         int? retryAfterSeconds,
-        Exception? diagnosticException
+        Exception? diagnosticException,
+        bool attested = false
     )
     {
+        Attested = attested;
         Succeeded = succeeded;
         SessionToken = sessionToken;
         AccountId = accountId;
@@ -705,8 +762,9 @@ public readonly struct GhostSessionResult
     public static GhostSessionResult Success(
         string sessionToken,
         string accountId,
-        DateTimeOffset expiresAtUtc
-    ) => new(true, sessionToken, accountId, expiresAtUtc, null, 200, null, null);
+        DateTimeOffset expiresAtUtc,
+        bool attested = false
+    ) => new(true, sessionToken, accountId, expiresAtUtc, null, 200, null, null, attested);
 
     public static GhostSessionResult Failure(
         string errorCode,

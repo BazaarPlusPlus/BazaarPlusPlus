@@ -24,6 +24,8 @@ internal static class MonoIntegrity
         "libe_sqlite3.dylib",
         "e_sqlite3.dll",
         "libBppMacAudio.dylib",
+        "BppAttest.dll",
+        "libBppAttest.dylib",
     ];
     internal static readonly string[] Patchers = ["BazaarPlusPlus.Updater.dll"];
 

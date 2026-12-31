@@ -427,7 +427,7 @@ class TestFlightTests(unittest.TestCase):
         dsym.mkdir()
         (dsym / 'symbols').touch()
         self.uuid = 'UUID: 115B89C9-5802-4811-9DBE-40F9DC8497F0 (arm64) '
-        self.push_exports = '\n'.join(sorted(app_metadata.REQUIRED_PUSH_EXPORTS)) + '\n'
+        self.push_exports = '\n'.join(sorted(app_metadata.REQUIRED_PUSH_EXPORTS | app_metadata.REQUIRED_ATTEST_EXPORTS)) + '\n'
         self.output.side_effect = [self.required.read_bytes(), self.push_exports, self.uuid + 'framework', self.uuid + 'symbols']
 
     def test_parse_options_and_signing(self):

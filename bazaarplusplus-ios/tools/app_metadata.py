@@ -13,6 +13,13 @@ REQUIRED_PRIVACY_API_REASONS = {
     'NSPrivacyAccessedAPICategoryDiskSpace': 'E174.1',
     'NSPrivacyAccessedAPICategoryUserDefaults': 'CA92.1',
 }
+REQUIRED_ATTEST_EXPORTS = frozenset({
+    '_bpp_ios_attest_is_supported',
+    '_bpp_ios_attest_sign_challenge',
+    '_bpp_ios_attest_mark_attested',
+    '_bpp_ios_attest_reset_key',
+})
+
 REQUIRED_PUSH_EXPORTS = frozenset({
     '_bpp_ios_push_is_available',
     '_bpp_ios_push_get_permission_state',

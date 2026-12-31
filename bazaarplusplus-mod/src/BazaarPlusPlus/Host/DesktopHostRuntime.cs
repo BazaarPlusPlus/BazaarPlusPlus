@@ -102,10 +102,16 @@ internal sealed class DesktopHostRuntime
 
             phase = PluginInitializationPhase.Composition;
             var gameBuild = GameBuildProbe.Resolve();
+            IClientAttestationSigner signer = HostPlatformKey.IsIos
+                ? new Ios.IosAttestationSigner()
+                : new OptionalNativeAttestationSigner(
+                    Path.GetDirectoryName(_options.PluginAssemblyPath)
+                );
             _composition = new DesktopComposition(
                 settingsStore,
                 gameBuild,
                 _options.Paths,
+                signer,
                 _options.SelfUpdate
             );
 
@@ -164,7 +170,7 @@ internal sealed class DesktopHostRuntime
             _composition.Start();
 
             phase = PluginInitializationPhase.OnlineServices;
-            BuildOnlineServices();
+            BuildOnlineServices(signer);
             _composition.AttachModApiSession(_modApiSession);
             _composition.AttachAccountLinkClient(_bazaarDbLinkClient);
 
@@ -307,7 +313,7 @@ internal sealed class DesktopHostRuntime
         NativeGameTypography.Reset();
     }
 
-    private void BuildOnlineServices()
+    private void BuildOnlineServices(IClientAttestationSigner signer)
     {
         // BazaarDB linking uses bazaardb.gg independently of the Mod API. The shorter timeout
         // keeps a hung redemption from stalling the link card for the HttpClient default.
@@ -328,7 +334,8 @@ internal sealed class DesktopHostRuntime
                 BppPluginVersion.Current,
                 HostPlatformKey.Current,
                 "OnlineClient",
-                TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds)
+                TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds),
+                attestationSigner: signer
             )
             ?? throw new InvalidOperationException(
                 $"Mod API base URL '{ModApiUploadDefaults.ApiBaseUrl}' is not an absolute URL."

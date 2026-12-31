@@ -169,6 +169,9 @@ def verify_push_exports(framework):
     missing = sorted(app_metadata.REQUIRED_PUSH_EXPORTS - exported)
     if missing:
         raise ValueError(f'UnityFramework missing required push bridge exports: {missing}')
+    missing = sorted(app_metadata.REQUIRED_ATTEST_EXPORTS - exported)
+    if missing:
+        raise ValueError(f'UnityFramework missing required App Attest exports: {missing}')
 
 
 def verify_archive(archive, short_version, build_number):

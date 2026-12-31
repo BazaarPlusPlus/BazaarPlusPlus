@@ -36,7 +36,8 @@ public sealed class UploadPump : IDisposable
         float nowSeconds,
         SqliteOpenOptions databaseOptions,
         Func<UploadAuthSnapshot?>? readUploadAuth = null,
-        Func<string?>? readEnvironmentIntegrityHeader = null
+        Func<string?>? readEnvironmentIntegrityHeader = null,
+        IClientAttestationSigner? attestationSigner = null
     )
     {
         if (services == null)
@@ -52,7 +53,8 @@ public sealed class UploadPump : IDisposable
             platformKey,
             databaseOptions,
             readUploadAuth,
-            readEnvironmentIntegrityHeader
+            readEnvironmentIntegrityHeader,
+            attestationSigner
         );
         if (session == null)
             return pump;

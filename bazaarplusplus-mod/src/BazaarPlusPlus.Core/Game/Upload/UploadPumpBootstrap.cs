@@ -3,6 +3,7 @@ using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.ModApi;
 using BazaarPlusPlus.Storage.Sqlite;
 
 namespace BazaarPlusPlus.Game.Upload;
@@ -17,7 +18,8 @@ public static class UploadPumpBootstrap
         string? platformKey,
         SqliteOpenOptions databaseOptions,
         Func<UploadAuthSnapshot?>? readUploadAuth = null,
-        Func<string?>? readEnvironmentIntegrityHeader = null
+        Func<string?>? readEnvironmentIntegrityHeader = null,
+        IClientAttestationSigner? attestationSigner = null
     )
     {
         if (services == null)
@@ -40,7 +42,8 @@ public static class UploadPumpBootstrap
             platformKey,
             databaseOptions,
             readUploadAuth,
-            readEnvironmentIntegrityHeader
+            readEnvironmentIntegrityHeader,
+            attestationSigner
         );
     }
 }
