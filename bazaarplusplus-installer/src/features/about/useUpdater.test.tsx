@@ -252,4 +252,226 @@ describe('useUpdaterState boot initialization and recovery', () => {
     expect(commandApi.checkAppUpdate).toHaveBeenCalledOnce();
     expect(hook.current().phase).toBe('current');
   });
+
+  it('acknowledges normal install failure by installId from command result even when Failed event never arrives or arrives late', async () => {
+    commandApi.beginMainWindowDocument.mockResolvedValueOnce({
+      documentId: 10,
+      skipStartupUpdateCheck: true,
+      installedUpdateVersion: null,
+      streamReadOnlyOnMount: false,
+      updaterInstall: { kind: 'idle' }
+    } satisfies MainWindowBootState);
+    commandApi.checkAppUpdate.mockResolvedValueOnce({
+      handleId: 7,
+      version: '7.3.0',
+      body: 'notes',
+      rawJson: '{}',
+      alreadyInstalled: false
+    });
+    commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(11);
+    commandApi.releaseMainWindowKeepMounted.mockResolvedValueOnce(null);
+    let emitLate:
+      | ((event: { payload: NativeUpdateProgressPayload }) => void)
+      | undefined;
+    eventApi.listen.mockImplementationOnce(
+      async (
+        _name: string,
+        handler: (event: { payload: NativeUpdateProgressPayload }) => void
+      ) => {
+        emitLate = handler;
+        return () => undefined;
+      }
+    );
+    commandApi.installAppUpdate.mockResolvedValueOnce({
+      outcome: 'failed',
+      installId: 2,
+      diagnostic: 'signature mismatch'
+    });
+
+    const hook = mountHook();
+    await hook.render();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      hook.current().checkNow();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(hook.current().phase).toBe('available');
+
+    // Command returns Failed { installId: 2 } with NO progress Failed event beforehand.
+    await act(async () => {
+      hook.current().install();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(hook.current().phase).toBe('failed');
+    expect(hook.current().problem).toMatchObject({
+      code: 'updater_download_failed',
+      diagnostic: 'signature mismatch'
+    });
+
+    // Even if a late event fires after command resolution, dismiss acknowledges installId=2 once.
+    emitLate?.({
+      payload: {
+        handleId: 7,
+        event: {
+          event: 'Failed',
+          data: {
+            installId: 2,
+            version: '7.3.0',
+            diagnostic: 'signature mismatch'
+          }
+        }
+      }
+    });
+
+    await act(async () => {
+      hook.current().dismiss();
+    });
+    expect(commandApi.acknowledgeUpdaterInstall).toHaveBeenCalledTimes(1);
+    expect(commandApi.acknowledgeUpdaterInstall).toHaveBeenCalledWith(2);
+
+    // Admission rejection (command rejects without installId) never sends a bogus ack.
+    commandApi.acknowledgeUpdaterInstall.mockClear();
+    commandApi.checkAppUpdate.mockResolvedValueOnce({
+      handleId: 8,
+      version: '7.3.0',
+      body: 'notes',
+      rawJson: '{}',
+      alreadyInstalled: false
+    });
+    commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(12);
+    commandApi.releaseMainWindowKeepMounted.mockResolvedValueOnce(null);
+    eventApi.listen.mockResolvedValueOnce(() => undefined);
+    commandApi.installAppUpdate.mockRejectedValueOnce(
+      new Error('Cannot update while data maintenance is in progress.')
+    );
+
+    await act(async () => {
+      hook.current().checkNow();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      hook.current().install();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(hook.current().phase).toBe('failed');
+    await act(async () => {
+      hook.current().dismiss();
+    });
+    expect(commandApi.acknowledgeUpdaterInstall).not.toHaveBeenCalled();
+  });
+
+  it('keeps boot uninitialized after three transient failures and adopts running/failed on the fourth attempt with zero update checks', async () => {
+    vi.useFakeTimers();
+    try {
+      commandApi.beginMainWindowDocument
+        .mockRejectedValueOnce(new Error('ipc temp 1'))
+        .mockRejectedValueOnce(new Error('ipc temp 2'))
+        .mockRejectedValueOnce(new Error('ipc temp 3'))
+        .mockResolvedValueOnce({
+          documentId: 20,
+          skipStartupUpdateCheck: false,
+          installedUpdateVersion: '7.2.0',
+          streamReadOnlyOnMount: false,
+          updaterInstall: { kind: 'running', installId: 2, version: '7.3.0' }
+        } satisfies MainWindowBootState);
+      commandApi.getUpdaterInstallStatus.mockResolvedValue({
+        kind: 'running',
+        installId: 2,
+        version: '7.3.0'
+      });
+      eventApi.listen.mockResolvedValueOnce(() => undefined);
+
+      const hook = mountHook();
+      await hook.render();
+
+      // User clicks Check for Updates while initial 3 retries are failing.
+      await act(async () => {
+        hook.current().checkNow();
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+
+      expect(commandApi.beginMainWindowDocument).toHaveBeenCalledTimes(3);
+      expect(commandApi.checkAppUpdate).not.toHaveBeenCalled();
+      expect(hook.current().phase).toBe('failed');
+      expect(hook.current().problem?.code).toBe('updater_check_failed');
+
+      // User retries: 4th registration returns running(id=2); adopts instead of calling checkAppUpdate!
+      await act(async () => {
+        hook.current().checkNow();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(commandApi.beginMainWindowDocument).toHaveBeenCalledTimes(4);
+      expect(commandApi.checkAppUpdate).not.toHaveBeenCalled();
+      expect(hook.current().phase).toBe('installing');
+      expect(hook.current().version).toBe('7.3.0');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('adopts unacknowledged failed install on the fourth boot attempt after initial retries exhaust without running checkAppUpdate', async () => {
+    vi.useFakeTimers();
+    try {
+      commandApi.beginMainWindowDocument
+        .mockRejectedValueOnce(new Error('ipc temp 1'))
+        .mockRejectedValueOnce(new Error('ipc temp 2'))
+        .mockRejectedValueOnce(new Error('ipc temp 3'))
+        .mockResolvedValueOnce({
+          documentId: 21,
+          skipStartupUpdateCheck: true,
+          installedUpdateVersion: '7.2.0',
+          streamReadOnlyOnMount: false,
+          updaterInstall: {
+            kind: 'failed',
+            installId: 2,
+            version: '7.3.0',
+            diagnostic: 'disk full'
+          }
+        } satisfies MainWindowBootState);
+
+      const hook = mountHook();
+      await hook.render();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(commandApi.beginMainWindowDocument).toHaveBeenCalledTimes(3);
+      expect(hook.current().phase).toBe('idle');
+
+      await act(async () => {
+        hook.current().checkNow();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(commandApi.beginMainWindowDocument).toHaveBeenCalledTimes(4);
+      expect(commandApi.checkAppUpdate).not.toHaveBeenCalled();
+      expect(hook.current().phase).toBe('failed');
+      expect(hook.current().version).toBe('7.3.0');
+      expect(hook.current().problem).toMatchObject({
+        code: 'updater_install_failed',
+        diagnostic: 'disk full'
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

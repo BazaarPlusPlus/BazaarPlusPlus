@@ -411,7 +411,7 @@ export type InstallActions = {
 	can_launch: boolean,
 };
 
-export type InstallAppUpdateResult = { outcome: "installed"; installId: number } | { outcome: "already_installed" };
+export type InstallAppUpdateResult = { outcome: "installed"; installId: number } | { outcome: "already_installed" } | { outcome: "failed"; installId: number; diagnostic: string };
 
 export type InstallGameState = {
 	path_valid: boolean,

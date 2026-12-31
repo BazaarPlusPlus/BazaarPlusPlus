@@ -82,37 +82,41 @@ async function nativeCheckUpdate(): Promise<UpdateHandle | null> {
       if (!currentBoot) {
         throw new Error('main window is closing or stale');
       }
-      let failedInstallId: number | undefined;
-      const unlisten = await listen<NativeUpdateProgressPayload>(
-        UPDATER_PROGRESS_EVENT,
-        ({ payload }) => {
-          if (payload.handleId !== handleId) return;
-          const event = payload.event;
-          if (
-            event.event === 'Started' ||
-            event.event === 'Progress' ||
-            event.event === 'Finished'
-          ) {
-            onEvent?.(event);
-          } else if (event.event === 'Failed') {
-            failedInstallId = event.data.installId;
+      let unlisten: (() => void) | undefined;
+      try {
+        unlisten = await listen<NativeUpdateProgressPayload>(
+          UPDATER_PROGRESS_EVENT,
+          ({ payload }) => {
+            if (payload.handleId !== handleId) return;
+            const event = payload.event;
+            if (
+              event.event === 'Started' ||
+              event.event === 'Progress' ||
+              event.event === 'Finished'
+            ) {
+              onEvent?.(event);
+            }
           }
-        }
-      );
+        );
+      } catch {
+        // Progress events are optional; the command response carries terminal outcome and installId.
+      }
       try {
         const result = await commandClient.installAppUpdate(
           currentWindowGeneration(),
           currentBoot.documentId,
           handleId
         );
-        return result.outcome === 'installed' ? result.installId : undefined;
-      } catch (error) {
-        if (failedInstallId !== undefined && error instanceof Error) {
-          (error as Error & { installId?: number }).installId = failedInstallId;
+        if (result.outcome === 'failed') {
+          const failure = new Error(result.diagnostic) as Error & {
+            installId?: number;
+          };
+          failure.installId = result.installId;
+          throw failure;
         }
-        throw error;
+        return result.outcome === 'installed' ? result.installId : undefined;
       } finally {
-        unlisten();
+        unlisten?.();
       }
     },
     close: async () => {
@@ -256,6 +260,7 @@ type KnownUpdate = {
 export type UpdaterMachine = {
   getSnapshot: () => UpdaterSnapshot;
   checkNow: (options?: { silent?: boolean }) => Promise<void>;
+  failCheck: (error: unknown) => void;
   install: () => Promise<void>;
   restart: () => Promise<void>;
   dismiss: () => void;
@@ -585,8 +590,19 @@ export function createUpdaterMachine(
     publish(initialUpdaterSnapshot);
   };
 
+  const canAdoptNativeInstall = () =>
+    snapshot.phase === 'idle' ||
+    (snapshot.phase === 'failed' &&
+      snapshot.problem.code === 'updater_check_failed');
+
+  const failCheck = (error: unknown) => {
+    if (checkInFlight || busy() || !canCheck()) return;
+    knownUpdate = null;
+    publishFailure(updaterProblemFromError(error, 'check'), null);
+  };
+
   const adoptNativeInstallInProgress = (installId: number, version: string) => {
-    if (snapshot.phase !== 'idle') return;
+    if (!canAdoptNativeInstall()) return;
     activeNativeInstallId = installId;
     knownUpdate = {
       version,
@@ -598,7 +614,7 @@ export function createUpdaterMachine(
   };
 
   const adoptNativeInstallSucceeded = (installId: number, version: string) => {
-    if (snapshot.phase !== 'idle') return;
+    if (!canAdoptNativeInstall()) return;
     activeNativeInstallId = installId;
     installedVersionInSession = version;
     knownUpdate = {
@@ -615,7 +631,7 @@ export function createUpdaterMachine(
     version: string,
     diagnostic: string
   ) => {
-    if (snapshot.phase !== 'idle') return;
+    if (!canAdoptNativeInstall()) return;
     activeNativeInstallId = installId;
     knownUpdate = {
       version,
@@ -650,6 +666,7 @@ export function createUpdaterMachine(
   return {
     getSnapshot: () => snapshot,
     checkNow,
+    failCheck,
     install,
     restart,
     dismiss,

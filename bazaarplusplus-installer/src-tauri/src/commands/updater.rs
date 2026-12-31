@@ -22,7 +22,7 @@ pub struct AvailableAppUpdate {
     pub already_installed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum InstallAppUpdateResult {
     Installed {
@@ -30,6 +30,11 @@ pub enum InstallAppUpdateResult {
         install_id: u64,
     },
     AlreadyInstalled,
+    Failed {
+        #[serde(rename = "installId")]
+        install_id: u64,
+        diagnostic: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -477,7 +482,10 @@ pub async fn install_app_update(
                         },
                     },
                 );
-                Err(diagnostic)
+                Ok(InstallAppUpdateResult::Failed {
+                    install_id,
+                    diagnostic,
+                })
             }
             GuardedInstallResult::Rejected(reason) => Err(reason),
         }
@@ -611,6 +619,18 @@ mod tests {
         };
         assert_ne!(second_id, first_id);
         assert_eq!(diagnostic, "signature mismatch");
+        assert_eq!(
+            serde_json::to_value(InstallAppUpdateResult::Failed {
+                install_id: second_id,
+                diagnostic: diagnostic.clone(),
+            })
+            .unwrap(),
+            serde_json::json!({
+                "outcome": "failed",
+                "installId": second_id,
+                "diagnostic": "signature mismatch",
+            })
+        );
         assert_eq!(
             state.updater_install_snapshot(),
             UpdaterInstallSnapshot::Failed {
