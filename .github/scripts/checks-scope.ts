@@ -70,6 +70,7 @@ export const SCOPES: string[] = [
   'release',
   'ui',
   'card-catalog',
+  'ios',
   ...PRODUCTS.flatMap(({ name }) => PROJECT_SCOPES[name] ?? [name])
 ];
 
@@ -142,7 +143,7 @@ export function manualSelection(inputs: ManualInputs = {}): ManualSelection {
   const scope = inputs.scope ?? 'full';
   const platform = inputs.platform ?? 'all';
   if (
-    !['full', 'installer', 'card-catalog', 'mod'].includes(scope) ||
+    !['full', 'installer', 'card-catalog', 'mod', 'ios'].includes(scope) ||
     !['all', 'macos', 'windows', 'android'].includes(platform)
   ) {
     throw new Error(`Invalid manual selection: ${scope}/${platform}`);
@@ -568,7 +569,9 @@ export function classifyChanges(
     ) {
       select('release', `Repository configuration: ${file}`);
     } else if (file.startsWith('bazaarplusplus-ios/')) {
-      select('release', `Local iOS project: ${file}`);
+      select('ios', `iOS project: ${file}`);
+      if (file.endsWith('.just') || file.endsWith('.md'))
+        select('release', `iOS recipe or documentation: ${file}`);
     } else return fullScope(`Shared or unknown input: ${file}`);
   }
   return plan;
@@ -688,27 +691,18 @@ export function planRun({
       LOCAL_VERIFIERS.has(event.pull_request?.author_association ?? '') &&
       !changes.some(({ file }) => file === 'VERSION')
     ) {
-      if (changes.some(({ file }) => requiresContractVerification(file))) {
-        return result(
-          Object.fromEntries(
-            SCOPES.map((scope) => [
-              scope,
-              scope === 'release'
-                ? [
-                    'Contract or governance input requires the Ubuntu tooling gate'
-                  ]
-                : []
-            ])
-          ),
-          false,
-          false
-        );
-      }
-      return result(
-        Object.fromEntries(SCOPES.map((scope) => [scope, []])),
-        false,
-        true
+      // iOS is outside the root check/test recipes, including for members.
+      const ios = changes.filter(({ file }) =>
+        file.startsWith('bazaarplusplus-ios/')
       );
+      const plan: ChecksPlan = ios.length
+        ? classifyChanges(ios)
+        : Object.fromEntries(SCOPES.map((scope) => [scope, []]));
+      if (changes.some(({ file }) => requiresContractVerification(file)))
+        plan.release.push(
+          'Contract or governance input requires the Ubuntu tooling gate'
+        );
+      return result(plan, false, !ios.length && !plan.release.length);
     }
     const rootPackageModified = changes.some(
       ({ status, file }) => file === 'package.json' && status === 'M'

@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -11,6 +12,7 @@ spec.loader.exec_module(stager)
 
 
 class StageTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS cp -cRL')
     def test_game_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -70,7 +70,7 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 
 ## 验证
 
-命令写作 `just <project>::<recipe>`（也可写 `just <project> <recipe>`）。recipe 在项目目录中执行，所以相对路径参数按项目目录解析。只改一个项目时用该项目的 `check` 和 `test`；`just check`、`just test` 覆盖全部项目，遇到首个失败即停止。
+命令写作 `just <project>::<recipe>`（也可写 `just <project> <recipe>`）。recipe 在项目目录中执行，所以相对路径参数按项目目录解析。只改一个项目时用该项目的 `check` 和 `test`；`just check`、`just test` 不包含 iOS，遇到首个失败即停止。
 
 - 全仓库门禁需要所有项目的工具链，mod 还需要快照锁能解析的游戏程序集；缺依赖时的失败不能当作通过。
 - `installer::check` 已包含 installer 的测试，先跑 `check` 再跑 `test` 会把它们跑两遍。
@@ -79,6 +79,12 @@ Windows 在 Git Bash 中执行 just，`bash`、`just` 和语言工具链都要�
 ```bash
 just mod::build "-p:ManagedPath=/absolute/path/The Bazaar/Managed"
 ```
+
+### iOS
+
+在仓库根目录单独运行 `just ios::check` 和 `just ios::test`。Ubuntu CI 使用 Python 3.11+ 和 C 编译器，未初始化 Mono 时跳过补丁校验，依赖 Apple 工具链或本地构建产物的测试按条件跳过。
+
+模拟器和真机构建需要 Apple Silicon Mac、Xcode、带 iOS Build Support 的 Unity 和本地游戏。真机安装还需配置开发签名。按 [bazaarplusplus-ios 首次构建指南](../bazaarplusplus-ios/README.md#首次构建) 准备 Mono 和引擎后，运行 `just ios::build simulator` 或 `just ios::build device`。
 
 ## 依赖更新与云端检查
 
@@ -92,7 +98,7 @@ Site 的 `site::ci` 在同一次验证中复用构建产物：部署预检和浏
 
 Android App 的 `android::ci` 在同一次 Gradle 调用中完成 `check` 和 `test` 的任务，省去第二次启动与配置；本地仍可独立执行这两个门禁。
 
-成员（`author_association` 为 OWNER、MEMBER 或 COLLABORATOR）的 PR 通常由本地验证。改动命中 `.github/scripts/checks-scope.ts` 的 `CONTRACT_BOUNDARY_PREFIXES` 时，云端仍在 Ubuntu 运行 `release` 工具检查。修改 `VERSION` 的发布 PR 全量验证。Dependabot、自动化和外部贡献者的 PR 按改动范围选择项目。
+成员（`author_association` 为 OWNER、MEMBER 或 COLLABORATOR）的 PR 通常由本地验证。改动 `bazaarplusplus-ios/` 时仍运行 `ios` 检查，其中的 Markdown 和 just 文件还会触发根工具检查。改动命中 `.github/scripts/checks-scope.ts` 的 `CONTRACT_BOUNDARY_PREFIXES` 时，云端仍在 Ubuntu 运行 `release` 工具检查。修改 `VERSION` 的发布 PR 全量验证。Dependabot、自动化和外部贡献者的 PR 按改动范围选择项目。
 
 `Checks summary` 要求分类成功，且所有选中的 job 真正成功；未选中的不阻塞，选中后失败、取消或意外跳过会阻塞。Mod 的共享源码、测试与构建输入仍验证 Desktop Host 和 Android Host；只有桌面 Host 的 C# 源码改动不选择 Android，桌面目录中的共享图片和 JSON 仍选择两种 Host。任何项目的 Markdown 改动都选择根工具，由 `scripts/docs-hygiene.test.ts` 检查链接、锚点和行号引用；`mod-macos` 在 `ubuntu-latest` 上使用 macOS 游戏快照执行检查，包括 Mod 自己的文档约束测试，删除根文档或 `design/` 文档时只触发根工具、Installer 前端和 `mod-macos` 的链接与路径引用检查。Installer 前端只消费已提交绑定，原生输入在 macOS 重新生成绑定并检查 diff，依据见 [Installer ADR 0004](../bazaarplusplus-installer/docs/adr/0004-tauri-specta-command-bindings.md)。Windows 的触发提高到构建、依赖、工具链和显式 Windows 路径等输入变化；具体路径由分类器维护。普通共享源码中仅 Windows 生效的问题，允许推迟到发布验证发现。
 

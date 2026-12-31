@@ -40,14 +40,15 @@ const expectScopes = (files: string[], scopes: string[]) =>
     expand(scopes)
   );
 
-test('local iOS inputs select only root tooling checks', () => {
+test('iOS selects Python checks plus root tooling for recipes and Markdown', () => {
+  for (const file of ['README.md', 'ios.just'])
+    expectScopes([`bazaarplusplus-ios/${file}`], ['ios', 'release']);
   for (const file of [
-    'README.md',
-    'ios.just',
     'tools/build.py',
-    'tools/requirements-astc.txt'
+    'tools/requirements-astc.txt',
+    'tests/test_stage.py'
   ])
-    expectScopes([`bazaarplusplus-ios/${file}`], ['release']);
+    expectScopes([`bazaarplusplus-ios/${file}`], ['ios']);
 });
 
 test('root documents, each project and global inputs select their daily gates', () => {
@@ -864,6 +865,7 @@ test('manual scopes select exactly the requested native platforms and their sour
       'bot',
       'card-catalog',
       'installer-frontend',
+      'ios',
       'mod-macos',
       'release',
       'server',
@@ -877,6 +879,7 @@ test('manual scopes select exactly the requested native platforms and their sour
       'card-catalog',
       'installer-frontend',
       'installer-windows',
+      'ios',
       'mod-windows',
       'release',
       'server',
@@ -890,6 +893,7 @@ test('manual scopes select exactly the requested native platforms and their sour
       'bot',
       'card-catalog',
       'installer-frontend',
+      'ios',
       'mod-android',
       'release',
       'server',
@@ -897,6 +901,7 @@ test('manual scopes select exactly the requested native platforms and their sour
       'ui',
       'ui-docs'
     ],
+    'ios/all': ['ios'],
     'installer/all': [
       'card-catalog',
       'installer-frontend',
@@ -1128,7 +1133,7 @@ test('extended checks belong only to selected desktop Mod jobs', () => {
   assert.equal(planChecks({ eventName: 'push', event: {} }).performance, false);
 });
 
-test('member pull requests run no lanes unless they change VERSION; bot and outside pull requests keep theirs', () => {
+test('member PRs verify iOS, skip ordinary Mod changes and run all lanes for VERSION', () => {
   const pullRequest = (association: string | undefined, file: string) =>
     planChecks({
       eventName: 'pull_request',
@@ -1147,6 +1152,9 @@ test('member pull requests run no lanes unless they change VERSION; bot and outs
     const member = pullRequest(association, source);
     assert.deepEqual(selected(member.plan), [], association);
     assert.equal(member.local, true, association);
+    const ios = pullRequest(association, 'bazaarplusplus-ios/tools/build.py');
+    assert.deepEqual(selected(ios.plan), ['ios'], association);
+    assert.equal(ios.local, false, association);
     const release = pullRequest(association, 'VERSION');
     assert.deepEqual(selected(release.plan), [...SCOPES].sort(), association);
     assert.equal(release.local, false, association);

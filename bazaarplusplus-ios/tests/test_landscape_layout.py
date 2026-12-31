@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ CONTROLLER = ROOT / 'runtime/engine/landscape_controller.mm'
 
 
 class LandscapeLayoutTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('xcrun'), 'requires Xcode')
     def test_layout_math_all_sequences_and_touch_roundtrip(self):
         source = f'''
 #include <cassert>

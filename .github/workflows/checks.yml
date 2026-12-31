@@ -18,7 +18,7 @@ on:
       scope:
         description: Projects to verify
         type: choice
-        options: [full, installer, card-catalog, mod]
+        options: [full, installer, card-catalog, mod, ios]
         default: full
       platform:
         description: Native platforms to verify
@@ -54,6 +54,7 @@ jobs:
       mod-windows: ${{ steps.scope.outputs.mod-windows }}
       mod-android: ${{ steps.scope.outputs.mod-android }}
       android: ${{ steps.scope.outputs.android }}
+      ios: ${{ steps.scope.outputs.ios }}
       plan: ${{ steps.scope.outputs.plan }}
       compatibility: ${{ steps.scope.outputs.compatibility }}
       performance: ${{ steps.scope.outputs.performance }}
@@ -479,6 +480,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  ios:
+    name: iOS (Python check and tests)
+    needs: classify
+    if: needs.classify.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just@1.58.0
+      - run: just ios::check && just ios::test
+
   summary:
     name: ${{ github.event_name == 'workflow_dispatch' && format('Manual checks ({0}/{1})', inputs.scope, inputs.platform) || 'Checks summary' }}
     # A dispatch check on the same SHA must never satisfy PR protection.
@@ -499,7 +515,8 @@ jobs:
         mod-macos,
         mod-windows,
         mod-android,
-        android
+        android,
+        ios
       ]
     runs-on: ubuntu-latest
     timeout-minutes: 5

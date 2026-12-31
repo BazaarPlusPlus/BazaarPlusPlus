@@ -149,7 +149,8 @@ test('Just, Bun, Vite+ sync and pre-commit cover the workspace and its declared 
     if (file.startsWith('design/') || isDesignOutput(file)) jobs.add('design');
     for (const lane of SCOPES) {
       if (!plan[lane].length) continue;
-      if (lane === 'release') {
+      // Local iOS files use the workspace hook, with Python tests in CI.
+      if (lane === 'release' || lane === 'ios') {
         if (!isDesignOutput(file)) jobs.add('workspace');
       } else if (lane.startsWith('installer-')) jobs.add('installer');
       else if (lane.startsWith('mod-')) jobs.add('mod');
