@@ -104,7 +104,7 @@ internal sealed class FullRunUpperRow
         var edge = 2 * unit + fight;
         study = button(
             Box("Study", action, true, 2 * unit, fight),
-            chinese ? "学习" : "Study",
+            chinese ? "跟打" : "Quiz",
             transport.Study.Toggle
         );
         reveal = button(
