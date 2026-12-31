@@ -14,6 +14,7 @@ using BazaarPlusPlus.GameInterop.Fonts;
 using BazaarPlusPlus.GameInterop.Localization;
 using BazaarPlusPlus.GameInterop.Tooltips;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.ModApi;
@@ -139,6 +140,9 @@ internal sealed class DesktopHostRuntime
 
             phase = PluginInitializationPhase.HarmonyPatches;
             ApplyHarmonyPatches();
+            _composition.Integrity = new EnvironmentIntegrityMonitor(
+                HostPlatformKey.IsIos ? MonoIntegrity.Ios() : MonoIntegrity.Desktop()
+            );
             NativeTooltipSuppression.CapturePatchCapabilities();
             RandomCosmeticPoolPatchCapabilities.Capture();
 
