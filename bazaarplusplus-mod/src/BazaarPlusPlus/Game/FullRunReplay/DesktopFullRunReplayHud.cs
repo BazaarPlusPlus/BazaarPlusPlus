@@ -25,6 +25,7 @@ internal sealed class DesktopFullRunReplayHud(
     internal const int FallbackSortingOrder = 145;
     private readonly FullRunReplayTransport transport = new(session, exit);
     private readonly FullRunLoading loading = new();
+    private readonly NativePlayerBoardBounds _board = new();
     private DesktopFullRunExitButton? exitButton;
     private DesktopHudCanvas layering = new();
     private DesktopBronzePlaques plaques = new();
@@ -215,19 +216,15 @@ internal sealed class DesktopFullRunReplayHud(
         var canvas = _canvas;
         var root = (RectTransform)_root.transform;
         var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        var viewport = Screen.safeArea;
-        if (camera != null)
-        {
-            viewport.min = Vector2.Max(viewport.min, camera.pixelRect.min);
-            viewport.max = Vector2.Min(viewport.max, camera.pixelRect.max);
-        }
+        var hasBoard = _board.TryRead(out var board, out var viewport);
         var dock = FullRunDock.Place(
             viewport.xMin,
             viewport.yMin,
             viewport.width,
             viewport.height,
             card.Height,
-            transport.Collapsed
+            transport.Collapsed,
+            hasBoard ? board : null
         );
         var surface = card.ActiveSurface;
         if (dock.Scale <= 0)

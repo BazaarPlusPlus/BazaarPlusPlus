@@ -63,6 +63,8 @@ internal sealed class TouchFullRunReplayHud(
     private float _nextAnchorCheck;
     private TouchRect? _vault;
     private float _nextVaultCheck;
+    private TouchRect? _board;
+    private float _nextBoardCheck;
 
     internal TouchRect? ClockPanel => clockPanel();
 
@@ -91,7 +93,8 @@ internal sealed class TouchFullRunReplayHud(
         var alive = port.IsAlive(_root);
         var gear = ReadGearBounds(port);
         var vault = ReadVaultBounds(port, !alive);
-        var key = BuildLayoutKey(gear, vault);
+        var board = ReadBoardBounds(port, !alive);
+        var key = FullRunReplayHudKey.Create(TouchScreen.Key(), gear, vault, board);
         var clock = ClockPanel;
         var build = !alive || key.Screen != _layoutKey?.Screen;
         var relayout = build || key != _layoutKey || clock != _clock;
@@ -130,7 +133,14 @@ internal sealed class TouchFullRunReplayHud(
         updateNativeHighlight(hint);
         if (card.Tick(snapshot, hint) || relayout)
         {
-            var layout = TouchHudLayout.FullRunReplay(_metrics, gear, clock, vault, card.Height);
+            var layout = TouchHudLayout.FullRunReplay(
+                _metrics,
+                gear,
+                clock,
+                vault,
+                card.Height,
+                board
+            );
             TouchScreen.Place(panel, layout.Card);
             TouchScreen.Place(tab, layout.CollapsedTab);
             card.Fit(layout.Card.Width, layout.Card.Height);
@@ -174,8 +184,17 @@ internal sealed class TouchFullRunReplayHud(
         return _vault;
     }
 
-    private static FullRunReplayHudKey BuildLayoutKey(TouchRect? gear, TouchRect? vault) =>
-        FullRunReplayHudKey.Create(TouchScreen.Key(), gear, vault);
+    private TouchRect? ReadBoardBounds(IMobilePlatformPort port, bool force)
+    {
+        if (force || _board == null || Time.unscaledTime >= _nextBoardCheck)
+        {
+            _nextBoardCheck = Time.unscaledTime + AnchorRetryInterval;
+            _board = port.TryReadPlayerBoard(UiKit.ReferenceResolution.y, out var board)
+                ? board
+                : null;
+        }
+        return _board;
+    }
 
     private bool TryReadChangedSkinArt(IMobilePlatformPort port, out NativeSkinArt changedArt)
     {
@@ -419,5 +438,7 @@ internal sealed class TouchFullRunReplayHud(
         _gearCanvas = null;
         _vault = null;
         _nextVaultCheck = 0f;
+        _board = null;
+        _nextBoardCheck = 0f;
     }
 }

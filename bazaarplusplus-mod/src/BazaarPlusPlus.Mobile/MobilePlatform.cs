@@ -102,6 +102,8 @@ internal interface IMobilePlatformPort
     TouchPlayState PlayState();
 
     // The vault rect uses canvas units at referenceHeight.
+    bool TryReadPlayerBoard(float referenceHeight, out TouchRect board);
+
     bool TryReadVault(float referenceHeight, out TouchRect vault);
 
     // Left edge of the native main-menu currency bar (e.g. Gems) in canvas units at referenceHeight.

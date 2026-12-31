@@ -35,6 +35,7 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
         .Current;
     private readonly int _mainThreadId = Environment.CurrentManagedThreadId;
     private readonly TouchVaultBounds _vault = new();
+    private readonly NativePlayerBoardBounds _board = new();
 
     public IDisposable EnterMainThread() => EmptyScope.Instance;
 
@@ -206,6 +207,9 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
 
     internal static TouchPlayState PlayStateFor(bool inCombat, bool nativeReplay, bool recapOpen) =>
         new(inCombat, FullRunReplayGuard.IsActive || nativeReplay, recapOpen);
+
+    public bool TryReadPlayerBoard(float referenceHeight, out TouchRect board) =>
+        _board.TryReadTouch(referenceHeight, out board);
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);

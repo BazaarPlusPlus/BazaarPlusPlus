@@ -1,4 +1,6 @@
 #nullable enable
+using BazaarPlusPlus.Game.FullRunReplay;
+
 namespace BazaarPlusPlus.Core.Ui;
 
 public static class TouchHudLayout
@@ -195,7 +197,8 @@ public static class TouchHudLayout
         TouchRect? gear,
         TouchRect? clock,
         TouchRect? vault = null,
-        float? contentHeight = null
+        float? contentHeight = null,
+        TouchRect? board = null
     )
     {
         var safe = metrics.SafeArea;
@@ -229,13 +232,33 @@ public static class TouchHudLayout
         var margin = metrics.Dp(8);
         var width = Math.Min(metrics.Dp(268), safe.Width - 2 * margin);
         var anchor = safe.Top + safe.Height * .45f;
+        var tabCenter = anchor;
+        var left = safe.Right - margin - width;
+        if (
+            board is { } b
+            && float.IsFinite(b.Left)
+            && float.IsFinite(b.Top)
+            && float.IsFinite(b.Width)
+            && float.IsFinite(b.Height)
+            && b.Width > .01f
+            && b.Height > .01f
+        )
+        {
+            left = Math.Clamp(
+                b.Right + b.Width * FullRunDock.BoardRightOffsetRatio,
+                safe.Left + margin,
+                Math.Max(safe.Left + margin, left)
+            );
+            anchor = b.Top - b.Height * FullRunDock.BoardTopRimRatio;
+            tabCenter = b.CenterY;
+        }
         var floor = exitButton.Bottom + gap;
-        TouchRect Fit(float right, float w, float h, bool tab)
+        TouchRect Fit(float x, float w, float h, bool tab)
         {
             var bottom = safe.Bottom - margin;
             void Avoid(TouchRect panel)
             {
-                if (panel.Right > right - w && panel.Left < right && panel.Top > floor)
+                if (panel.Right > x && panel.Left < x + w && panel.Top > floor)
                     bottom = Math.Min(bottom, panel.Top - gap);
             }
             if (clock is { } panel)
@@ -243,12 +266,16 @@ public static class TouchHudLayout
             if (vault is { } bank && FitsBesideVault(metrics, bank))
                 Avoid(bank);
             h = Math.Min(h, Math.Max(0, bottom - floor));
-            var y = Math.Clamp(anchor - (tab ? h / 2 : 0), floor, Math.Max(floor, bottom - h));
-            return new(right - w, y, w, h);
+            var y = Math.Clamp(
+                tab ? tabCenter - h / 2 : anchor,
+                floor,
+                Math.Max(floor, bottom - h)
+            );
+            return new(x, y, w, h);
         }
         return new(
-            Fit(safe.Right - margin, width, contentHeight ?? metrics.Dp(224), false),
-            Fit(safe.Right, metrics.MinTarget, metrics.Dp(96), true),
+            Fit(left, width, contentHeight ?? metrics.Dp(224), false),
+            Fit(safe.Right - metrics.MinTarget, metrics.MinTarget, metrics.Dp(96), true),
             exitButton,
             anchored
         );
@@ -438,11 +465,16 @@ public readonly record struct FullRunReplayHudLayout(
 public readonly record struct FullRunReplayHudKey(
     string Screen,
     (int Left, int Top, int Width, int Height)? Gear,
-    (int Left, int Top, int Width, int Height)? Vault
+    (int Left, int Top, int Width, int Height)? Vault,
+    (int Left, int Top, int Width, int Height)? Board
 )
 {
-    public static FullRunReplayHudKey Create(string screen, TouchRect? gear, TouchRect? vault) =>
-        new(screen, Round(gear), Round(vault));
+    public static FullRunReplayHudKey Create(
+        string screen,
+        TouchRect? gear,
+        TouchRect? vault,
+        TouchRect? board = null
+    ) => new(screen, Round(gear), Round(vault), Round(board));
 
     private static (int, int, int, int)? Round(TouchRect? rect) =>
         rect is { } r
