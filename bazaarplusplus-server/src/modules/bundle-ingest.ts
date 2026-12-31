@@ -113,6 +113,7 @@ async function putConditionally(
   digest: string
 ): Promise<ObjectWrite> {
   const descriptor = opened.descriptor;
+  const attemptId = crypto.randomUUID();
   const fixed = new FixedLengthStream(descriptor.objectBytes);
   let bodyReceivedAtMs = null as number | null;
   const pump = opened.body.pipeTo(fixed.writable).then(() => {
@@ -126,6 +127,7 @@ async function putConditionally(
       onlyIf: { etagDoesNotMatch: '*' },
       httpMetadata: { contentType: BUNDLE_CONTENT_TYPE },
       customMetadata: {
+        upload_attempt_id: attemptId,
         bundle_version: String(BUNDLE_VERSION),
         manifest_length: String(descriptor.manifestBytes),
         bundle_sha256: digest
@@ -141,7 +143,7 @@ async function putConditionally(
       const candidate = await env.BUNDLE_BUCKET.head(
         descriptor.objectKey
       ).catch(() => null);
-      if (candidate?.customMetadata?.bundle_sha256 === digest) {
+      if (candidate?.customMetadata?.upload_attempt_id === attemptId) {
         await env.BUNDLE_BUCKET.delete(descriptor.objectKey).catch(
           () => undefined
         );
@@ -334,7 +336,7 @@ export async function ingestBundle(
     return { status: 200, receipt: outcome.receipt };
   }
   if (outcome.kind === 'conflict') {
-    if (outcome.reason === 'run_already_bundled' && objectWrite.created) {
+    if (objectWrite.created) {
       await env.BUNDLE_BUCKET.delete(descriptor.objectKey).catch(
         () => undefined
       );

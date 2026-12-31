@@ -195,3 +195,16 @@ describe('relational constraints', () => {
     ).toBeNull();
   });
 });
+
+test('inbox cooldown index covers the pair and descending creation time', async () => {
+  const index = await env.DB.prepare(
+    'PRAGMA index_xinfo(idx_ghost_inbox_pair_created)'
+  ).all<{ name: string; desc: number; key: number }>();
+  expect(
+    index.results.filter((row) => row.key).map((row) => [row.name, row.desc])
+  ).toEqual([
+    ['receiver_account_id', 0],
+    ['uploader_account_id', 0],
+    ['created_at_ms', 1]
+  ]);
+});

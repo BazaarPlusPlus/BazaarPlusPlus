@@ -66,7 +66,7 @@ export type EnqueueGhostNotificationResult =
       readonly locator: string;
       readonly deliveryState: 'pending' | 'none';
     }
-  | { readonly status: 'duplicate' }
+  | { readonly status: 'duplicate' | 'cooled_down' }
   | {
       readonly status: 'rejected';
       readonly reason:
@@ -1019,7 +1019,8 @@ interface SummaryLookupRow {
 export async function enqueueGhostNotification(
   db: D1Database,
   event: ApprovedGhostNotificationEvent,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  pairCooldownMs = 0
 ): Promise<EnqueueGhostNotificationResult> {
   if (
     event.source.trim().length === 0 ||
@@ -1084,7 +1085,11 @@ export async function enqueueGhostNotification(
          uploader_account_id, battle_id, bundle_id,
          source, event_key, created_at_ms, expires_at_ms,
          delivery_state, due_at_ms
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+       ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+       WHERE ?13 IS NULL OR NOT EXISTS (
+         SELECT 1 FROM ghost_inbox
+         WHERE receiver_account_id = ?2 AND uploader_account_id = ?4 AND created_at_ms > ?13
+       )
        ON CONFLICT DO NOTHING
        RETURNING seq, locator`
     )
@@ -1100,11 +1105,21 @@ export async function enqueueGhostNotification(
       nowMs,
       expiresAtMs,
       deliveryState,
-      dueAtMs
+      dueAtMs,
+      pairCooldownMs > 0 ? nowMs - pairCooldownMs : null
     )
     .first<{ seq: number; locator: string }>();
 
   if (inserted === null) {
+    if (pairCooldownMs > 0) {
+      const duplicate = await db
+        .prepare(
+          `SELECT 1 FROM ghost_inbox WHERE event_key = ?1 OR (uploader_account_id = ?2 AND battle_id = ?3) LIMIT 1`
+        )
+        .bind(event.eventKey, event.uploaderAccountId, event.battleId)
+        .first();
+      if (!duplicate) return { status: 'cooled_down' };
+    }
     return { status: 'duplicate' };
   }
   return {

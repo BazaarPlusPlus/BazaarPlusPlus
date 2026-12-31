@@ -13,17 +13,33 @@ export async function pruneExpiredAuthState(
   scheduledAtMs: number
 ): Promise<void> {
   const challengeCutoff = scheduledAtMs - AUTH_CHALLENGE_RETENTION_MS;
-  await db.batch([
-    db
-      .prepare(`DELETE FROM bpp_web_sessions WHERE expires_at_ms < ?1`)
-      .bind(scheduledAtMs),
-    db
-      .prepare(`DELETE FROM bpp_email_challenges WHERE expires_at_ms < ?1`)
-      .bind(challengeCutoff),
-    db
-      .prepare(`DELETE FROM bpp_bind_codes WHERE expires_at_ms < ?1`)
-      .bind(scheduledAtMs)
-  ]);
+  const targets = [
+    ['bpp_web_sessions', 'session_hash', scheduledAtMs],
+    ['bpp_email_challenges', 'challenge_id', challengeCutoff],
+    ['bpp_bind_codes', 'code_hash', scheduledAtMs]
+  ] as const;
+  try {
+    for (let batch = 0; batch < D1_RETENTION_MAX_BATCHES; batch++) {
+      const results = await db.batch(
+        targets.map(([table, key, cutoff]) =>
+          db
+            .prepare(
+              `DELETE FROM ${table} WHERE ${key} IN (
+          SELECT ${key} FROM ${table} WHERE expires_at_ms < ?1 ORDER BY expires_at_ms LIMIT ?2
+        )`
+            )
+            .bind(cutoff, D1_RETENTION_BATCH_SIZE)
+        )
+      );
+      if (
+        results.every((result) => result.meta.changes < D1_RETENTION_BATCH_SIZE)
+      )
+        break;
+    }
+  } catch (error) {
+    logError('d1.auth_retention.failed', { scheduled_at_ms: scheduledAtMs });
+    throw error;
+  }
 }
 
 export async function pruneExpiredBundles(

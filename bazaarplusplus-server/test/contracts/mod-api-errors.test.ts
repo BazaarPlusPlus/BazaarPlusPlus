@@ -5,6 +5,8 @@ import contract from '../../contracts/mod-api-errors.json';
 import apiReference from '../../docs/api-reference.md?raw';
 import type { Env } from '../../src/env';
 import { ApiErrorResponse } from '../../src/http/schemas';
+import { hmacBindCode } from '../../src/modules/account-crypto';
+import { requireCodeSecret } from '../../src/modules/account-service';
 import worker from '../../src/index';
 import { handleWebApiRequest } from '../../src/modules/web-account-api';
 import { R2_RETENTION_MS } from '../../src/limits';
@@ -310,6 +312,13 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
     );
 
     const bind = { bind_code: 'ABCDEFGH', ...claim('acct-err-1') };
+    await env.DB.prepare(`INSERT INTO bpp_bind_codes(code_hash,account_id,created_at_ms,expires_at_ms)
+      VALUES (?1,'acct-taken',1,?2)`)
+      .bind(
+        await hmacBindCode(requireCodeSecret(accountEnv), bind.bind_code),
+        Date.now() + 60000
+      )
+      .run();
     fetchSpy.mockResolvedValueOnce(new Response('denied', { status: 401 }));
     await record(jsonPost('/account/bind', bind), accountEnv);
 

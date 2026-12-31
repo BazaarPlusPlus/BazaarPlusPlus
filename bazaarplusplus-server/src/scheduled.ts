@@ -32,8 +32,19 @@ export async function scheduled(
     );
     return;
   }
-  await pruneExpiredBundles(env.DB, controller.scheduledTime);
-  await pruneExpiredAuthState(env.DB, controller.scheduledTime);
-  await pruneExpiredPushState(env.DB, controller.scheduledTime);
-  await pruneExpiredReviews(env.REVIEWS_DB, controller.scheduledTime);
+  // Each pruner logs its own failure. Keep the primary D1 batches sequential.
+  const failures: unknown[] = [];
+  for (const [prune, db] of [
+    [pruneExpiredBundles, env.DB],
+    [pruneExpiredAuthState, env.DB],
+    [pruneExpiredPushState, env.DB],
+    [pruneExpiredReviews, env.REVIEWS_DB]
+  ] as const) {
+    try {
+      await prune(db, controller.scheduledTime);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw failures[0];
 }

@@ -318,3 +318,82 @@ describe('Bundle ingest fault recovery', () => {
     ).toBeNull();
   });
 });
+
+test('cross-date bundle ID conflict cleans only the losing object', async () => {
+  const bundleId = '01J00000000000000000000715';
+  const winner = await makeBundleFixture({
+    bundleId,
+    runId: 'winner-day-one',
+    createdAtMs: FIXTURE_CREATED_AT_MS - 86400000
+  });
+  const loser = await makeBundleFixture({ bundleId, runId: 'loser-day-two' });
+  const racingEnv = {
+    ...env,
+    DB: {
+      prepare: env.DB.prepare.bind(env.DB),
+      async batch(statements: D1PreparedStatement[]) {
+        const stored = await worker.fetch(
+          uploadRequest(winner.body, winner.headers),
+          env
+        );
+        expect(stored.status).toBe(201);
+        return env.DB.batch(statements);
+      }
+    }
+  } as unknown as Cloudflare.Env;
+  const res = await worker.fetch(
+    uploadRequest(loser.body, loser.headers),
+    racingEnv
+  );
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    error: { code: 'bundle_id_conflict' }
+  });
+  expect(
+    await env.BUNDLE_BUCKET.head(`bundles/2026-08-02/${bundleId}.bundle`)
+  ).toBeNull();
+  expect(
+    await env.BUNDLE_BUCKET.head(`bundles/2026-08-01/${bundleId}.bundle`)
+  ).not.toBeNull();
+});
+
+test.each([true, false])(
+  'failed put only cleans its own attempt (same attempt %s)',
+  async (same) => {
+    const fixture = await makeBundleFixture({
+      bundleId: '01J00000000000000000000716',
+      runId: 'failed-put'
+    });
+    const damaged = fixture.body.slice();
+    damaged[damaged.length - 1] ^= 1;
+    const remove = vi.fn().mockResolvedValue(undefined);
+    let metadata: Record<string, string> = {};
+    const head = vi.fn(async () => ({ customMetadata: metadata }));
+    const failedEnv = {
+      ...env,
+      BUNDLE_BUCKET: {
+        async put(
+          _key: string,
+          stream: ReadableStream<Uint8Array>,
+          options: R2PutOptions
+        ) {
+          metadata = { ...options.customMetadata };
+          if (!same) metadata.upload_attempt_id = 'another-attempt';
+          await stream.pipeTo(new WritableStream());
+          throw new Error('failed put');
+        },
+        head,
+        delete: remove
+      }
+    } as unknown as Cloudflare.Env;
+    const res = await worker.fetch(
+      uploadRequest(damaged, fixture.headers),
+      failedEnv
+    );
+    expect(res.status).toBe(422);
+    expect(head).toHaveBeenCalledOnce();
+    expect(metadata.bundle_sha256).toBeTruthy();
+    if (same) expect(metadata.upload_attempt_id).toBeTruthy();
+    expect(remove).toHaveBeenCalledTimes(same ? 1 : 0);
+  }
+);

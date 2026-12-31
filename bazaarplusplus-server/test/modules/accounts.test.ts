@@ -889,7 +889,6 @@ describe('Bind Codes and linking from the mod', () => {
     expect(stored?.code_hash).toMatch(/^[0-9a-f]{64}$/);
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    fetchSpy.mockResolvedValueOnce(officialSummary('acct-codes', 'Codes'));
     const replaced = await modPost(
       harness,
       '/account/bind',
@@ -903,7 +902,6 @@ describe('Bind Codes and linking from the mod', () => {
     )
       .bind(accountId)
       .run();
-    fetchSpy.mockResolvedValueOnce(officialSummary('acct-codes', 'Codes'));
     const expired = await modPost(
       harness,
       '/account/bind',
@@ -911,6 +909,7 @@ describe('Bind Codes and linking from the mod', () => {
     );
     expect(await errorCode(expired)).toBe('invalid_bind_code');
 
+    expect(fetchSpy).not.toHaveBeenCalled();
     const third = await newBindCode(harness, cookie);
     fetchSpy.mockResolvedValueOnce(officialSummary('acct-codes', 'Codes'));
     expect(
@@ -950,7 +949,6 @@ describe('Bind Codes and linking from the mod', () => {
     expect(mismatch.status).toBe(409);
     expect(await errorCode(mismatch)).toBe('account_mismatch');
 
-    fetchSpy.mockResolvedValueOnce(officialSummary('acct-alpha', 'Alice'));
     const unknown = await modPost(
       harness,
       '/account/bind',
@@ -959,6 +957,7 @@ describe('Bind Codes and linking from the mod', () => {
     expect(await errorCode(unknown)).toBe('invalid_bind_code');
 
     fetchSpy.mockResolvedValueOnce(officialSummary('acct-alpha', 'Alice'));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `;
     const bound = await modPost(
       harness,
@@ -2609,4 +2608,85 @@ describe('email challenge and session boundaries', () => {
     expect(response.status).toBe(503);
     expect(await count()).toBe(0);
   });
+});
+
+function oversizedStream() {
+  const cancel = vi.fn();
+  const pull = vi.fn((controller: ReadableByteStreamController) => {
+    controller.enqueue(new Uint8Array(8192));
+    if (pull.mock.calls.length === 13) controller.close();
+  });
+  return {
+    body: new ReadableStream({ type: 'bytes', pull, cancel }),
+    pull,
+    cancel
+  };
+}
+
+test.each([true, false])(
+  'stops oversized Mod JSON early (declared size %s)',
+  async (declared) => {
+    const { body, pull, cancel } = oversizedStream();
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (declared) headers.set('Content-Length', '106496');
+    const response = await worker.fetch(
+      new Request(MOD_ORIGIN + '/account/bind', {
+        method: 'POST',
+        headers,
+        body
+      }),
+      makeHarness().bindings
+    );
+    expect(response.status).toBe(413);
+    expect(await errorCode(response)).toBe('invalid_body');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(pull).toHaveBeenCalledTimes(declared ? 0 : 3);
+  }
+);
+
+test('rejects unsafe header values before contacting Tempo', async () => {
+  const harness = makeHarness();
+  const cookie = await register(harness, 'header-test@example.com');
+  const code = await newBindCode(harness, cookie);
+  const fetchSpy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected request'));
+  for (const [field, value] of [
+    ['game_token', 'abc\r\n'],
+    ['game_token', 'abc def'],
+    ['platform', 'a\0b'],
+    ['flavor', '测试']
+  ]) {
+    const response = await modPost(harness, '/account/bind', {
+      ...bindBody(code, 'acct-headers'),
+      [field]: value
+    });
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe('invalid_body');
+  }
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+test('cancels rejected and oversized Tempo responses', async () => {
+  const harness = makeHarness();
+  const code = await newBindCode(
+    harness,
+    await register(harness, 'response-limit@example.com')
+  );
+  for (const status of [403, 503, 200]) {
+    const { body, cancel, pull } = oversizedStream();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(body, { status })
+    );
+    const res = await modPost(
+      harness,
+      '/account/bind',
+      bindBody(code, 'acct-responses')
+    );
+    expect(await errorCode(res)).toBe(
+      status === 403 ? 'game_token_rejected' : 'game_api_unavailable'
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(pull).toHaveBeenCalledTimes(status === 200 ? 9 : 0);
+  }
 });

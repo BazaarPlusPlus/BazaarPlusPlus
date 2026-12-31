@@ -8,6 +8,7 @@ import {
   D1_RETENTION_MS
 } from '../../src/limits';
 import {
+  pruneExpiredAuthState,
   pruneExpiredBundles,
   pruneExpiredPushState
 } from '../../src/modules/d1-retention';
@@ -101,6 +102,10 @@ test('a failed batch preserves earlier progress and fails the scheduled invocati
   await env.DB.prepare(`CREATE TRIGGER reject_retention_probe BEFORE DELETE ON bundles
     WHEN OLD.bundle_id = '${id(D1_RETENTION_BATCH_SIZE)}'
     BEGIN SELECT RAISE(ABORT, 'injected retention failure'); END`).run();
+  await env.DB.prepare(
+    `INSERT INTO bpp_email_challenges(challenge_id,purpose,email,code_hmac,created_at_ms,expires_at_ms) VALUES ('expired','reset','test@example.org','x',1,2)`
+  ).run();
+  const progress = vi.spyOn(console, 'log');
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   try {
     await expect(
@@ -109,6 +114,15 @@ test('a failed batch preserves earlier progress and fails the scheduled invocati
         REVIEWS_DB: env.REVIEWS_DB
       } as Cloudflare.Env)
     ).rejects.toThrow('injected retention failure');
+    expect(
+      await env.DB.prepare(
+        "SELECT 1 FROM bpp_email_challenges WHERE challenge_id='expired'"
+      ).first()
+    ).toBeNull();
+    for (const event of ['d1.push_retention', 'd1.review_retention'])
+      expect(progress).toHaveBeenCalledWith(
+        expect.stringContaining(`"event":"${event}"`)
+      );
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining('"event":"d1.retention.failed"')
     );
@@ -261,4 +275,18 @@ test('the minute push cron never runs D1 retention', async () => {
     `SELECT COUNT(*) AS count FROM bundles`
   ).first<{ count: number }>();
   expect(count?.count).toBe(1);
+});
+
+test('auth pruning leaves overflow for the next scheduled run', async () => {
+  await env.DB.prepare(`WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n < 1007)
+    INSERT INTO bpp_email_challenges(challenge_id,purpose,email,code_hmac,created_at_ms,expires_at_ms)
+    SELECT 'overflow-'||n,'register','batch@example.com','abc',1,2 FROM ids`).run();
+  const remaining = () =>
+    env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM bpp_email_challenges WHERE challenge_id LIKE 'overflow-%'"
+    ).first('n');
+  await pruneExpiredAuthState(env.DB, NOW);
+  expect(await remaining()).toBe(7);
+  await pruneExpiredAuthState(env.DB, NOW);
+  expect(await remaining()).toBe(0);
 });

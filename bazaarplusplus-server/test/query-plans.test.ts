@@ -2,6 +2,7 @@ import { legacy, linkBotIdentities } from './fixtures/bot-identity';
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { commitBundle } from '../src/modules/bundle-commit';
 import worker from '../src/index';
 import { sha256Hex } from '../src/modules/account-crypto';
 import { dispatchDueGhostNotifications } from '../src/modules/apns-dispatcher';
@@ -58,10 +59,17 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('schema query plans', () => {
-  test('pair cooldown searches the receiver index without scanning', async () => {
-    const { descriptor } = await bundleData({
+  test('inbox insertion checks cooldown through the pair index', async () => {
+    const { descriptor, digest } = await bundleData({
       opponentAccountId: 'receiver-23',
       battleId: 'battle-77'
+    });
+    await env.DB.prepare(
+      "INSERT INTO bundle_uploaders (player_account_id) VALUES ('receiver-23')"
+    ).run();
+    await commitBundle(env.DB, descriptor, digest, {
+      storedAtMs: NOW,
+      availableAtMs: NOW
     });
     const queries = recordD1(env.DB, { includeFirst: true });
     await enqueueApprovedBundleNotifications(
@@ -70,17 +78,12 @@ describe('schema query plans', () => {
       ['battle-77'],
       NOW
     );
-    const lookup = query(queries, /SELECT 1 FROM ghost_inbox/);
-    expect(lookup.bindings).toEqual([
-      'receiver-23',
-      'account-uploader',
-      NOW - 21_600_000
-    ]);
-    const detail = await plan(lookup);
+    const insert = query(queries, /INSERT INTO ghost_inbox/);
+    const detail = await plan(insert);
     expect(detail).toContain(
-      'SEARCH ghost_inbox USING INDEX idx_ghost_inbox_receiver_seq'
+      'SEARCH ghost_inbox USING COVERING INDEX idx_ghost_inbox_pair_created'
     );
-    expect(detail).not.toMatch(/\bSCAN\b/);
+    expect(detail).not.toContain('SCAN ghost_inbox');
   });
 
   test('Bundle deletion looks up Ghost children through their foreign-key index', async () => {

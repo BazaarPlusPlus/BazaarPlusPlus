@@ -53,6 +53,8 @@ Apply `0013_bundle_uploader_verified.sql` on the primary D1 before deploying the
 
 Apply `0014_bundle_environment_integrity.sql` to the primary D1 after 0013 and before deploying the Worker. The upload INSERT requires all three new columns even for legacy clients. Existing rows keep NULL values. Verify a legacy upload leaves `integrity_verdict`, `integrity_reasons` and `integrity_minisign` NULL, then upload a fresh Bundle reporting `dirty` and confirm `201` with the expected verdict, JSON findings and 0/1 flag in D1. Shadow Mode never gates uploads by verdict. A Worker rollback can leave the nullable columns in place.
 
+Apply `0015_ghost_inbox_pair_cooldown_index.sql` to the primary D1 after 0014 and before deploying the Worker. Verify `PRAGMA index_info(idx_ghost_inbox_pair_created)` lists receiver_account_id, uploader_account_id and created_at_ms in that order. The index supports the six-hour cooldown and can remain on rollback.
+
 Before deploying any release that adds migrations, apply pending migrations on both D1 databases from `bazaarplusplus-server/` (`migrations-v6/` on `bazaarplusplus-mod-api-v6-db` and `migrations-reviews/` on `bazaarplusplus-run-reviews-db`), confirm neither database has pending files, then deploy:
 
 ```sh

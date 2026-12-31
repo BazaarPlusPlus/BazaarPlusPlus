@@ -1922,3 +1922,33 @@ describe('account unlink, delete, and legacy upgrade push revocation', () => {
     expect(pendingInbox?.c).toBe(0);
   });
 });
+
+test('concurrent pair inserts admit one event, classify retries and reopen at six hours', async () => {
+  const events = [1, 2].map((i) => ({
+    source: 'test',
+    eventKey: 'pair-event-' + i,
+    uploaderAccountId: 'pair-uploader',
+    battleId: 'pair-battle-' + i,
+    bundleId: '01J0000000000000000000090' + i
+  }));
+  for (const event of events) {
+    await seedGhostBattle({
+      ...event,
+      runId: 'run-' + event.battleId,
+      opponentAccountId: 'pair-receiver',
+      recordedAtMs: NOW - 8000,
+      storedAtMs: NOW - 2000
+    });
+  }
+  const enqueue = (index: number, offset: number) =>
+    enqueueGhostNotification(env.DB, events[index], NOW + offset, 21600000);
+  const outcomes = await Promise.all([enqueue(0, 0), enqueue(1, 0)]);
+  expect(outcomes.map((r) => r.status).sort()).toEqual([
+    'cooled_down',
+    'enqueued'
+  ]);
+  const winner = outcomes.findIndex((r) => r.status === 'enqueued');
+  expect((await enqueue(winner, 7)).status).toBe('duplicate');
+  expect((await enqueue(1 - winner, 21599999)).status).toBe('cooled_down');
+  expect((await enqueue(1 - winner, 21600000)).status).toBe('enqueued');
+});
