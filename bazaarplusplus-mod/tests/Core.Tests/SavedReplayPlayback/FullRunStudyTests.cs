@@ -288,10 +288,13 @@ public sealed partial class FullRunReplayTests
         q.Study.SubmitGuess(new(ExitState, null));
         q.Go(9);
         Assert.Equal(
-            "Study complete · 5/7 · 71% · Encounters 1/1 · Items 1/2 · Skills 1/1 · Sell/Upgrade 0/1 · Reroll/Leave 2/2",
+            "Quiz complete · 5/7 · 71% · Encounters 1/1 · Items 1/2 · Skills 1/1 · Sell/Upgrade 0/1 · Reroll/Leave 2/2",
             q.Text
         );
-        Assert.Contains("买拿 1/2", q.Study.Preview(true, true, _ => null));
+        Assert.Equal(
+            "跟打完成 · 命中 5/7 · 71% · 遭遇 1/1 · 买拿 1/2 · 技能 1/1 · 卖/强化 0/1 · 刷新/离开 2/2",
+            q.Study.Preview(true, true, _ => null)
+        );
     }
 
     [Theory]

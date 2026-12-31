@@ -352,7 +352,7 @@ public sealed class FullRunReplayStudyController(
     {
         var parts = new List<string>
         {
-            zh ? $"学习完成 · 命中 {Score}" : $"Study complete · {Score}",
+            zh ? $"跟打完成 · 命中 {Score}" : $"Quiz complete · {Score}",
         };
         foreach (
             var group in answers
