@@ -78,7 +78,7 @@ def resolve_testflight_short_version(override=None, *, allow_change=False) -> st
     return value
 
 
-def resolve_testflight_build_number(game_version, root_version_path, override=None, revision=None) -> str:
+def resolve_testflight_build_number(root_version_path, override=None, revision=None) -> str:
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError('--revision must be an integer >= 1')
     explicit = override if override is not None else (os.getenv('BPP_IOS_BUILD_NUMBER') or None)
@@ -86,9 +86,7 @@ def resolve_testflight_build_number(game_version, root_version_path, override=No
         if revision is not None:
             raise ValueError('--revision cannot be combined with --build-number or BPP_IOS_BUILD_NUMBER')
         return validate_testflight_build_number(explicit)
-    game_build = game_version.split('-')[0].split('.')[-1]
-    mod_code = encode_mod_version(root_version_path.read_text().strip())
-    result = f'{game_build}.{mod_code}'
+    result = encode_mod_version(root_version_path.read_text().strip())
     if revision is not None:
         result += f'.{revision}'
     return validate_testflight_build_number(result)

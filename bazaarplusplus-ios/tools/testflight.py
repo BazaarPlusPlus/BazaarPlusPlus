@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Archive and verify the device app, then upload it to App Store Connect."""
 import argparse
-import json
 import os
 from pathlib import Path
 import plistlib
@@ -24,9 +23,9 @@ def parse_args(argv=None):
                         help=f'allow changing the pinned {app_metadata.TESTFLIGHT_SHORT_VERSION} version '
                              'even though it triggers External Beta re-review')
     parser.add_argument('--build-number', type=app_metadata.validate_testflight_build_number,
-                        help='override BPP_IOS_BUILD_NUMBER (default <gameBuild>.<modCode>)')
+                        help='override BPP_IOS_BUILD_NUMBER (default <modCode>)')
     parser.add_argument('--revision', type=int,
-                        help='hotfix number >= 1 for <gameBuild>.<modCode>.<revision>')
+                        help='hotfix number >= 1 for <modCode>.<revision>')
     parser.add_argument('--mod-dir', type=Path)
     parser.add_argument('--game-app', type=Path)
     parser.add_argument('--aot-mod', action=argparse.BooleanOptionalAction, default=True)
@@ -188,14 +187,15 @@ def main(argv=None):
     args = parse_args(argv)
     short_version = app_metadata.resolve_testflight_short_version(
         args.short_version, allow_change=args.allow_short_version_change)
+    build_number = app_metadata.resolve_testflight_build_number(
+        ROOT.parent / 'VERSION', args.build_number, revision=args.revision)
     auth_args = resolve_auth_args(args)
     team = args.team_id or signing_team(ROOT / 'app/Signing.local.xcconfig')
     device = ROOT / 'build/ios/device'
     if not args.skip_build:
         command = [sys.executable, str(ROOT / 'tools/build.py'), 'device', '--unsigned',
-                   '--aot-mod' if args.aot_mod else '--no-aot-mod', '--short-version', short_version]
-        if args.build_number:
-            command += ['--build-number', args.build_number]
+                   '--aot-mod' if args.aot_mod else '--no-aot-mod', '--short-version', short_version,
+                   '--build-number', build_number]
         if args.mod_dir:
             command += ['--mod-dir', str(args.mod_dir)]
         if args.game_app:
@@ -207,9 +207,6 @@ def main(argv=None):
     for path in [device / 'GameData', device / 'source.json', products / 'UnityFramework.framework', dsym]:
         if not path.exists():
             raise ValueError(f'Missing {path}. Run a full device build first.')
-    game_version = json.loads((device / 'source.json').read_text())['version']
-    build_number = app_metadata.resolve_testflight_build_number(
-        game_version, ROOT.parent / 'VERSION', args.build_number, revision=args.revision)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     archive = out / 'BazaarPlusPlus.xcarchive'
