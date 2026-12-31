@@ -248,6 +248,16 @@ int main() {{
             subprocess.run(['xcrun', 'clang++', '-std=c++17', str(cpp), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
+    def test_splash_uses_legacy_orientation_before_ios_26(self):
+        host = (ROOT / 'app/Host/main.mm').read_text()
+        splash = host.split('- (void)sceneDidBecomeActive:', 1)[1].split('- (void)startUnity', 1)[0]
+        self.assertRegex(
+            splash,
+            r'if\s*\(@available\(iOS 26\.0, \*\)\)\s*\{\s*'
+            r'orientation = windowScene\.effectiveGeometry\.interfaceOrientation;\s*'
+            r'\}\s*else\s*\{[^{}]*orientation = windowScene\.interfaceOrientation;',
+        )
+
     def test_controller_wiring(self):
         src = CONTROLLER.read_text()
         self.assertIn('UISceneActivationStateForegroundActive', src)

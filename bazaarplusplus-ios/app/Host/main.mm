@@ -84,16 +84,27 @@ static UIInterfaceOrientationMask defaultOrientations(void) {
     if (@available(iOS 16.0, *)) {
         UIWindowScene *windowScene = self.window.windowScene;
         UIViewController *splash = self.window.rootViewController;
-        if (bpp::shouldRequestSplashLandscape(
-                UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone,
-                UIInterfaceOrientationIsPortrait(windowScene.effectiveGeometry.interfaceOrientation),
-                splash.transitionCoordinator != nil)) {
-            [splash setNeedsUpdateOfSupportedInterfaceOrientations];
-            UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
-                initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
-            [windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
-                NSLog(@"[BppOrient] splash requestGeometry failed: %@", error);
-            }];
+        if (windowScene != nil && splash != nil) {
+            UIInterfaceOrientation orientation;
+            if (@available(iOS 26.0, *)) {
+                orientation = windowScene.effectiveGeometry.interfaceOrientation;
+            } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+                orientation = windowScene.interfaceOrientation;
+#pragma clang diagnostic pop
+            }
+            if (bpp::shouldRequestSplashLandscape(
+                    UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone,
+                    UIInterfaceOrientationIsPortrait(orientation),
+                    splash.transitionCoordinator != nil)) {
+                [splash setNeedsUpdateOfSupportedInterfaceOrientations];
+                UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
+                    initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+                [windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+                    NSLog(@"[BppOrient] splash requestGeometry failed: %@", error);
+                }];
+            }
         }
     }
     // Allow UIKit to present the spinner before Unity loads its first scene synchronously.
