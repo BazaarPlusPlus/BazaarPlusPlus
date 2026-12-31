@@ -11,9 +11,11 @@ public readonly record struct FullRunDock(
     float Scale
 )
 {
-    // The socket colliders stop inside the wooden bezel. Include its rim and the card gap.
-    public const float BoardRightOffsetRatio = 30f / 1134f;
-    public const float BoardTopRimRatio = .08f;
+    // Projected playerItemSockets BoxColliders end inside the right bezel and extend slightly
+    // above the divider. Leave a small gap on the right and lower the card to line up with
+    // the mid-board divider and bottom rim.
+    public const float BoardRightOffsetRatio = 20f / 1134f;
+    public const float BoardTopRimRatio = -.03f;
     public const float CardWidth = 336f;
 
     public static FullRunDock Place(

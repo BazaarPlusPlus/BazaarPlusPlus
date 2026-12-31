@@ -5,9 +5,9 @@ using Xunit;
 public sealed class ReplayBoardAnchorTests
 {
     [Theory]
-    [InlineData(1600, 900, 327, 1272, 225, 410, 1297, 424.8, 224.8)]
-    [InlineData(1920, 1080, 393, 1527, 270, 492, 1557, 509.76, 269.76)]
-    [InlineData(2560, 1080, 713, 1847, 270, 492, 1877, 509.76, 269.76)]
+    [InlineData(1600, 900, 327, 1272, 225, 410, 1288.67, 404.45, 204.45)]
+    [InlineData(1920, 1080, 393, 1527, 270, 492, 1547, 485.34, 245.34)]
+    [InlineData(2560, 1080, 713, 1847, 270, 492, 1867, 485.34, 245.34)]
     public void CardFollowsTray(
         float width,
         float height,
@@ -46,8 +46,8 @@ public sealed class ReplayBoardAnchorTests
     public void GridGrowsDownToFloorAndTabStaysOnEdge()
     {
         PlayerBoardBounds board = new(641, 267, 1775, 492);
-        var grid = FullRunDock.Place(33, 17, 2560, 1080, 460, board: board);
-        Assert.Equal(510, grid.Bottom + grid.Height);
+        var grid = FullRunDock.Place(33, 17, 2560, 1080, 450, board: board);
+        Assert.Equal(485.25f, grid.Bottom + grid.Height);
         var tall = FullRunDock.Place(33, 17, 2560, 1080, 631, board: board);
         Assert.Equal(29, tall.Bottom);
         var tab = FullRunDock.Place(33, 17, 2560, 1080, 460, true, board);
@@ -79,7 +79,7 @@ public sealed class ReplayBoardAnchorTests
         var m = TouchMetrics.From(2340, 1080, 320, 1080, 37, 21, 2240, 1024);
         TouchRect board = new(551, 527, 1134, 225);
         var hud = TouchHudLayout.FullRunReplay(m, null, null, new(1462, 651, 238, 161), 273, board);
-        Assert.Equal(new TouchRect(1715, 509, 536, 273), hud.Card);
+        Assert.Equal(new TouchRect(1705, 533.75f, 536, 273), hud.Card);
         Assert.Equal(2277, hud.CollapsedTab.Right);
         Assert.Equal(639.5f, hud.CollapsedTab.CenterY);
         var fallback = TouchHudLayout.FullRunReplay(m, null, null);
