@@ -56,6 +56,7 @@ public abstract class FullRunReplayHostCoordinator<TCards, TSequence>(
     );
     protected abstract Task ReconcileAsync(TCards previous, bool reset);
     protected abstract Task ResetBoardAsync();
+    protected bool ShuttingDown => lifecycle.Shutdown.IsCancellationRequested;
     protected bool Exiting => lifecycle.IsExiting();
     protected virtual CombatStatusBarState? CombatStatus => null;
 

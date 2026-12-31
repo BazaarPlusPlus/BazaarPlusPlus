@@ -175,10 +175,14 @@ internal sealed class AndroidFullRunReplayHost(
                 return;
             }
             // Native pedestal handlers consume events. Keep the recorded list intact for seeks.
-            var events = sim.Data.Events;
-            var original = new List<IGameSimEvent>();
-            foreach (var item in events)
-                original.Add(item);
+            var events = sim.Data?.Events;
+            List<IGameSimEvent>? original = null;
+            if (events != null)
+            {
+                original = new List<IGameSimEvent>(events.Count);
+                foreach (var item in events)
+                    original.Add(item);
+            }
             try
             {
                 SanitizeSimEvents(sim);
@@ -198,9 +202,12 @@ internal sealed class AndroidFullRunReplayHost(
             }
             finally
             {
-                events.Clear();
-                foreach (var item in original)
-                    events.Add(item);
+                if (events != null && original != null)
+                {
+                    events.Clear();
+                    foreach (var item in original)
+                        events.Add(item);
+                }
             }
         }
     }
@@ -659,14 +666,42 @@ internal sealed class AndroidFullRunReplayHost(
             }
             finally
             {
-                var outcome = new ReplayPlaybackLogOperation(
-                    RunId!,
-                    CombatReplayPlaybackSource.LocalSaved,
-                    false
-                );
-                var rollback = await AndroidReplayBootstrap.RollbackBootstrapAsync(outcome);
-                if (rollback.Exception != null)
-                    throw rollback.Exception;
+                var shuttingDown = ShuttingDown;
+                if (
+                    FullRunBoardPresentation.ShouldRollbackScene(
+                        !shuttingDown && AndroidLobbyScene.IsActive(),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameScene),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameplayLoading),
+                        shuttingDown
+                    )
+                )
+                {
+                    var outcome = new ReplayPlaybackLogOperation(
+                        RunId ?? "full-run-replay",
+                        CombatReplayPlaybackSource.LocalSaved,
+                        false
+                    );
+                    var rollback = await AndroidReplayBootstrap.RollbackBootstrapAsync(outcome);
+                    if (rollback.Exception != null)
+                        throw rollback.Exception;
+                }
+                else
+                {
+                    try
+                    {
+                        AppState.Reset();
+                        Data.ResetRunData();
+                        if (
+                            GameServiceManager.Instance is { WasCollected: false } manager
+                            && manager != null
+                        )
+                            manager.PauseOrUnpauseGame(false);
+                    }
+                    catch (Exception)
+                    {
+                        // IL2CPP services may already be destroyed during shutdown.
+                    }
+                }
             }
         }
     }

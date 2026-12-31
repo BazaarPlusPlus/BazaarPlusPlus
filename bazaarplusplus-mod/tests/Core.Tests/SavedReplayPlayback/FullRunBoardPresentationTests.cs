@@ -3,6 +3,30 @@ using Xunit;
 
 public sealed class FullRunBoardPresentationTests
 {
+    [Theory]
+    [InlineData(false, true, false, false, true)]
+    [InlineData(true, true, false, false, true)]
+    [InlineData(true, false, true, false, true)]
+    [InlineData(false, false, false, false, true)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, true, false)]
+    public void SceneRollbackRespectsLobbyAndShutdown(
+        bool inLobby,
+        bool gameSceneLoaded,
+        bool loadingSceneLoaded,
+        bool shuttingDown,
+        bool expected
+    ) =>
+        Assert.Equal(
+            expected,
+            FullRunBoardPresentation.ShouldRollbackScene(
+                inLobby,
+                gameSceneLoaded,
+                loadingSceneLoaded,
+                shuttingDown
+            )
+        );
+
     private sealed class Board : IFullRunBoardPresentation<string>
     {
         public List<string> Calls { get; } = [];

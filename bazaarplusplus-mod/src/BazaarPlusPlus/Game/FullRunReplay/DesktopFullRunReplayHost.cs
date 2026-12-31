@@ -157,10 +157,8 @@ internal sealed class DesktopFullRunReplayHost(
                 return;
             }
             // Native pedestal handlers consume events. Keep the recorded list intact for seeks.
-            var events = sim.Data.Events;
-            var original = new List<IGameSimEvent>();
-            foreach (var item in events)
-                original.Add(item);
+            var events = sim.Data?.Events;
+            var original = events?.ToList();
             try
             {
                 SanitizeSimEvents(sim);
@@ -176,9 +174,12 @@ internal sealed class DesktopFullRunReplayHost(
             }
             finally
             {
-                events.Clear();
-                foreach (var item in original)
-                    events.Add(item);
+                if (events != null && original != null)
+                {
+                    events.Clear();
+                    foreach (var item in original)
+                        events.Add(item);
+                }
             }
         }
     }
@@ -627,14 +628,33 @@ internal sealed class DesktopFullRunReplayHost(
             }
             finally
             {
-                var outcome = new ReplayPlaybackLogOperation(
-                    RunId!,
-                    CombatReplayPlaybackSource.LocalSaved,
-                    false
-                );
-                var rollback = await ReplayBootstrap.RollbackBootstrapAsync(outcome);
-                if (rollback.Exception != null)
-                    throw rollback.Exception;
+                var shuttingDown = ShuttingDown;
+                if (
+                    FullRunBoardPresentation.ShouldRollbackScene(
+                        !shuttingDown
+                            && (
+                                SceneLoader.ActiveScene == SceneID.HeroSelectScene
+                                && SceneLoader.IsSceneLoaded(SceneID.HeroSelectScene)
+                            ),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameScene),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameplayLoading),
+                        shuttingDown
+                    )
+                )
+                {
+                    var outcome = new ReplayPlaybackLogOperation(
+                        RunId ?? "full-run-replay",
+                        CombatReplayPlaybackSource.LocalSaved,
+                        false
+                    );
+                    var rollback = await ReplayBootstrap.RollbackBootstrapAsync(outcome);
+                    if (rollback.Exception != null)
+                        throw rollback.Exception;
+                }
+                else
+                {
+                    ReplayOpeningStateRestorer.Cleanup();
+                }
             }
         }
     }

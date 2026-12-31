@@ -16,6 +16,13 @@ public interface IFullRunBoardPresentation<in TCards>
 
 public static class FullRunBoardPresentation
 {
+    public static bool ShouldRollbackScene(
+        bool inLobby,
+        bool gameSceneLoaded,
+        bool loadingSceneLoaded,
+        bool shuttingDown
+    ) => !shuttingDown && (gameSceneLoaded || loadingSceneLoaded || !inLobby);
+
     public static async Task ReconcileAsync<TCards>(
         IFullRunBoardPresentation<TCards> board,
         TCards previous,

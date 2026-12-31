@@ -1,5 +1,5 @@
-using BazaarPlusPlus.Game.FullRunReplay;
 #nullable enable
+using BazaarPlusPlus.Game.FullRunReplay;
 using DG.Tweening;
 using HarmonyLib;
 using TheBazaar;
