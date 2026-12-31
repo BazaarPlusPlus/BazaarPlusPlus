@@ -1,5 +1,6 @@
 using BazaarPlusPlus.GameInterop.TagTypography;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
 namespace RuntimeIntegration.Tests;
@@ -27,7 +28,7 @@ public sealed class NativeTagTypographyChineseTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
         }
     }
 }

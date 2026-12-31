@@ -2,6 +2,7 @@ using BazaarPlusPlus.Core.Cards;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
 namespace EncounterPreview.Tests;
@@ -22,7 +23,7 @@ public sealed class EncounterPreviewModuleTests : IDisposable
         L.Install(() => "en", () => BppChineseLocaleMode.Mainland);
     }
 
-    public void Dispose() => L.Reset();
+    public void Dispose() => LocalizationTestBootstrap.Install();
 
     [Fact]
     public void The_switch_and_a_fight_leave_the_native_tooltip()
@@ -370,5 +371,20 @@ public sealed class EncounterPreviewModuleTests : IDisposable
         {
             public T Value { get; set; } = default!;
         }
+    }
+}
+
+public sealed class EncounterPreviewModuleIsolationTests
+{
+    [Fact]
+    public void Disposing_fixture_restores_neutral_localization()
+    {
+        var fixture = new EncounterPreviewModuleTests();
+        L.Install(() => "zh-TW", () => BppChineseLocaleMode.Taiwan);
+
+        fixture.Dispose();
+
+        Assert.Equal(string.Empty, L.CurrentLanguageCode);
+        Assert.Equal(BppChineseLocaleMode.Mainland, L.CurrentMode);
     }
 }

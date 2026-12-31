@@ -5,6 +5,7 @@ using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.ModApi.Clients;
 using BazaarPlusPlus.Storage.RunLog;
+using BazaarPlusPlus.Tests;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -51,7 +52,7 @@ public sealed class HistoryPanelFactoryTests
         }
         finally
         {
-            L.Reset();
+            LocalizationTestBootstrap.Install();
             SqliteConnection.ClearAllPools();
             File.Delete(path);
         }

@@ -18,6 +18,7 @@ using BazaarPlusPlus.Core.GameState;
 using BazaarPlusPlus.GameInterop.DayTiers;
 using BazaarPlusPlus.GameInterop.StaticCards;
 using BazaarPlusPlus.Localization;
+using BazaarPlusPlus.Tests;
 using Xunit;
 
 namespace EncounterTooltip.Tests;
@@ -512,7 +513,7 @@ public sealed class EncounterPreviewPlanPublisherTests : IDisposable
     public void Dispose()
     {
         EncounterPreviewLocalization.AttributeUnitLocalizer = null;
-        L.Reset();
+        LocalizationTestBootstrap.Install();
         if (Directory.Exists(_directory))
             Directory.Delete(_directory, recursive: true);
     }
