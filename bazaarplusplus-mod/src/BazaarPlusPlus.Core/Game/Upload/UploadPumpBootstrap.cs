@@ -16,7 +16,8 @@ public static class UploadPumpBootstrap
         UploadPumpCadence cadence,
         string? platformKey,
         SqliteOpenOptions databaseOptions,
-        Func<UploadAuthSnapshot?>? readUploadAuth = null
+        Func<UploadAuthSnapshot?>? readUploadAuth = null,
+        Func<string?>? readEnvironmentIntegrityHeader = null
     )
     {
         if (services == null)
@@ -38,7 +39,8 @@ public static class UploadPumpBootstrap
             cadence,
             platformKey,
             databaseOptions,
-            readUploadAuth
+            readUploadAuth,
+            readEnvironmentIntegrityHeader
         );
     }
 }

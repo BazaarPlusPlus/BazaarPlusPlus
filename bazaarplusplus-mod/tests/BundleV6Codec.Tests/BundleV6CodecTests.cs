@@ -590,6 +590,143 @@ public sealed class BundleV6CodecTests
     }
 
     [Fact]
+    public void EnvironmentIntegrityRoundTripsWithoutChangingLegacyManifests()
+    {
+        var input = BaseInput();
+        var legacy = BundleV6Codec.Build(input);
+        using var json = JsonDocument.Parse(legacy.ManifestBytes);
+        Assert.False(json.RootElement.TryGetProperty("environment_integrity", out _));
+        Assert.Null(BundleV6Codec.Open(legacy.Bytes).Manifest.EnvironmentIntegrity);
+        Assert.Null(OpenIntegrity("null"));
+
+        input.EnvironmentIntegrity = new() { Verdict = "clean", Stage = "startup" };
+        var clean = BundleV6Codec
+            .Open(BundleV6Codec.Build(input).Bytes)
+            .Manifest.EnvironmentIntegrity!;
+        Assert.Equal("clean", clean.Verdict);
+        Assert.Equal("startup", clean.Stage);
+        Assert.False(clean.HasMinisignVerification);
+        Assert.Empty(clean.Findings);
+
+        input.EnvironmentIntegrity = new()
+        {
+            Verdict = "dirty",
+            Stage = "action",
+            HasMinisignVerification = true,
+            Findings =
+            [
+                new() { Code = "extra_plugin_file", Detail = "Ab_3-x.dll" },
+                new() { Code = "probe_error", Detail = "" },
+            ],
+        };
+        var built = BundleV6Codec.Build(input);
+        using var dirtyJson = JsonDocument.Parse(built.ManifestBytes);
+        Assert.False(
+            dirtyJson
+                .RootElement.GetProperty("environment_integrity")
+                .GetProperty("findings")[1]
+                .TryGetProperty("detail", out _)
+        );
+        var dirty = BundleV6Codec.Open(built.Bytes).Manifest.EnvironmentIntegrity!;
+        Assert.Equal(1, dirty.SchemaVersion);
+        Assert.Equal("dirty", dirty.Verdict);
+        Assert.Equal("action", dirty.Stage);
+        Assert.True(dirty.HasMinisignVerification);
+        Assert.Equal("extra_plugin_file", dirty.Findings[0].Code);
+        Assert.Equal("Ab_3-x.dll", dirty.Findings[0].Detail);
+        Assert.Equal("probe_error", dirty.Findings[1].Code);
+        Assert.Null(dirty.Findings[1].Detail);
+    }
+
+    private static BundleEnvironmentIntegrityV6? OpenIntegrity(string report)
+    {
+        byte[] payload = [37];
+        var manifest =
+            MinimalManifest(BundleV6Codec.ComputeSha256Hex(payload))[..^1]
+            + ",\"environment_integrity\":"
+            + report
+            + "}";
+        return BundleV6Codec.Open(RawBundle(manifest, payload)).Manifest.EnvironmentIntegrity;
+    }
+
+    [Theory]
+    [InlineData("schema_version", "2")]
+    [InlineData("verdict", "\"unknown\"")]
+    [InlineData("stage", "\"seal\"")]
+    [InlineData("has_minisign_verification", "1")]
+    [InlineData("findings", "null")]
+    [InlineData("findings", "[{\"code\":\"unknown\"}]")]
+    [InlineData("findings", "[{\"code\":\"probe_error\",\"detail\":\"a/b\"}]")]
+    [InlineData("findings", "[{\"code\":\"probe_error\",\"detail\":\"\"}]")]
+    public void EnvironmentIntegrityRejectsInvalidWireValues(string field, string raw) =>
+        RejectIntegrityField(field, raw);
+
+    private static void RejectIntegrityField(string field, string raw)
+    {
+        var report = System.Text.Json.Nodes.JsonNode.Parse(
+            """
+            {"schema_version":1,"verdict":"dirty","stage":"action","has_minisign_verification":true,"findings":[]}
+            """
+        )!;
+        report[field] = System.Text.Json.Nodes.JsonNode.Parse(raw);
+        ThrowsReason(
+            () => OpenIntegrity(report.ToJsonString()),
+            "invalid_bundle",
+            "manifest_schema_invalid"
+        );
+    }
+
+    [Fact]
+    public void EnvironmentIntegrityEnforcesLimits()
+    {
+        var input = BaseInput();
+        var finding = new BundleEnvironmentIntegrityFindingV6
+        {
+            Code = "probe_error",
+            Detail = new string('a', 64),
+        };
+        var report = new BundleEnvironmentIntegrityV6
+        {
+            Verdict = "dirty",
+            Stage = "action",
+            Findings = Enumerable.Repeat(finding, 16).ToArray(),
+        };
+        input.EnvironmentIntegrity = report;
+        Assert.Equal(
+            16,
+            BundleV6Codec
+                .Open(BundleV6Codec.Build(input).Bytes)
+                .Manifest.EnvironmentIntegrity!.Findings.Count
+        );
+        void Reject() =>
+            ThrowsReason(
+                () => BundleV6Codec.Build(input),
+                "invalid_bundle",
+                "manifest_schema_invalid"
+            );
+        finding.Detail += "b";
+        Reject();
+        finding.Detail = "path/file";
+        Reject();
+        finding.Detail = null;
+        report.Findings = Enumerable.Repeat(finding, 17).ToArray();
+        Reject();
+        RejectIntegrityField(
+            "findings",
+            "[" + string.Join(",", Enumerable.Repeat("{\"code\":\"probe_error\"}", 17)) + "]"
+        );
+        report.Findings = [finding];
+        finding.Code = "invalid";
+        Reject();
+        finding.Code = "probe_error";
+        report.Verdict = "invalid";
+        Reject();
+        report.Verdict = "clean";
+        report.SchemaVersion = 2;
+        Reject();
+    }
+
+    [Fact]
     public void BundleManifestProvenanceRoundTripAndValidation()
     {
         var payload = new byte[] { 1 };

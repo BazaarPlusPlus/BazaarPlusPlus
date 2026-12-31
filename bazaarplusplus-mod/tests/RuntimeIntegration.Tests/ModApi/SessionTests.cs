@@ -35,6 +35,36 @@ public sealed class SessionTests
         Xunit.Assert.Null(handler.Authorization);
     }
 
+    [Theory]
+    [InlineData("v1;dirty;foreign_harmony_owner", "v1;dirty;foreign_harmony_owner")]
+    [InlineData("v1;clean", "v1;clean")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public async Task EnvironmentIntegrityHeaderIsScopedToUpload(string? header, string? expected)
+    {
+        var handler = new TrackingHandler();
+        using var session = Create(handler, "BundleUpload");
+        await session.UploadBundleAsync(
+            new MemoryStream([42]),
+            1,
+            "digest",
+            "b9",
+            "r3",
+            CancellationToken.None,
+            environmentIntegrityHeader: header
+        );
+        Xunit.Assert.Equal(expected, handler.Integrity);
+        await session.UploadBundleAsync(
+            new MemoryStream([45]),
+            1,
+            "digest",
+            "b4",
+            "r1",
+            CancellationToken.None
+        );
+        Xunit.Assert.Null(handler.Integrity);
+    }
+
     [Fact]
     public async Task SessionOwnsAndDisposesItsClients()
     {
@@ -117,6 +147,7 @@ public sealed class SessionTests
 
     private sealed class TrackingHandler : HttpMessageHandler
     {
+        public string? Integrity { get; private set; }
         public string? Authorization { get; private set; }
         public Uri? RequestUri { get; private set; }
         public string? UserAgent { get; private set; }
@@ -128,6 +159,9 @@ public sealed class SessionTests
         )
         {
             RequestUri = request.RequestUri;
+            Integrity = request.Headers.TryGetValues("X-BPP-Integrity", out var values)
+                ? values.Single()
+                : null;
             Authorization = request.Headers.Authorization?.ToString();
             UserAgent = request.Headers.UserAgent.ToString();
             return Task.FromResult(

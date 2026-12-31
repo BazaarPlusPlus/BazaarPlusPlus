@@ -26,6 +26,7 @@ public static class BundleV6Codec
     {
         if (input == null)
             throw new ArgumentNullException(nameof(input));
+        ValidateEnvironmentIntegrity(input.EnvironmentIntegrity);
         ValidateBundleId(input.BundleId);
         ValidateCreatedAt(input.CreatedAtMs);
         ValidateIdentifier(input.RunId, "run.run_id");
@@ -43,6 +44,7 @@ public static class BundleV6Codec
         var manifest = new BundleManifestV6
         {
             BundleId = input.BundleId,
+            EnvironmentIntegrity = input.EnvironmentIntegrity,
             CreatedAtMs = input.CreatedAtMs,
             BundlerVersion = bundlerVersion,
             Platform = platform,
@@ -339,6 +341,7 @@ public static class BundleV6Codec
         return new BundleManifestV6
         {
             BundleId = bundleId,
+            EnvironmentIntegrity = ReadEnvironmentIntegrity(root["environment_integrity"]),
             BundleVersion = BundleLimitsV6.BundleVersion,
             CreatedAtMs = createdAtMs,
             BundlerVersion = bundlerVersion,
@@ -353,6 +356,86 @@ public static class BundleV6Codec
             },
             Screenshot = screenshot,
         };
+    }
+
+    private static BundleEnvironmentIntegrityV6? ReadEnvironmentIntegrity(JToken? token)
+    {
+        if (token == null || token.Type == JTokenType.Null)
+            return null;
+        var obj = RequireObject(token, "environment_integrity must be an object.");
+        var schema = RequireProperty(obj, "schema_version");
+        var verified = RequireProperty(obj, "has_minisign_verification");
+        var findings = RequireProperty(obj, "findings") as JArray;
+        if (
+            schema.Type != JTokenType.Integer
+            || ReadSafeInteger(schema, "schema_version") != 1
+            || verified.Type != JTokenType.Boolean
+            || findings == null
+            || findings.Count > 16
+        )
+            Invalid("manifest_schema_invalid", "Invalid environment_integrity fields.");
+        var items = new List<BundleEnvironmentIntegrityFindingV6>();
+        foreach (var value in findings)
+        {
+            var finding = RequireObject(value, "Integrity finding must be an object.");
+            var detail = finding["detail"] is { } raw ? ReadString(raw, "detail") : null;
+            if (detail == "")
+                Invalid("manifest_schema_invalid", "Empty integrity detail.");
+            items.Add(
+                new BundleEnvironmentIntegrityFindingV6
+                {
+                    Code = ReadString(RequireProperty(finding, "code"), "code"),
+                    Detail = detail,
+                }
+            );
+        }
+        var report = new BundleEnvironmentIntegrityV6
+        {
+            Verdict = ReadString(RequireProperty(obj, "verdict"), "verdict"),
+            Stage = ReadString(RequireProperty(obj, "stage"), "stage"),
+            HasMinisignVerification = verified.Value<bool>(),
+            Findings = items,
+        };
+        ValidateEnvironmentIntegrity(report);
+        return report;
+    }
+
+    private static void ValidateEnvironmentIntegrity(BundleEnvironmentIntegrityV6? report)
+    {
+        if (report == null)
+            return;
+        if (
+            report.SchemaVersion != 1
+            || report.Verdict is not ("clean" or "dirty" or "unverified_build" or "dev_build")
+            || report.Stage is not ("startup" or "action")
+            || report.Findings is null or { Count: > 16 }
+        )
+            Invalid("manifest_schema_invalid", "Invalid environment_integrity report.");
+        foreach (var finding in report.Findings)
+        {
+            if (
+                finding?.Code
+                is not (
+                    "extra_loader_plugin"
+                    or "extra_plugin_file"
+                    or "foreign_harmony_owner"
+                    or "manifest_missing"
+                    or "manifest_invalid"
+                    or "manifest_version_mismatch"
+                    or "manifest_file_hash_mismatch"
+                    or "manifest_signature_invalid"
+                    or "launch_record_untrusted"
+                    or "dev_build_detected"
+                    or "probe_error"
+                )
+            )
+                Invalid("manifest_schema_invalid", "Invalid integrity finding code.");
+            if (
+                !string.IsNullOrEmpty(finding.Detail)
+                && !Regex.IsMatch(finding.Detail, @"\A[A-Za-z0-9._-]{1,64}\z")
+            )
+                Invalid("manifest_schema_invalid", "Invalid integrity finding detail.");
+        }
     }
 
     private static BundleSegmentManifestV6 ReadRunSegment(JObject payload)

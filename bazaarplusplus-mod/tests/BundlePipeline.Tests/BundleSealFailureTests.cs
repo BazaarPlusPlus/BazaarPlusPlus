@@ -10,6 +10,7 @@ using BazaarPlusPlus.Game.PvpBattles;
 using BazaarPlusPlus.Game.PvpBattles.Persistence;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.ModApi.Clients;
 using BazaarPlusPlus.Storage.BundleQueue;
@@ -534,6 +535,49 @@ public sealed class BundleSealFailureTests : IDisposable
             fixture.OutboxCount("env-run") == 1 && fixture.Queue.ReadJob("env-run") == null,
             "A launch with a working runtime seals the parked Run."
         );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnvironmentIntegrityIsAdvisoryWhenSealing(bool probeFails)
+    {
+        using var fixture = new Fixture(Path.Combine(_root, "shadow"));
+        fixture.AddCompletedRun("shadow-run", endedMinutesAgo: 10);
+        var calls = 0;
+        using var coordinator = DesktopBundleSealCoordinator.Create(
+            fixture.Services,
+            readEnvironmentIntegrity: () =>
+            {
+                calls++;
+                if (probeFails)
+                    throw new InvalidOperationException();
+                return new EnvironmentIntegrityReport(
+                    EnvironmentIntegrityVerdict.Dirty,
+                    EnvironmentIntegrityStage.Action,
+                    "desktop",
+                    [
+                        new(EnvironmentIntegrityReasonCode.ForeignHarmonyOwner, "path/Other.Mod"),
+                        new(EnvironmentIntegrityReasonCode.ManifestMissing),
+                    ],
+                    1234,
+                    true
+                );
+            }
+        );
+        await coordinator.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, calls);
+        var opened = BundleV6Codec.Open(TestInputs.ScratchBytes(fixture.PendingFile("shadow-run")));
+        using var json = System.Text.Json.JsonDocument.Parse(opened.ManifestBytes);
+        if (probeFails)
+            Assert.False(json.RootElement.TryGetProperty("environment_integrity", out _));
+        else
+            Assert.Equal(
+                """
+                {"schema_version":1,"verdict":"dirty","stage":"action","has_minisign_verification":true,"findings":[{"code":"foreign_harmony_owner","detail":"Other.Mod"},{"code":"manifest_missing"}]}
+                """,
+                json.RootElement.GetProperty("environment_integrity").GetRawText()
+            );
     }
 
     [Fact]

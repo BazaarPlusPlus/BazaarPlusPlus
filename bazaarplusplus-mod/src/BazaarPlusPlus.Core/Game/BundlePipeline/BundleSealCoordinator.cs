@@ -7,6 +7,7 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Infrastructure;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.Storage.BundleQueue;
@@ -35,6 +36,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     private readonly Action<BundleSealStage, string>? _faultProbe;
     private readonly string? _bundlerVersion;
     private readonly string? _platform;
+    private readonly Func<EnvironmentIntegrityReport?>? _readEnvironmentIntegrity;
 
     private readonly ConcurrentDictionary<string, ReplayWait> _replayWaits = new(
         StringComparer.Ordinal
@@ -64,7 +66,8 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         Action<BundleSealStage, string>? faultProbe,
         SqliteOpenOptions databaseOptions,
         string? bundlerVersion = null,
-        string? platform = null
+        string? platform = null,
+        Func<EnvironmentIntegrityReport?>? readEnvironmentIntegrity = null
     )
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
@@ -72,6 +75,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _screenshotEncoder =
             screenshotEncoder ?? throw new ArgumentNullException(nameof(screenshotEncoder));
         _faultProbe = faultProbe;
+        _readEnvironmentIntegrity = readEnvironmentIntegrity;
         _bundlerVersion = string.IsNullOrWhiteSpace(bundlerVersion) ? null : bundlerVersion.Trim();
         _platform = string.IsNullOrWhiteSpace(platform) ? null : platform.Trim();
         if (databaseOptions == null)
@@ -83,6 +87,36 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _outboxRoot = PathConstants.BundleOutbox(dataRoot);
         _queueStore = new BundleQueueStore(_databasePath, databaseOptions);
         _screenshotStore = new RunScreenshotSqliteStore(_databasePath, databaseOptions);
+    }
+
+    private BundleEnvironmentIntegrityV6? ReadEnvironmentIntegrity()
+    {
+        try
+        {
+            var report = _readEnvironmentIntegrity?.Invoke();
+            if (report == null)
+                return null;
+            return new BundleEnvironmentIntegrityV6
+            {
+                SchemaVersion = EnvironmentIntegrityReport.SchemaVersion,
+                Verdict = report.Verdict.ToWireName(),
+                Stage = report.Stage.ToWireName(),
+                HasMinisignVerification = report.HasMinisignVerification,
+                Findings = report
+                    .Findings.Take(EnvironmentIntegrityEvaluator.MaxFindings)
+                    .Select(f => new BundleEnvironmentIntegrityFindingV6
+                    {
+                        Code = f.Code.ToWireName(),
+                        Detail = f.Detail,
+                    })
+                    .ToArray(),
+            };
+        }
+        catch (Exception)
+        {
+            // Shadow telemetry must never prevent sealing.
+            return null;
+        }
     }
 
     public void Start()
@@ -557,6 +591,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                     CreatedAtMs = allocation.CreatedAtMs,
                     BundlerVersion = _bundlerVersion,
                     Platform = _platform,
+                    EnvironmentIntegrity = ReadEnvironmentIntegrity(),
                     RunId = runId,
                     PlayerAccountId = playerAccountId,
                     RunFacts = composition.Payload.Run,

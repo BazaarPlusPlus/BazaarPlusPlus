@@ -11,13 +11,14 @@ internal sealed class BackgroundUploadPump : MonoBehaviour
 {
     private UploadPump? _pump;
 
-    public void Initialize(IBppServices services)
+    public void Initialize(IBppServices services, Func<string?> readEnvironmentIntegrityHeader)
     {
         _pump = UploadPump.Start(
             services,
             HostPlatformKey.Current,
             Time.unscaledTime,
             SqliteOpenOptions.Default,
+            readEnvironmentIntegrityHeader: readEnvironmentIntegrityHeader,
             readUploadAuth: () =>
                 UploadAuthSnapshot.Create(
                     BppClientCacheBridge.TryGetProfileAccountId(),

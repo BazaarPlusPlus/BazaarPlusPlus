@@ -8,8 +8,25 @@ public sealed class BundleManifestV6
     public long CreatedAtMs { get; set; }
     public string? BundlerVersion { get; set; }
     public string? Platform { get; set; }
+    public BundleEnvironmentIntegrityV6? EnvironmentIntegrity { get; set; }
     public BundleRunManifestV6 Run { get; set; } = new();
     public BundleScreenshotManifestV6? Screenshot { get; set; }
+}
+
+public sealed class BundleEnvironmentIntegrityV6
+{
+    public int SchemaVersion { get; set; } = 1;
+    public string Verdict { get; set; } = string.Empty;
+    public string Stage { get; set; } = string.Empty;
+    public bool HasMinisignVerification { get; set; }
+    public IReadOnlyList<BundleEnvironmentIntegrityFindingV6> Findings { get; set; } =
+        Array.Empty<BundleEnvironmentIntegrityFindingV6>();
+}
+
+public sealed class BundleEnvironmentIntegrityFindingV6
+{
+    public string Code { get; set; } = string.Empty;
+    public string? Detail { get; set; }
 }
 
 public sealed class BundleRunManifestV6
@@ -77,6 +94,7 @@ public sealed class BundleBuildInputV6
     public long CreatedAtMs { get; set; }
     public string? BundlerVersion { get; set; }
     public string? Platform { get; set; }
+    public BundleEnvironmentIntegrityV6? EnvironmentIntegrity { get; set; }
     public string RunId { get; set; } = string.Empty;
     public string PlayerAccountId { get; set; } = string.Empty;
     public RunFactsV6? RunFacts { get; set; }

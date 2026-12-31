@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Storage.Paths;
 using BazaarPlusPlus.Storage.Sqlite;
 
@@ -12,7 +13,8 @@ internal static class DesktopBundleSealCoordinator
         Action<BundleSealStage, string>? faultProbe = null,
         IBundleScreenshotEncoder? screenshotEncoder = null,
         string? bundlerVersion = null,
-        string? platform = null
+        string? platform = null,
+        Func<EnvironmentIntegrityReport?>? readEnvironmentIntegrity = null
     )
     {
         if (services == null)
@@ -32,7 +34,8 @@ internal static class DesktopBundleSealCoordinator
             faultProbe,
             SqliteOpenOptions.Default,
             bundlerVersion,
-            platform
+            platform,
+            readEnvironmentIntegrity
         );
     }
 }

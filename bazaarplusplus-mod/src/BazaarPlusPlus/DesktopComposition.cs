@@ -234,7 +234,8 @@ internal sealed class DesktopComposition : IDisposable
         _bundleSealCoordinator = DesktopBundleSealCoordinator.Create(
             _services,
             bundlerVersion: BppPluginVersion.Current,
-            platform: BundlePlatform
+            platform: BundlePlatform,
+            readEnvironmentIntegrity: () => Integrity?.EvaluateAction("bundle_seal").Report
         );
 
         _core.Register(_runLifecycle);
@@ -373,7 +374,9 @@ internal sealed class DesktopComposition : IDisposable
             );
         }
 
-        _mountables.Register(new UploadPumpMount());
+        _mountables.Register(
+            new UploadPumpMount(() => Integrity?.LatestReport.ToCompactHeaderValue())
+        );
         if (!TouchPlatform.IsMobile)
         {
             _mountables.Register(

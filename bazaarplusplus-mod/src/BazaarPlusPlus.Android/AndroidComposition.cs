@@ -179,7 +179,8 @@ internal sealed class AndroidComposition
             faultProbe: null,
             DatabaseOptions,
             bundlerVersion: BppPluginVersion.Current,
-            platform: "android"
+            platform: "android",
+            readEnvironmentIntegrity: () => Integrity?.EvaluateAction("bundle_seal").Report
         );
         _core.Register(_sealCoordinator);
         _accountLink = new BazaarDbLinkClient(
@@ -273,6 +274,7 @@ internal sealed class AndroidComposition
             ReleaseManifestEndpoints.AndroidPlatformKey,
             nowSeconds,
             DatabaseOptions,
+            readEnvironmentIntegrityHeader: () => Integrity?.LatestReport.ToCompactHeaderValue(),
             readUploadAuth: () =>
                 UploadAuthSnapshot.Create(
                     AndroidHistoryPorts.ProfileAccountId(),

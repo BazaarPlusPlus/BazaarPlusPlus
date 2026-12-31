@@ -5,14 +5,14 @@ using BazaarPlusPlus.Host;
 
 namespace BazaarPlusPlus.Game.BundlePipeline;
 
-internal sealed class UploadPumpMount : IBppMountable
+internal sealed class UploadPumpMount(Func<string?> readEnvironmentIntegrityHeader) : IBppMountable
 {
     private BackgroundUploadPump? _pump;
 
     public void Mount(UnityEngine.GameObject host, IBppServices services)
     {
         _pump = host.AddComponent<BackgroundUploadPump>();
-        _pump.Initialize(services);
+        _pump.Initialize(services, readEnvironmentIntegrityHeader);
     }
 
     public void Unmount(UnityEngine.GameObject host)

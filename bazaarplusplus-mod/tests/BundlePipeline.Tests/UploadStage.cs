@@ -52,8 +52,25 @@ internal static class UploadStage
 
         var accepted = new ServerHandler(HttpStatusCode.Created);
         var failingDelete = new DeleteFailingFiles(Files(outboxRoot));
-        using (var session = Session(services, store, accepted, failingDelete))
+        var headers = new Queue<Func<string?>>([
+            () => "v1;dirty;foreign_harmony_owner",
+            () => throw new InvalidOperationException(),
+            () => "v1;clean",
+        ]);
+        using (
+            var session = Session(
+                services,
+                store,
+                accepted,
+                failingDelete,
+                () => headers.Dequeue()()
+            )
+        )
             await session.RunAttemptAsync(CancellationToken.None);
+        Assert.Equal(
+            new string?[] { "v1;dirty;foreign_harmony_owner", null, "v1;clean" },
+            accepted.IntegrityHeaders
+        );
         Record(artifacts, "commit-before-delete", accepted);
         Check.That(failingDelete.DeleteCalls == 3, "Each accepted upload should delete its file.");
         var leftovers = OutboxFiles(database, "uploaded", attempts: 1);
@@ -91,7 +108,8 @@ internal static class UploadStage
         TestServices services,
         BundleQueueStore store,
         HttpMessageHandler handler,
-        IBundleOutboxFiles files
+        IBundleOutboxFiles files,
+        Func<string?>? readEnvironmentIntegrityHeader = null
     ) =>
         new(
             services,
@@ -105,7 +123,8 @@ internal static class UploadStage
                 handler
             ) ?? throw new InvalidOperationException("test Mod API session"),
             store,
-            files
+            files,
+            readEnvironmentIntegrityHeader: readEnvironmentIntegrityHeader
         );
 
     private static SystemBundleOutboxFiles Files(string outboxRoot) => new(outboxRoot);
@@ -134,6 +153,7 @@ internal static class UploadStage
 
     private sealed class ServerHandler(HttpStatusCode status) : HttpMessageHandler
     {
+        internal List<string?> IntegrityHeaders { get; } = new();
         internal List<RecordedUpload> Requests { get; } = new();
         internal bool Disposed { get; private set; }
 
@@ -143,6 +163,11 @@ internal static class UploadStage
         )
         {
             var body = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            IntegrityHeaders.Add(
+                request.Headers.TryGetValues("X-BPP-Integrity", out var values)
+                    ? values.Single()
+                    : null
+            );
             Requests.Add(
                 new RecordedUpload(
                     request.Method.Method,

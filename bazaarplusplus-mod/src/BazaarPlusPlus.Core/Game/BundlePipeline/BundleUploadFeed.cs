@@ -27,8 +27,17 @@ public static class BundleUploadFeed
         UploadPumpCadence cadence,
         string? platformKey,
         SqliteOpenOptions databaseOptions,
-        Func<UploadAuthSnapshot?>? readUploadAuth = null
-    ) => new(services, cadence, platformKey, databaseOptions, readUploadAuth);
+        Func<UploadAuthSnapshot?>? readUploadAuth = null,
+        Func<string?>? readEnvironmentIntegrityHeader = null
+    ) =>
+        new(
+            services,
+            cadence,
+            platformKey,
+            databaseOptions,
+            readUploadAuth,
+            readEnvironmentIntegrityHeader
+        );
 
     /// <summary>jitterSample is a uniform sample in [0, 1).</summary>
     public static TimeSpan RetryDelay(
@@ -59,6 +68,7 @@ public static class BundleUploadFeed
         private readonly Func<DateTimeOffset> _utcNow;
         private readonly Func<double> _jitterSample;
 
+        private readonly Func<string?>? _readEnvironmentIntegrityHeader;
         private readonly Func<UploadAuthSnapshot?>? _readUploadAuth;
         private readonly UploadGhostSessionCache _cache = new();
         private UploadAuthSnapshot? _snapshot;
@@ -73,10 +83,12 @@ public static class BundleUploadFeed
             UploadPumpCadence cadence,
             string? platformKey,
             SqliteOpenOptions databaseOptions,
-            Func<UploadAuthSnapshot?>? readUploadAuth = null
+            Func<UploadAuthSnapshot?>? readUploadAuth = null,
+            Func<string?>? readEnvironmentIntegrityHeader = null
         )
         {
             _readUploadAuth = readUploadAuth;
+            _readEnvironmentIntegrityHeader = readEnvironmentIntegrityHeader;
             _services = services;
             var root = services.Paths.RequireDataRoot();
             _queueStore = new BundleQueueStore(PathConstants.RunLogDatabase(root), databaseOptions);
@@ -102,10 +114,12 @@ public static class BundleUploadFeed
             IBundleOutboxFiles files,
             Func<DateTimeOffset>? utcNow = null,
             Func<double>? jitterSample = null,
-            Func<UploadAuthSnapshot?>? readUploadAuth = null
+            Func<UploadAuthSnapshot?>? readUploadAuth = null,
+            Func<string?>? readEnvironmentIntegrityHeader = null
         )
         {
             _readUploadAuth = readUploadAuth;
+            _readEnvironmentIntegrityHeader = readEnvironmentIntegrityHeader;
             _services = services ?? throw new ArgumentNullException(nameof(services));
             _retryIntervalSeconds = retryIntervalSeconds;
             _modApiSession =
@@ -126,6 +140,19 @@ public static class BundleUploadFeed
             catch
             {
                 _snapshot = null;
+            }
+        }
+
+        private string? ReadEnvironmentIntegrityHeader()
+        {
+            try
+            {
+                return _readEnvironmentIntegrityHeader?.Invoke();
+            }
+            catch (Exception)
+            {
+                // Shadow telemetry must never prevent an upload.
+                return null;
             }
         }
 
@@ -215,7 +242,8 @@ public static class BundleUploadFeed
                             row.RunId,
                             cancellationToken,
                             authorizationBearer: await BearerAsync(snapshot, cancellationToken)
-                                .ConfigureAwait(false)
+                                .ConfigureAwait(false),
+                            environmentIntegrityHeader: ReadEnvironmentIntegrityHeader()
                         )
                         .ConfigureAwait(false);
                     ApplyResponse(row, response);

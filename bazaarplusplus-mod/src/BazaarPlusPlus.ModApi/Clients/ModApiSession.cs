@@ -70,7 +70,8 @@ public sealed class ModApiSession : IDisposable
         string expectedBundleId,
         string expectedRunId,
         CancellationToken cancellationToken,
-        string? authorizationBearer = null
+        string? authorizationBearer = null,
+        string? environmentIntegrityHeader = null
     ) =>
         _bundleUpload.UploadAsync(
             sealedFile,
@@ -79,7 +80,8 @@ public sealed class ModApiSession : IDisposable
             expectedBundleId,
             expectedRunId,
             cancellationToken,
-            authorizationBearer
+            authorizationBearer,
+            environmentIntegrityHeader
         );
 
     public Task<GhostSessionResult> CreateGhostSessionAsync(
