@@ -29,7 +29,7 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
             AndroidFullRunReplayHost.TryResolveCardName,
             AndroidFullRunReplayHighlightAdapter.IsVisible,
             Highlight.UpdateHint,
-            AndroidFullRunReplayStudyInput.Touch,
+            new AndroidFullRunReplayStudyInput(),
             clockPanel
         );
     }

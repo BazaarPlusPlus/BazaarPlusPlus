@@ -1,34 +1,107 @@
 #nullable enable
 using BazaarGameShared.Domain.Core.Types;
 using BazaarPlusPlus.GameInterop.Touch;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using TheBazaar;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
-internal static class DesktopFullRunReplayStudyInput
+internal sealed class DesktopFullRunReplayStudyInput : IStudyTouchInput
 {
-    public static FullRunReplayStudyGuess? Touch(Func<Vector2, bool> overHud)
+    private readonly FullRunReplayStudyDragTracker tracker = new();
+    public bool IsDragging => tracker.IsDragging;
+
+    public void Cancel() => tracker.Cancel();
+
+    public StudyPointerOutcome UpdateTouch(
+        Func<Vector2, bool> overHud,
+        float? playerBoardTopY,
+        bool zh
+    )
     {
         var touch = Touchscreen.current?.primaryTouch;
-        return touch?.press.wasReleasedThisFrame == true
-            ? Read(touch.position.ReadValue(), overHud)
-            : null;
+        if (touch == null)
+        {
+            Cancel();
+            return default;
+        }
+        return Update(touch.press, touch.position.ReadValue(), overHud, playerBoardTopY, zh);
     }
 
-    public static FullRunReplayStudyGuess? Click(Func<Vector2, bool> overHud)
+    public StudyPointerOutcome UpdateMouse(
+        Func<Vector2, bool> overHud,
+        float? playerBoardTopY,
+        bool zh
+    )
     {
         var mouse = Mouse.current;
-        return
-            mouse?.leftButton.wasPressedThisFrame == true
-            && !TouchNativeHud.HasPopup
-            && TouchNativeHud.Popups?.HandledInputThisFrame != true
-            ? Read(mouse.position.ReadValue(), overHud)
-            : null;
+        if (
+            mouse == null
+            || TouchNativeHud.HasPopup
+            || TouchNativeHud.Popups?.HandledInputThisFrame == true
+        )
+        {
+            Cancel();
+            return default;
+        }
+        return Update(mouse.leftButton, mouse.position.ReadValue(), overHud, playerBoardTopY, zh);
     }
 
-    private static FullRunReplayStudyGuess? Read(Vector2 point, Func<Vector2, bool> overHud)
+    private StudyPointerOutcome Update(
+        UnityEngine.InputSystem.Controls.ButtonControl press,
+        Vector2 point,
+        Func<Vector2, bool> overHud,
+        float? playerBoardTopY,
+        bool zh
+    ) =>
+        !press.wasPressedThisFrame && !tracker.HasTarget
+            ? default
+            : tracker.Update(
+                press.wasPressedThisFrame,
+                press.isPressed,
+                press.wasReleasedThisFrame,
+                point.x,
+                point.y,
+                Screen.height,
+                playerBoardTopY,
+                zh,
+                () => Read(point, overHud),
+                () => Probe(point)
+            );
+
+    private static StudyDragZoneProbe Probe(Vector2 point)
+    {
+        try
+        {
+            var camera = Camera.main;
+            if (camera == null)
+                return default;
+            var hits = Physics.RaycastAll(camera.ScreenPointToRay(point));
+            bool pedestal = false,
+                sell = false,
+                storage = false;
+            foreach (var hit in hits)
+            {
+                var collider = hit.collider;
+                if (collider == null)
+                    continue;
+                pedestal |=
+                    !Data.IsStorageOpen
+                    && collider.GetComponentInParent<PedestalDropArea>() != null;
+                sell |= collider.GetComponentInParent<SellzoneSocketController>() != null;
+                storage |= collider.GetComponentInParent<StorageToy>() != null;
+            }
+            return new(pedestal, sell, storage);
+        }
+        catch (Exception)
+        {
+            return default;
+        }
+    }
+
+    private static StudyPointerTarget? Read(Vector2 point, Func<Vector2, bool> overHud)
     {
         try
         {
@@ -47,9 +120,17 @@ internal static class DesktopFullRunReplayStudyInput
                 if (button == null)
                     continue;
                 if (button == reroll)
-                    return new(FullRunReplayStepKind.Reroll, null);
+                    return new(
+                        StudyCardOrigin.ClickTarget,
+                        new(FullRunReplayStepKind.Reroll, null),
+                        null
+                    );
                 if (button == exit)
-                    return new(FullRunReplayStepKind.ExitState, null);
+                    return new(
+                        StudyCardOrigin.ClickTarget,
+                        new(FullRunReplayStepKind.ExitState, null),
+                        null
+                    );
             }
             foreach (var hit in hits)
             {
@@ -69,7 +150,7 @@ internal static class DesktopFullRunReplayStudyInput
                     skill && player?.Skills?.Any(s => s.InstanceId.Value == id) == true;
                 if (controller is not (SkillController or EncounterController or ItemController))
                     continue;
-                return FullRunReplayStudyClassifier.Classify(
+                return FullRunReplayStudyClassifier.ClassifyTarget(
                     id,
                     DesktopFullRunReplayHost.TryResolveCardName(id),
                     Data.CurrentState?.StateName.ToString(),
@@ -78,7 +159,8 @@ internal static class DesktopFullRunReplayStudyInput
                     player != null
                         && card.Owner == player
                         && card.Section is EInventorySection.Hand or EInventorySection.Stash,
-                    activeSkill
+                    activeSkill,
+                    card.Section == EInventorySection.Stash
                 );
             }
         }

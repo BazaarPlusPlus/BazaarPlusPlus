@@ -34,7 +34,7 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
                 DesktopFullRunReplayHost.TryResolveCardName,
                 DesktopFullRunReplayHighlightAdapter.IsVisible,
                 Highlight.UpdateHint,
-                DesktopFullRunReplayStudyInput.Touch,
+                new DesktopFullRunReplayStudyInput(),
                 touchClockPanel
             )
             : new DesktopFullRunReplayHud(Session, ExitAsync, Highlight.UpdateHint);

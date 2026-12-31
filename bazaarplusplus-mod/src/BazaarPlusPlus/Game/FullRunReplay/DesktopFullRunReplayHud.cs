@@ -26,6 +26,9 @@ internal sealed class DesktopFullRunReplayHud(
     private readonly FullRunReplayTransport transport = new(session, exit);
     private readonly FullRunLoading loading = new();
     private readonly NativePlayerBoardBounds _board = new();
+    private readonly DesktopFullRunReplayStudyInput studyInput = new();
+    private StudyDragPill? dragPill;
+    private float? boardTopY;
     private DesktopFullRunExitButton? exitButton;
     private DesktopHudCanvas layering = new();
     private DesktopBronzePlaques plaques = new();
@@ -61,6 +64,7 @@ internal sealed class DesktopFullRunReplayHud(
         var snapshot = session.Snapshot;
         if (snapshot.Phase == Starting)
         {
+            CancelInput();
             if (
                 NativeGameTypography.PrepareOwnedText(out var prepared)
                 == NativeGameTypography.Outcome.Ready
@@ -71,6 +75,7 @@ internal sealed class DesktopFullRunReplayHud(
         loading.Dispose();
         if (snapshot.CurrentStep == null || snapshot.Phase is Idle or Exiting)
         {
+            CancelInput();
             updateNativeHighlight(null);
             return;
         }
@@ -95,18 +100,33 @@ internal sealed class DesktopFullRunReplayHud(
         exitButton!.Tick();
         RefreshCard(snapshot);
         if (
-            transport.Study.AwaitingGuess
-            && !transport.Drawer.IsExpanded
-            && !OverlayOwnsEscape
-            && DesktopFullRunReplayStudyInput.Click(IsPointerOverReplayHud) is { } guess
+            !transport.Study.AwaitingGuess
+            || transport.Drawer.IsExpanded
+            || OverlayOwnsEscape
+            || TouchNativeHud.HasPopup
         )
+            CancelInput();
+        else
         {
-            transport.Study.SubmitGuess(guess, DesktopFullRunReplayHost.TryResolveCardName);
-            RefreshCard(snapshot);
+            var outcome = studyInput.UpdateMouse(IsPointerOverReplayHud, boardTopY, _chinese);
+            dragPill!.Sync(outcome.Drag);
+            if (outcome.Guess is { } guess)
+            {
+                transport.Study.SubmitGuess(guess, DesktopFullRunReplayHost.TryResolveCardName);
+                RefreshCard(snapshot);
+            }
         }
+        if (studyInput.IsDragging)
+            return;
         HandleKeys(snapshot);
         if (!TouchNativeHud.HasPopup)
             transport.Tick(Time.unscaledDeltaTime);
+    }
+
+    private void CancelInput()
+    {
+        studyInput.Cancel();
+        dragPill?.Hide();
     }
 
     private void RefreshCard(FullRunReplayHudSnapshot snapshot)
@@ -207,6 +227,11 @@ internal sealed class DesktopFullRunReplayHud(
         BuildCard(snapshot, kit);
         exitButton = new(_root, _canvas, transport.Exit);
         exitButton.Build(kit);
+        dragPill = new(
+            _canvas,
+            box => kit.Text(box, "", KitTextRole.Body, alignment: TextAlignmentOptions.Center),
+            Cover
+        );
     }
 
     private void PlaceCard()
@@ -217,6 +242,7 @@ internal sealed class DesktopFullRunReplayHud(
         var root = (RectTransform)_root.transform;
         var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         var hasBoard = _board.TryRead(out var board, out var viewport);
+        boardTopY = hasBoard ? board.Top : null;
         var dock = FullRunDock.Place(
             viewport.xMin,
             viewport.yMin,
@@ -330,6 +356,8 @@ internal sealed class DesktopFullRunReplayHud(
     public void Dispose()
     {
         updateNativeHighlight(null);
+        CancelInput();
+        dragPill = null;
         if (_root != null)
             UnityEngine.Object.Destroy(_root);
         _root = null;

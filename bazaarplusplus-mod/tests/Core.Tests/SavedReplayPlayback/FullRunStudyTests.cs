@@ -153,16 +153,33 @@ public sealed partial class FullRunReplayTests
     }
 
     [Theory]
-    [InlineData(false, false, "Your move", "Click a card, Reroll, or Leave")]
-    [InlineData(false, true, "Your move", "Tap a card, Reroll, or Leave")]
-    [InlineData(true, false, "轮到你决策", "点棋盘卡牌、刷新或离开")]
-    [InlineData(true, true, "轮到你决策", "点棋盘卡牌、刷新或离开")]
+    [InlineData(false, false, "Your move", "Drag items · Click Reroll/Leave")]
+    [InlineData(false, true, "Your move", "Drag items · Tap Reroll/Leave")]
+    [InlineData(true, false, "轮到你决策", "拖牌买卖 · 点技能/刷新/离开")]
+    [InlineData(true, true, "轮到你决策", "拖牌买卖 · 点技能/刷新/离开")]
     public void ShopQuizGuidesBoardInput(bool zh, bool touch, string headline, string details)
     {
         var q = new Quiz(SelectItem);
         var feedback = q.Study.Feedback(zh, touch, _ => throw new Exception())!;
         Assert.DoesNotContain(feedback.Headline + feedback.Details, c => "✓✗≈⏸●▸◂▾▴".Contains(c));
         Assert.Equal(new StudyFeedback(headline, "0/0", details), feedback);
+    }
+
+    [Theory]
+    [InlineData("Loot", false, false, "Drag items · Click pick or Leave")]
+    [InlineData("LevelUp", false, true, "Drag items · Tap pick or Leave")]
+    [InlineData("Loot", true, true, "拖物品 · 点选项或离开")]
+    [InlineData("Pedestal", false, true, "Drag item up · or Leave")]
+    [InlineData("Pedestal", true, false, "拖牌强化/出售 · 或点离开")]
+    public void QuizGuidesAvailableActions(string state, bool zh, bool touch, string details)
+    {
+        var q = new Quiz(SelectItem);
+        q.Steps[0] = q.Steps[0] with { StateName = state };
+        q.Go(0);
+        Assert.Equal(
+            new StudyFeedback(zh ? "轮到你决策" : "Your move", "0/0", details),
+            q.Study.Feedback(zh, touch, _ => null)
+        );
     }
 
     [Theory]

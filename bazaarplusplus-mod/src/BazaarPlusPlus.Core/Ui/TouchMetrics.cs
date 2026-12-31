@@ -114,6 +114,9 @@ public readonly struct TouchMetrics
 /// <summary>A rectangle in canvas units, top-down: <see cref="Top"/> grows downwards.</summary>
 public readonly record struct TouchRect(float Left, float Top, float Width, float Height)
 {
+    public float ScreenTopY(float screenHeight, float referenceHeight) =>
+        screenHeight * (1f - Top / referenceHeight);
+
     public float Right => Left + Width;
 
     public float Bottom => Top + Height;

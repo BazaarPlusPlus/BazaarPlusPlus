@@ -21,7 +21,7 @@ internal sealed class TouchFullRunReplayHud(
     Func<string, string?> resolveCardName,
     Func<FullRunReplayTargetHint, bool> isVisible,
     Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
-    Func<Func<Vector2, bool>, FullRunReplayStudyGuess?> readTap,
+    IStudyTouchInput studyInput,
     Func<TouchRect?> clockPanel
 ) : IFullRunReplayHud
 {
@@ -44,6 +44,7 @@ internal sealed class TouchFullRunReplayHud(
         exitIcon = null!;
 
     private GameObject? _root;
+    private StudyDragPill? dragPill;
     private FullRunReplayHudKey? _layoutKey;
     private TouchRect? _clock;
     private TouchMetrics _metrics;
@@ -80,6 +81,8 @@ internal sealed class TouchFullRunReplayHud(
         var port = MobilePlatform.Port;
         if (snapshot.Phase == Starting)
         {
+            studyInput.Cancel();
+            dragPill?.Hide();
             if (port.GameFont() is { } font)
                 loading.Show(snapshot, font, port.CoverText);
             return;
@@ -117,7 +120,6 @@ internal sealed class TouchFullRunReplayHud(
         if (!ReferenceEquals(_shown, snapshot))
             transport.UpdateDrawer(snapshot);
         _shown = snapshot;
-        // A touch is read on release. Test the surface that received it before switching to the tab.
         if (
             !build
             && FullRunReplayStudyController.CanReadTouchInput(
@@ -126,9 +128,24 @@ internal sealed class TouchFullRunReplayHud(
                 port.OpenPanelId,
                 port.ReadNativeHud().HasPopup
             )
-            && readTap(IsPointerOverReplayHud) is { } guess
         )
-            transport.Study.Tap(guess, Time.unscaledTime, resolveCardName);
+        {
+            var top = board?.ScreenTopY(Screen.height, UiKit.ReferenceResolution.y);
+            var outcome = studyInput.UpdateTouch(IsPointerOverReplayHud, top, _chinese);
+            dragPill!.Sync(outcome.Drag);
+            if (outcome.Guess is { } guess)
+            {
+                if (outcome.IsDragCommit)
+                    transport.Study.SubmitGuess(guess, resolveCardName);
+                else
+                    transport.Study.Tap(guess, Time.unscaledTime, resolveCardName);
+            }
+        }
+        else
+        {
+            studyInput.Cancel();
+            dragPill?.Hide();
+        }
         var hint = transport.Study.TargetHint(_chinese, isVisible);
         updateNativeHighlight(hint);
         if (card.Tick(snapshot, hint) || relayout)
@@ -149,7 +166,8 @@ internal sealed class TouchFullRunReplayHud(
             _layoutKey = key;
             _clock = clock;
         }
-        transport.Tick(Time.unscaledDeltaTime);
+        if (!studyInput.IsDragging)
+            transport.Tick(Time.unscaledDeltaTime);
     }
 
     private TouchRect? ReadGearBounds(IMobilePlatformPort port)
@@ -303,6 +321,18 @@ internal sealed class TouchFullRunReplayHud(
         );
         card.Shape(_builtArt!.TagFrame);
         BuildExit();
+        dragPill = new(
+            _root.GetComponent<Canvas>(),
+            box =>
+            {
+                var label = Text(box);
+                label.fontSize = m.Dp(14);
+                MobilePlatform.Port.SetWordWrapping(label, false);
+                return label;
+            },
+            MobilePlatform.Port.CoverText,
+            m.Dp(1)
+        );
     }
 
     private RectTransform Surface(string name)
@@ -409,8 +439,13 @@ internal sealed class TouchFullRunReplayHud(
 
     private void DestroyCanvas()
     {
+        studyInput.Cancel();
         if (_root is not null && MobilePlatform.Port.IsAlive(_root))
+        {
+            dragPill?.Hide();
             UnityEngine.Object.Destroy(_root);
+        }
+        dragPill = null;
         _root = null;
         _layoutKey = null;
         _builtArt = null;

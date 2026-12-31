@@ -1,5 +1,6 @@
 using BazaarPlusPlus.Android.GameInterop;
 using BazaarPlusPlus.Game.FullRunReplay;
+using BazaarPlusPlus.Mobile.FullRunReplay;
 using Il2Cpp;
 using Il2CppBazaarGameShared.Domain.Core.Types;
 using Il2CppTheBazaar;
@@ -8,20 +9,81 @@ using UnityEngine.InputSystem;
 
 namespace BazaarPlusPlus.Android.FullRunReplay;
 
-internal static class AndroidFullRunReplayStudyInput
+internal sealed class AndroidFullRunReplayStudyInput : IStudyTouchInput
 {
-    public static FullRunReplayStudyGuess? Touch(Func<Vector2, bool> overHud)
+    private readonly FullRunReplayStudyDragTracker tracker = new();
+    public bool IsDragging => tracker.IsDragging;
+
+    public void Cancel() => tracker.Cancel();
+
+    public StudyPointerOutcome UpdateTouch(
+        Func<Vector2, bool> overHud,
+        float? playerBoardTopY,
+        bool zh
+    )
     {
         try
         {
             if (
-                Touchscreen.current is not { WasCollected: false } screen
-                || screen.primaryTouch is not { WasCollected: false } touch
-                || touch.press is not { WasCollected: false, wasReleasedThisFrame: true }
-                || touch.position is not { WasCollected: false } position
+                Touchscreen.current is { WasCollected: false } screen
+                && screen.primaryTouch is { WasCollected: false } touch
+                && touch.press is { WasCollected: false } press
+                && touch.position is { WasCollected: false } position
             )
-                return null;
-            var point = position.ReadValue();
+            {
+                if (!press.wasPressedThisFrame && !tracker.HasTarget)
+                    return default;
+                var point = position.ReadValue();
+                return tracker.Update(
+                    press.wasPressedThisFrame,
+                    press.isPressed,
+                    press.wasReleasedThisFrame,
+                    point.x,
+                    point.y,
+                    Screen.height,
+                    playerBoardTopY,
+                    zh,
+                    () => Read(point, overHud),
+                    () => Probe(point)
+                );
+            }
+        }
+        catch (Exception)
+        { /* The touch device or board was collected mid-gesture. */
+        }
+        Cancel();
+        return default;
+    }
+
+    private static bool Alive(UnityEngine.Object? value) =>
+        value is { WasCollected: false } && value != null;
+
+    private static StudyDragZoneProbe Probe(Vector2 point)
+    {
+        if (Camera.main is not { WasCollected: false } camera || camera == null)
+            return default;
+        var hits = Physics.RaycastAll(camera.ScreenPointToRay(point));
+        if (hits is not { WasCollected: false })
+            return default;
+        bool pedestal = false,
+            sell = false,
+            storage = false;
+        foreach (var hit in hits)
+        {
+            if (hit.collider is not { WasCollected: false } collider || collider == null)
+                continue;
+            pedestal |=
+                !Data.IsStorageOpen && Alive(collider.GetComponentInParent<PedestalDropArea>());
+            sell |= Alive(collider.GetComponentInParent<SellzoneSocketController>());
+            storage |= Alive(collider.GetComponentInParent<StorageToy>());
+        }
+        return new(pedestal, sell, storage);
+    }
+
+    private static StudyPointerTarget? Read(Vector2 point, Func<Vector2, bool> overHud)
+    {
+        try
+        {
             if (
                 overHud(point)
                 || Camera.main is not { WasCollected: false } camera
@@ -74,7 +136,7 @@ internal static class AndroidFullRunReplayStudyInput
                 nearest = controller;
             }
             if (buttonKind is { } kind)
-                return new(kind, null);
+                return new(StudyCardOrigin.ClickTarget, new(kind, null), null);
             if (
                 nearest is not { WasCollected: false }
                 || nearest.CardData is not { WasCollected: false } card
@@ -100,7 +162,8 @@ internal static class AndroidFullRunReplayStudyInput
                 && nearest.TryCast<ItemController>() is not { WasCollected: false }
             )
                 return null;
-            return FullRunReplayStudyClassifier.Classify(
+            var section = AndroidGameIds.Unboxed(() => card.Section);
+            return FullRunReplayStudyClassifier.ClassifyTarget(
                 id,
                 AndroidFullRunReplayHost.TryResolveCardName(id),
                 state.StateName.ToString(),
@@ -108,10 +171,9 @@ internal static class AndroidFullRunReplayStudyInput
                 skill,
                 card.Owner is { WasCollected: false } owner
                     && owner.Pointer == player.Pointer
-                    && AndroidGameIds.Unboxed(() => card.Section)
-                        is EInventorySection.Hand
-                            or EInventorySection.Stash,
-                activeSkill
+                    && section is EInventorySection.Hand or EInventorySection.Stash,
+                activeSkill,
+                section == EInventorySection.Stash
             );
         }
         catch (Exception)
