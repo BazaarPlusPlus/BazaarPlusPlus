@@ -364,6 +364,11 @@ internal sealed partial class HistoryPanelView
                 fields.Stamp.Length == 0
                     ? Plain(fields.Name)
                     : $"{Plain(fields.Name)}  <size={InGameSizes.TextCaption}>{Tinted(Plain(fields.Stamp), Muted)}</size>";
+            if (fields.HasFullRunReplay)
+                row.Title.text =
+                    Tinted("▶ " + HistoryPanelText.FullReplayBadge(), InGameTheme.AccentBright)
+                    + "  "
+                    + row.Title.text;
             row.Meta.text = Joined(
                 fields.Meta,
                 fields.FormatRating(

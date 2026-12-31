@@ -1,3 +1,4 @@
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Mobile.Ui;
 using UnityEngine;
 
@@ -13,7 +14,13 @@ internal sealed class FullRunProgressBar
     private float _target = -1;
     private float _elapsed;
 
-    public FullRunProgressBar(RectTransform track, float unit)
+    public FullRunProgressBar(
+        RectTransform track,
+        float unit,
+        FullRunReplayHudSnapshot snapshot,
+        FullRunReplayTransport transport,
+        Action<RectTransform, Action<float, bool>> bind
+    )
     {
         RectTransform Layer(string name, RectTransform parent, float inset, Color tint)
         {
@@ -23,11 +30,46 @@ internal sealed class FullRunProgressBar
             return layer;
         }
 
+        var hit = UiKit.Rect(
+            "Scrub",
+            track,
+            Vector2.zero,
+            Vector2.one,
+            new(0, -20 * unit),
+            new(0, 20 * unit)
+        );
+        UiKit.HitArea(hit);
+        bind(hit, transport.Scrub);
         var rim = Layer("Rim", track, 0, InGameTheme.RuleStrong);
         var well = Layer("Well", rim, 1, InGameTheme.Panel);
         _fill = Layer("Fill", well, 0, InGameTheme.ChipActive);
         var glint = Layer("Highlight", _fill, 0, InGameTheme.AccentBright);
         glint.anchorMin = new Vector2(0, .55f);
+        void TickMark(int index, bool combat)
+        {
+            var x = ReplayTrack.Position(index, snapshot.TotalSteps);
+            var half = unit * (combat ? 1.2f : .55f);
+            var extra = unit * (combat ? 3 : 1);
+            var tick = UiKit.Rect(
+                combat ? "Combat" : "Day",
+                track,
+                new(x, 0),
+                new(x, 1),
+                new(-half, -extra),
+                new(half, extra)
+            );
+            UiKit.Fill(
+                tick,
+                combat
+                    ? InGameTheme.AccentBright
+                    : InGameTheme.WithAlpha(InGameTheme.InkBright, .64f),
+                false
+            );
+        }
+        foreach (var day in snapshot.DaySegments)
+            TickMark(day.StartStepIndex, false);
+        foreach (var index in snapshot.CombatStepIndices)
+            TickMark(index, true);
     }
 
     public void Set(float fraction)

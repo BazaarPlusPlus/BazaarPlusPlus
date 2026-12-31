@@ -880,11 +880,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             _fullReplay.GameObject,
             runs && m.HasFullRunReplay && _actions.FullReplay != null
         );
-        _fullReplay.Set(
-            HistoryPanelText.FullReplay(),
-            true,
-            enabled: m.FullReplayEnabled && !m.PageLoading && !m.ReplayButtonBusy
-        );
+        _fullReplay.Set(HistoryPanelText.FullReplay(), true, enabled: m.CanStartFullReplay);
         _replay.Set(
             m.ReplayButtonText,
             true,
@@ -945,12 +941,17 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
             row.RankArt.Bind(MobilePlatform.Port.RankBadge(fields.Rank));
             row.Rating.text = RatingText(fields);
             var rated = row.Rating.text.Length > 0;
+            var title = fields.HasFullRunReplay
+                ? Tinted("▶ " + HistoryPanelText.FullReplayBadge(), InGameTheme.AccentBright)
+                    + "  "
+                    + fields.Name
+                : fields.Name;
             if (_l.RowTwoLine)
             {
                 row.Name.text =
                     runs && fields.Stamp.Length > 0
-                        ? $"{fields.Name}  <size={_l.BodyFont.ToString("0.#", CultureInfo.InvariantCulture)}>{Tinted(fields.Stamp, TouchHistoryUi.Muted)}</size>"
-                        : fields.Name;
+                        ? $"{title}  <size={_l.BodyFont.ToString("0.#", CultureInfo.InvariantCulture)}>{Tinted(fields.Stamp, TouchHistoryUi.Muted)}</size>"
+                        : title;
                 row.Meta.text =
                     runs || fields.Stamp.Length == 0 ? fields.Meta
                     : fields.Meta.Length == 0 ? fields.Stamp
@@ -959,7 +960,7 @@ internal sealed partial class TouchHistoryPanelView : IDisposable
                 PlaceTwoLineRow(row, rated);
                 continue;
             }
-            row.Name.text = fields.Name;
+            row.Name.text = title;
             row.Meta.text = fields.Meta;
             row.Stamp.text = fields.Stamp;
             if (runs)

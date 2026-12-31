@@ -259,7 +259,7 @@ internal sealed partial class HistoryPanelView
             m.SectionMode == HistorySectionMode.Runs && m.HasFullRunReplay
         );
         _fullReplayButton.Label = HistoryPanelText.FullReplay();
-        _fullReplayButton.interactable = m.FullReplayEnabled && !m.PageLoading;
+        _fullReplayButton.interactable = m.CanStartFullReplay;
         _recordButton.gameObject.SetActive(m.RecordAndReplayButtonVisible && hasBattle);
         _recordButton.Label = m.RecordAndReplayButtonText;
         _recordButton.interactable = m.RecordAndReplayButtonEnabled && !m.PageLoading;

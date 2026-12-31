@@ -411,7 +411,11 @@ internal sealed class AndroidHostRuntime
     private void StopReplay()
     {
         if (_overlayPanels != null)
+        {
             _overlayPanels.ExitFullRunReplay = null;
+            _overlayPanels.NativeBackOpen = null;
+            _overlayPanels.CollapseReplayDrawer = null;
+        }
         _fullRunReplay?.Dispose();
         _fullRunReplay = null;
         _replayRuntime?.Dispose();
@@ -677,6 +681,10 @@ internal sealed class AndroidHostRuntime
                     () => _touchUi?.ClockPanel
                 );
                 _overlayPanels!.ExitFullRunReplay = _fullRunReplay.TryExit;
+                _overlayPanels.NativeBackOpen = () =>
+                    _fullRunReplay.Active
+                    && (AndroidNativeHud.IsInspectingCard || AndroidNativeHud.HasPopup);
+                _overlayPanels.CollapseReplayDrawer = _fullRunReplay.TryCollapseDrawer;
                 _historyPanel = new TouchHistoryEntry(
                     new TouchHistoryData(
                         composition.CreateHistoryDependencies(

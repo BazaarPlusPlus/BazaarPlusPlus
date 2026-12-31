@@ -24,6 +24,45 @@ public sealed class AndroidOverlayPanelsTests
     }
 
     [Fact]
+    public void Back_passes_native_dismissal_then_collapses_days_before_exit()
+    {
+        var rig = new Rig();
+        var panel = rig.Add("history");
+        panel.Handle.RequestOpen("menu");
+        var tooltip = true;
+        var native = true;
+        var drawer = true;
+        var exits = 0;
+        rig.Panels.SetTooltipPreview(_ =>
+        {
+            var open = tooltip;
+            tooltip = false;
+            return open;
+        });
+        rig.Panels.NativeBackOpen = () => native;
+        rig.Panels.CollapseReplayDrawer = () =>
+        {
+            var open = drawer;
+            drawer = false;
+            return open;
+        };
+        rig.Panels.ExitFullRunReplay = () => ++exits == 1;
+        Assert.True(rig.Back("native"));
+        Assert.True(tooltip);
+        Assert.True(rig.Back("native"));
+        Assert.False(tooltip);
+        Assert.False(rig.Back("native"));
+        native = false;
+        Assert.False(rig.Panels.TryConsumeBack("keyboard"));
+        Assert.True(drawer);
+        Assert.True(rig.Back("native"));
+        Assert.False(drawer);
+        Assert.Equal(0, exits);
+        Assert.True(rig.Back("native"));
+        Assert.Equal(1, exits);
+    }
+
+    [Fact]
     public void Expanded_tooltip_consumes_one_back_before_native_handling()
     {
         var rig = new Rig();

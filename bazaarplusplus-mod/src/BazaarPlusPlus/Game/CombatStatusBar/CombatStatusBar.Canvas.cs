@@ -7,7 +7,6 @@ using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Infrastructure.UiTokens;
-using TheBazaar;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -25,8 +24,7 @@ internal sealed partial class CombatStatusBar
     private GameObject? _canvasObject;
     private Canvas? _canvas;
     private bool _canvasEnabled;
-    private SearchOpponentTransition? _nativeCanvasOwner;
-    private Canvas? _nativeCanvas;
+    private DesktopHudCanvas _layering = new();
     private int _layoutScreenWidth;
     private int _layoutScreenHeight;
     private Rect _layoutCameraRect;
@@ -170,21 +168,9 @@ internal sealed partial class CombatStatusBar
 
     private static void ApplyPlaque(RectTransform root)
     {
-        PlaqueLayer(root, "Backing", DesktopSkinPart.BrownCenter, new Vector2(2f, 2f));
-        PlaqueLayer(root, "Frame", DesktopSkinPart.Frame, Vector2.zero);
-    }
-
-    private static void PlaqueLayer(
-        RectTransform root,
-        string name,
-        DesktopSkinPart part,
-        Vector2 inset
-    )
-    {
-        var sprite = DesktopNativeSkin.Get(part)!;
-        // Keep the bevel thin at every dock size; stretch only the nine-slice center.
-        var thinBevel = sprite.rect.height / 38f * 100f / sprite.pixelsPerUnit;
-        DesktopNativeSkin.Layer(root, name, part, Color.white, thinBevel, inset);
+        var plaques = new DesktopBronzePlaques();
+        plaques.Add(root);
+        plaques.Refresh();
     }
 
     private static void CreateDivider(Transform parent, float x)
@@ -285,46 +271,14 @@ internal sealed partial class CombatStatusBar
         )
             return false;
 
-        var transition = Singleton<SearchOpponentTransition>.Instance;
-        if (transition != _nativeCanvasOwner || _nativeCanvas == null)
-        {
-            _nativeCanvasOwner = transition;
-            _nativeCanvas = transition != null ? transition.GetComponent<Canvas>() : null;
-        }
-        var nativeCanvas = _nativeCanvas;
-        if (nativeCanvas == null || nativeCanvas.renderMode != RenderMode.ScreenSpaceCamera)
-            return false;
-        var camera = nativeCanvas.worldCamera;
-        if (camera == null || !camera.isActiveAndEnabled)
-            return false;
-        var depth = nativeCanvas.planeDistance;
-        if (!float.IsFinite(depth) || depth <= camera.nearClipPlane || depth >= camera.farClipPlane)
-            return false;
         var canvas = _canvas;
-        var placementChanged = !_canvasEnabled;
-        if (canvas.worldCamera != camera)
-        {
-            canvas.worldCamera = camera;
-            placementChanged = true;
-        }
-        if (canvas.planeDistance != depth)
-        {
-            canvas.planeDistance = depth;
-            placementChanged = true;
-        }
-        var sortingLayerID = nativeCanvas.sortingLayerID;
-        if (canvas.sortingLayerID != sortingLayerID)
-            canvas.sortingLayerID = sortingLayerID;
-        // AboveBoard clears the scene depth before drawing native foreground UI.
-        // Its transition backgrounds start at order 0 (new day) and 14 (PvP).
-        if (canvas.sortingOrder != -1)
-            canvas.sortingOrder = -1;
-        var layer = ObjectLayers.aboveBoardLayer;
-        if (_canvasObject.layer != layer)
-        {
-            _canvasObject.layer = layer;
-            Helpers.UpdateLayerRecursive(_canvasObject, layer);
-        }
+        var oldCamera = canvas.worldCamera;
+        var oldDepth = canvas.planeDistance;
+        if (!_layering.Sync(_canvasObject, canvas))
+            return false;
+        var camera = canvas.worldCamera;
+        var placementChanged =
+            !_canvasEnabled || oldCamera != camera || oldDepth != canvas.planeDistance;
         SetCanvasEnabled(true);
         var scale = canvas.scaleFactor;
         if (
@@ -426,8 +380,7 @@ internal sealed partial class CombatStatusBar
         _canvasObject = null;
         _canvas = null;
         _canvasEnabled = false;
-        _nativeCanvasOwner = null;
-        _nativeCanvas = null;
+        _layering = new();
         _layoutScreenWidth = 0;
         _layoutScreenHeight = 0;
         _layoutCameraRect = default;

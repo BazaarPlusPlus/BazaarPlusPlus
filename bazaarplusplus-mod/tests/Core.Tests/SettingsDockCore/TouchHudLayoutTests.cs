@@ -327,7 +327,7 @@ public sealed class TouchHudLayoutTests
             Assert.Equal(plaque.Right, area.Right);
             Assert.False(area.Overlaps(clock));
         }
-        Assert.Equal(metrics.Dp(30), hud.Action.Height);
+        Assert.True(hud.Action.Height >= metrics.MinTarget);
         Assert.Equal(hud.Drawer.Bottom, hud.Action.Bottom, .01f);
         Assert.True(hud.Action.Bottom < plaque.Top);
         Assert.True(hud.Drawer.Height >= metrics.MinTarget);

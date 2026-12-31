@@ -11,18 +11,17 @@ internal sealed class DesktopFullRunReplayHighlightAdapter
 {
     internal static readonly DesktopFullRunReplayHighlightAdapter Instance = new();
 
-    public static Vector3? TryGetTargetWorldPosition(FullRunReplayTargetHint hint)
+    public static bool IsVisible(FullRunReplayTargetHint hint)
     {
         try
         {
-            var controller = ResolveTarget(hint);
-            if (controller != null && controller.transform is { } transform && transform != null)
-                return transform.position;
+            return Instance.IsCardAlive(ResolveTarget(hint));
         }
         catch (Exception)
-        { /* The target may despawn during a scene change. */
+        {
+            // The target may despawn during a scene change.
+            return false;
         }
-        return null;
     }
 
     private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>

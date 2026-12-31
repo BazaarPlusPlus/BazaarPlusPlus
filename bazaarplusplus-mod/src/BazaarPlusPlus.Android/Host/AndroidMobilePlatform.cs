@@ -10,6 +10,7 @@ using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Mobile;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace BazaarPlusPlus.Android.Host;
@@ -28,6 +29,40 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
         where T : UnityEngine.Object => value.Cast<T>();
 
     public void SetWordWrapping(TMP_Text label, bool wrap) => label.enableWordWrapping = wrap;
+
+    public void BindScrub(RectTransform track, Action<float, bool> scrub)
+    {
+        var trigger = track.gameObject.AddComponent<EventTrigger>();
+        void Listen(EventTriggerType type)
+        {
+            var entry = new EventTrigger.Entry { eventID = type };
+            void Handle(BaseEventData data)
+            {
+                var pointer = data.Cast<PointerEventData>();
+                if (
+                    pointer.button == PointerEventData.InputButton.Left
+                    && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                        track,
+                        pointer.position,
+                        pointer.pressEventCamera,
+                        out var point
+                    )
+                )
+                {
+                    var fraction = Mathf.InverseLerp(track.rect.xMin, track.rect.xMax, point.x);
+                    RunUiAction(
+                        "full_run.scrub",
+                        () => scrub(fraction, type == EventTriggerType.PointerUp)
+                    );
+                }
+            }
+            entry.callback.AddListener((UnityAction<BaseEventData>)(Action<BaseEventData>)Handle);
+            trigger.triggers.Add(entry);
+        }
+        Listen(EventTriggerType.PointerDown);
+        Listen(EventTriggerType.Drag);
+        Listen(EventTriggerType.PointerUp);
+    }
 
     public void OnClick(Button button, Action onTap) =>
         button.onClick.AddListener((UnityAction)onTap);

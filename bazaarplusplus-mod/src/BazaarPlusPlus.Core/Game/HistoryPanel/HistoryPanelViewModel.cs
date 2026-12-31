@@ -113,6 +113,7 @@ public sealed class HistoryPanelViewModel
 
     public int SelectedRunIndex { get; set; }
 
+    public bool CanStartFullReplay => FullReplayEnabled && !PageLoading && !ReplayButtonBusy;
     public bool FullReplayEnabled { get; set; }
 
     public bool HasFullRunReplay =>

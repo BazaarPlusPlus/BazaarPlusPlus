@@ -4,6 +4,21 @@ namespace Architecture.Tests;
 
 public sealed class CombatStatusBarRenderingTests
 {
+    [Theory]
+    [InlineData("BazaarPlusPlus.Game.FullRunReplay.DesktopFullRunReplayHud")]
+    [InlineData("BazaarPlusPlus.Mobile.FullRunReplay.TouchFullRunReplayHud")]
+    [InlineData("BazaarPlusPlus.Mobile.FullRunReplay.FullRunUpperRow")]
+    public void Replay_action_labels_never_project_world_targets(string type)
+    {
+        foreach (var build in CompiledArtifacts.Builds)
+            Assert.DoesNotContain(
+                build.Type(type).Instructions,
+                op =>
+                    op.Targets("UnityEngine.Camera", "WorldToScreenPoint")
+                    || op.Targets("UnityEngine.RectTransformUtility", "WorldToScreenPoint")
+            );
+    }
+
     [Fact]
     public void Controls_render_above_the_scene_without_using_portrait_depth_or_sorting()
     {

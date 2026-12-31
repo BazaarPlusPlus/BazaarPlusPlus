@@ -52,6 +52,8 @@ public static partial class HistoryPanelText
 
     public static string Close() => Resolve(CloseText);
 
+    public static string FullReplayBadge() => Resolve(new LocalizedTextSet("Full", "整局", "整局"));
+
     public static string FullReplay() =>
         Resolve(new LocalizedTextSet("Full Replay", "整局回放", "整局重播"));
 

@@ -50,8 +50,9 @@ public static class HudVisibility
         bool endOfRun,
         bool screenshotSuppressed,
         bool enabled,
-        bool layoutAvailable
-    ) => enabled && layoutAvailable && !endOfRun && !screenshotSuppressed;
+        bool layoutAvailable,
+        bool fullRunReplayActive = false
+    ) => enabled && !fullRunReplayActive && layoutAvailable && !endOfRun && !screenshotSuppressed;
 
     private static bool TouchControls(NativeHudState native, bool panelOpen) =>
         !native.IsEndOfRun

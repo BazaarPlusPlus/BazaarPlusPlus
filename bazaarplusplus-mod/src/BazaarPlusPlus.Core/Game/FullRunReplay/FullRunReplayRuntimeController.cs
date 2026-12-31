@@ -9,6 +9,7 @@ public abstract class FullRunReplayRuntimeController(
 {
     private long _loadGeneration;
     private long _activeLoad;
+    private bool showingStart;
     private readonly CancellationTokenSource _shutdown = new();
     protected FullRunReplayLifecycle Lifecycle =>
         new(Highlight, () => Exiting, OnExited, _shutdown.Token);
@@ -53,7 +54,15 @@ public abstract class FullRunReplayRuntimeController(
         }
         finally
         {
-            Interlocked.CompareExchange(ref _activeLoad, 0, generation);
+            if (
+                Interlocked.CompareExchange(ref _activeLoad, 0, generation) == generation
+                && showingStart
+                && !FullRunReplayGuard.IsActive
+            )
+            {
+                showingStart = false;
+                DisposeHud();
+            }
         }
     }
 
@@ -85,7 +94,10 @@ public abstract class FullRunReplayRuntimeController(
         try
         {
             if (!ExitIfSceneLost())
+            {
+                showingStart = Session.Snapshot.Phase == FullRunReplayPhase.Starting;
                 TickHud();
+            }
         }
         catch (Exception ex)
         {
@@ -96,6 +108,7 @@ public abstract class FullRunReplayRuntimeController(
 
     internal void OnExited()
     {
+        showingStart = false;
         Highlight.Clear();
         DisposeHud();
     }

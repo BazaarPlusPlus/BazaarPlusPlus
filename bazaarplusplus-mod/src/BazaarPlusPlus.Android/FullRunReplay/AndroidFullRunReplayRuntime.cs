@@ -27,7 +27,7 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
             Session,
             ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
-            AndroidFullRunReplayHighlightAdapter.TryGetTargetWorldPosition,
+            AndroidFullRunReplayHighlightAdapter.IsVisible,
             Highlight.UpdateHint,
             clockPanel
         );
@@ -54,6 +54,8 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
         using var scope = AndroidMainThread.Host.Enter();
         return ExitIfSceneLost();
     }
+
+    public bool TryCollapseDrawer() => Active && _hud.TryCollapseDrawer();
 
     public bool TryExit()
     {
