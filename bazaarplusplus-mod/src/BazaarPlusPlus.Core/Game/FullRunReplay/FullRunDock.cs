@@ -1,3 +1,5 @@
+using BazaarPlusPlus.Core.Ui;
+
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
 // Screen pixels, bottom-left origin. Content height is in 1920 x 1080 reference units.
@@ -9,6 +11,9 @@ public readonly record struct FullRunDock(
     float Scale
 )
 {
+    // The socket colliders stop inside the wooden bezel. Include its rim and the card gap.
+    public const float BoardRightOffsetRatio = 30f / 1134f;
+    public const float BoardTopRimRatio = .08f;
     public const float CardWidth = 336f;
 
     public static FullRunDock Place(
@@ -17,7 +22,8 @@ public readonly record struct FullRunDock(
         float width,
         float height,
         float contentHeight,
-        bool collapsed = false
+        bool collapsed = false,
+        PlayerBoardBounds? board = null
     )
     {
         var scale = Math.Min(width / 1920f, height / 1080f);
@@ -28,8 +34,23 @@ public readonly record struct FullRunDock(
             ? 44 * scale
             : Math.Min(CardWidth * scale, Math.Max(220 * scale, width - 24 * scale));
         var h = Math.Min((collapsed ? 112 : contentHeight) * scale, ceiling - floor);
-        var bottom = Math.Clamp(anchor - (collapsed ? h / 2 : h), floor, ceiling - h);
-        return new(x + width - (collapsed ? 0 : 16 * scale) - w, bottom, w, h, scale);
+        var left = x + width - (collapsed ? 0 : 16 * scale) - w;
+        if (board is { IsValid: true } b)
+        {
+            anchor = collapsed ? (b.Bottom + b.Top) * .5f : b.Top + b.Height * BoardTopRimRatio;
+            if (!collapsed)
+                left = Math.Clamp(
+                    b.Right + b.Width * BoardRightOffsetRatio,
+                    x + 8 * scale,
+                    x + width - 8 * scale - w
+                );
+        }
+        var bottom = Math.Clamp(
+            anchor - (collapsed ? h / 2 : h),
+            floor,
+            Math.Max(floor, ceiling - h)
+        );
+        return new(left, bottom, w, h, scale);
     }
 }
 

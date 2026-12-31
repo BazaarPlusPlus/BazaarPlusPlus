@@ -19,6 +19,7 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
     : IMobilePlatformPort
 {
     private readonly AndroidVaultBounds _vault = new();
+    private readonly AndroidPlayerBoardBounds _board = new();
 
     public IDisposable EnterMainThread() => AndroidMainThread.Host.Enter();
 
@@ -211,6 +212,9 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
                     != null,
             Il2Cpp.BoardManager.Instance?.IsRecapViewOpen == true
         );
+
+    public bool TryReadPlayerBoard(float referenceHeight, out TouchRect board) =>
+        _board.TryRead(referenceHeight, out board);
 
     public bool TryReadVault(float referenceHeight, out TouchRect vault) =>
         _vault.TryRead(referenceHeight, out vault);
