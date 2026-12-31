@@ -50,6 +50,15 @@ const tokens = new Map<string, { value: string; expires: number }>();
 export function clearTokenCache() {
   tokens.clear();
 }
+async function readBody(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    throw new QQError(0, response.status);
+  }
+}
+
 export class QQClient {
   constructor(
     private readonly credentials: {
@@ -78,11 +87,12 @@ export class QQClient {
           })
         }
       );
-      const data = await response.json<{
-        access_token?: string;
-        expires_in?: number | string;
-      }>();
-      if (!response.ok || !data.access_token)
+      const data = await readBody(response);
+      if (
+        !response.ok ||
+        typeof data.access_token !== 'string' ||
+        !data.access_token
+      )
         throw new QQError(0, response.status);
       const ttl = Number(data.expires_in);
       const seconds = Number.isFinite(ttl) && ttl > 0 ? ttl : 7200;
@@ -102,13 +112,11 @@ export class QQClient {
       signal: this.signal
     });
     const data: Record<string, unknown> =
-      response.status === 401
-        ? {}
-        : await response.json<Record<string, unknown>>();
+      response.status === 401 ? {} : await readBody(response);
     const code = Number(data.code ?? 0);
     if (
       response.status === 401 ||
-      [11241, 11242, 11243, 11244].includes(code) ||
+      [11200, 11241, 11242, 11243, 11244].includes(code) ||
       /token.*(invalid|expired|过期|无效|失效)|(invalid|expired).*token/i.test(
         typeof data.message === 'string' ? data.message : ''
       )

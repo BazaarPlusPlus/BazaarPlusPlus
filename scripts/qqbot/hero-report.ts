@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createClient, groupsNamed, loadGroups, remedy } from './client.ts';
-import type { QQError } from './client.ts';
+import type { Group, QQError } from './client.ts';
 
 const SNAPSHOT_URL =
   'https://cdn.bazaarplusplus.com/metrics/v6/heroes/latest.json';
@@ -484,7 +484,8 @@ async function main() {
       day: { type: 'string' },
       highlights: { type: 'string' },
       'out-dir': { type: 'string', default: '.' },
-      send: { type: 'string' }
+      send: { type: 'string' },
+      groups: { type: 'string' }
     }
   });
   if (args.day && !/^\d{4}-\d{2}-\d{2}$/.test(args.day))
@@ -519,19 +520,45 @@ async function main() {
   });
   if (!args.send) return;
 
-  const qq = createClient();
   const config = loadGroups();
-  let failed = 0;
-  const groups =
+  const targets =
     args.send === 'test'
       ? [config.test]
       : groupsNamed(config, config.heroReport);
+  const groups = selectGroups(targets, args.groups);
+  const failed = await sendReportToGroups(
+    createClient(),
+    groups,
+    images.map((png, i) => ({ png, name: names[i] }))
+  );
+  if (failed) process.exitCode = 1;
+}
+
+export function selectGroups(targets: Group[], filter?: string) {
+  if (filter === undefined) return targets;
+  const names = filter.split(',').map((name) => name.trim());
+  for (const name of names) {
+    if (!targets.some((group) => group.name === name))
+      throw new Error(`no group named "${name}" in the selected --send target`);
+  }
+  return targets.filter((group) => names.includes(group.name));
+}
+
+export async function sendReportToGroups(
+  qq: Pick<ReturnType<typeof createClient>, 'uploadImage' | 'sendMedia'>,
+  groups: Group[],
+  images: { png: Buffer; name: string }[]
+) {
+  let failed = 0;
   for (const g of groups) {
     try {
-      for (const [i, png] of images.entries()) {
-        const { file_info } = await qq.uploadImage(g.openid, png, names[i]);
-        await qq.sendMedia(g.openid, file_info);
+      const files = [];
+      for (const { png, name } of images) {
+        const { file_info } = await qq.uploadImage(g.openid, png, name);
+        if (!file_info) throw new Error(`missing file_info for ${name}`);
+        files.push(file_info);
       }
+      for (const file of files) await qq.sendMedia(g.openid, file);
       console.log(`${g.name}: sent ${images.length} images`);
     } catch (caught) {
       const e = caught as QQError;
@@ -541,7 +568,7 @@ async function main() {
       if (hint) console.error(hint);
     }
   }
-  if (failed) process.exitCode = 1;
+  return failed;
 }
 
 if (import.meta.main) await main();

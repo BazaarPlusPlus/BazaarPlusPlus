@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 
+import { QQError } from './client.ts';
 import {
   buildReport,
+  sendReportToGroups,
+  selectGroups,
   renderHeroes,
   renderOverview,
   renderPlayers,
@@ -158,5 +161,76 @@ test('every CSS variable the images use is defined', () => {
       [...html.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])
     );
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);
+  }
+});
+
+const groups = [
+  { name: 'North', openid: 'a' },
+  { name: 'South', openid: 'b' }
+];
+const images = ['overview', 'heroes', 'players'].map((name) => ({
+  name,
+  png: Buffer.from(name)
+}));
+
+test('selects only groups in the send target in configured order', () => {
+  expect(selectGroups(groups)).toEqual(groups);
+  expect(selectGroups(groups, 'South')).toEqual([groups[1]]);
+  expect(selectGroups(groups, ' South, North, South')).toEqual(groups);
+  expect(() => selectGroups(groups, 'North, West')).toThrow('West');
+});
+
+test('uploads all pages before posting any of them in report order', async () => {
+  const events: string[] = [];
+  const failed = await sendReportToGroups(
+    {
+      async uploadImage(group, png, name) {
+        events.push(`upload ${group} ${name}`);
+        return { file_info: 'file-' + png.toString() };
+      },
+      async sendMedia(group, file) {
+        events.push(`send ${group} ${file}`);
+      }
+    },
+    [groups[0]],
+    images
+  );
+  expect(failed).toBe(0);
+  expect(events).toEqual([
+    'upload a overview',
+    'upload a heroes',
+    'upload a players',
+    'send a file-overview',
+    'send a file-heroes',
+    'send a file-players'
+  ]);
+});
+
+test('third upload failure skips the entire group and reports it without stopping later groups', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const sendMedia = vi.fn(async () => {});
+  try {
+    const failed = await sendReportToGroups(
+      {
+        async uploadImage(group, _png, name) {
+          if (group === 'a' && name === 'players')
+            throw new QQError('/files', 400, '{"code":40093002}');
+          return { file_info: group + '-' + name };
+        },
+        sendMedia
+      },
+      groups,
+      images
+    );
+    expect(failed).toBe(1);
+    expect(sendMedia.mock.calls).toEqual([
+      ['b', 'b-overview'],
+      ['b', 'b-heroes'],
+      ['b', 'b-players']
+    ]);
+    expect(error).toHaveBeenCalledWith('North: /files 400 {"code":40093002}');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('quota'));
+  } finally {
+    error.mockRestore();
   }
 });

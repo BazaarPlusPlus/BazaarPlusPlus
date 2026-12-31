@@ -32,18 +32,42 @@ export function groupsNamed(config: GroupsConfig, names: string[]): Group[] {
   });
 }
 
+function parseBody(text: string): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(text || '{}') as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
 export class QQError extends Error {
-  declare code: number | undefined;
+  readonly status: number;
+  readonly code: number | undefined;
   constructor(where: string, status: number, body: string) {
     super(`${where} ${status} ${body}`);
-    this.code = (() => {
-      try {
-        return (JSON.parse(body) as { code?: number }).code;
-      } catch {
-        return undefined;
-      }
-    })();
+    this.status = status;
+    const code = parseBody(body)?.code;
+    this.code = typeof code === 'number' ? code : undefined;
   }
+}
+
+export interface QQClientOptions {
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+  now?: () => number;
+  maxAttempts?: number;
+  baseDelayMs?: number;
+}
+
+function authRejected(status: number, data?: Record<string, unknown>) {
+  return (
+    status === 401 ||
+    [11200, 11241, 11242, 11243, 11244].includes(Number(data?.code)) ||
+    (typeof data?.message === 'string' &&
+      /token.*(invalid|expired|过期|无效|失效)|(invalid|expired).*token/i.test(
+        data.message
+      ))
+  );
 }
 
 interface AccessTokenResponse {
@@ -74,9 +98,18 @@ const hash = (alg: string, buf: Buffer) =>
   crypto.createHash(alg).update(buf).digest('hex');
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export function createClient(env: NodeJS.ProcessEnv = process.env) {
+export function createClient(
+  env: NodeJS.ProcessEnv = process.env,
+  {
+    fetchImpl = fetch,
+    sleepImpl = sleep,
+    now = Date.now,
+    maxAttempts = 3,
+    baseDelayMs = 1000
+  }: QQClientOptions = {}
+) {
   const appId = env.QQ_BOT_APP_ID;
-  const appSecret = env.QQ_BOT_APP_SECRET;
+  const appSecret = env.QQ_BOT_APP_SECRET ?? '';
   if (!appId || !appSecret)
     throw new Error(
       'QQ_BOT_APP_ID and QQ_BOT_APP_SECRET are not set; run through `bun scripts/workspace.ts run qqbot --` (config.toml [qqbot])'
@@ -84,22 +117,58 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
 
   // Refresh the two-hour token during long sends.
   let token = { value: '', expires: 0 };
-  async function authHeaders() {
-    if (Date.now() > token.expires) {
-      const res = (await (
-        await fetch('https://bots.qq.com/app/getAppAccessToken', {
+  async function backoff(attempt: number, res?: Response) {
+    const header = res?.status === 429 ? res.headers.get('Retry-After') : null;
+    const seconds = header?.trim() ? Number(header) : NaN;
+    await sleepImpl(
+      Number.isFinite(seconds) && seconds >= 0
+        ? Math.min(seconds * 1000, 30_000)
+        : baseDelayMs * 2 ** (attempt - 1)
+    );
+  }
+
+  async function getAppAccessToken() {
+    for (let attempt = 1; ; attempt++) {
+      let res: Response;
+      let data: AccessTokenResponse | undefined;
+      try {
+        res = await fetchImpl('https://bots.qq.com/app/getAppAccessToken', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ appId, clientSecret: appSecret })
-        })
-      ).json()) as AccessTokenResponse;
-      if (!res.access_token)
-        throw new Error(`access token request failed: ${JSON.stringify(res)}`);
-      token = {
-        value: res.access_token,
-        expires: Date.now() + (Number(res.expires_in) - 120) * 1000
-      };
+        });
+        data = parseBody(await res.text());
+      } catch {
+        if (attempt >= maxAttempts)
+          throw new QQError('getAppAccessToken', 0, 'network failure');
+        await backoff(attempt);
+        continue;
+      }
+      if (
+        res.ok &&
+        typeof data?.access_token === 'string' &&
+        data.access_token
+      ) {
+        const ttl = Number(data.expires_in);
+        const seconds = Number.isFinite(ttl) && ttl > 0 ? ttl : 7200;
+        return {
+          value: data.access_token,
+          expires: now() + Math.max(0, seconds - 120) * 1000
+        };
+      }
+      if (attempt >= maxAttempts || (res.status !== 429 && res.status < 500))
+        throw new QQError(
+          'getAppAccessToken',
+          res.status,
+          'token request failed'
+        );
+      await backoff(attempt, res);
     }
+  }
+
+  async function authHeaders() {
+    if (!token.value || now() >= token.expires)
+      token = await getAppAccessToken();
     return {
       Authorization: `QQBot ${token.value}`,
       'Content-Type': 'application/json'
@@ -109,21 +178,57 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
   async function request<T>(
     method: 'GET' | 'POST',
     route: string,
-    body?: object
+    body: object | undefined,
+    { idempotent }: { idempotent: boolean }
   ): Promise<T> {
-    const res = await fetch(API + route, {
-      method,
-      headers: await authHeaders(),
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {})
-    });
-    const text = await res.text();
-    if (!res.ok) throw new QQError(route, res.status, text);
-    return (text ? JSON.parse(text) : {}) as T;
+    const payload = JSON.stringify(body);
+    for (let attempt = 1; ; attempt++) {
+      const headers = await authHeaders();
+      let res: Response;
+      let text: string;
+      try {
+        res = await fetchImpl(API + route, { method, headers, body: payload });
+        text = await res.text();
+      } catch {
+        if (!idempotent || attempt >= maxAttempts)
+          throw new QQError(route, 0, 'network failure');
+        await backoff(attempt);
+        continue;
+      }
+      const data = parseBody(text);
+      const rejected = authRejected(res.status, data);
+      if (
+        res.ok &&
+        data &&
+        !rejected &&
+        !(typeof data.code === 'number' && data.code !== 0)
+      )
+        return data as T;
+
+      // Only explicit auth and rate-limit rejections are safe to replay for messages.
+      const error = new QQError(
+        route,
+        res.status,
+        text
+          .replaceAll(token.value, '[redacted]')
+          .replaceAll(appSecret, '[redacted]')
+      );
+      if (rejected) token = { value: '', expires: 0 };
+      if (
+        attempt >= maxAttempts ||
+        (!rejected && res.status !== 429 && (!idempotent || res.status < 500))
+      )
+        throw error;
+      await backoff(attempt, res);
+    }
   }
 
-  const post = <T>(route: string, body: object): Promise<T> =>
-    request<T>('POST', route, body);
-  const get = <T>(route: string): Promise<T> => request<T>('GET', route);
+  const upload = <T>(route: string, body: object): Promise<T> =>
+    request<T>('POST', route, body, { idempotent: true });
+  const send = (group: string, body: object) =>
+    request('POST', `/v2/groups/${group}/messages`, body, {
+      idempotent: false
+    });
 
   // Chunked file upload. URL upload does not work: QQ cannot fetch from the
   // R2 CDN (40093007).
@@ -132,7 +237,7 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
     buf: Buffer,
     name: string
   ): Promise<GroupFileResponse> {
-    const prep = await post<UploadPrepareResponse>(
+    const prep = await upload<UploadPrepareResponse>(
       `/v2/groups/${group}/upload_prepare`,
       {
         file_type: 4,
@@ -155,21 +260,21 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
         Math.min(buf.length, offset + blockSize)
       );
       for (let attempt = 1; ; attempt++) {
-        const put = await fetch(part.presigned_url, {
+        const put = await fetchImpl(part.presigned_url, {
           method: 'PUT',
           body: chunk
         }).catch((e: Error) => ({ ok: false, status: e.message }));
         if (put.ok) break;
-        if (attempt >= 3)
+        if (attempt >= maxAttempts)
           throw new Error(
             `${name}: PUT part ${part.index} failed: ${put.status}`
           );
-        await sleep(delayMs);
+        await sleepImpl(delayMs);
       }
-      const deadline = Date.now() + retryMs;
+      const deadline = now() + retryMs;
       for (;;) {
         try {
-          await post(`/v2/groups/${group}/upload_part_finish`, {
+          await upload(`/v2/groups/${group}/upload_part_finish`, {
             upload_id: prep.upload_id,
             part_index: part.index,
             block_size: String(chunk.length),
@@ -178,16 +283,13 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
           break;
         } catch (e) {
           const code = (e as QQError).code;
-          if (
-            ![850012, 40093001].includes(code ?? NaN) ||
-            Date.now() > deadline
-          )
+          if (![850012, 40093001].includes(code ?? NaN) || now() > deadline)
             throw e;
-          await sleep(delayMs);
+          await sleepImpl(delayMs);
         }
       }
     }
-    return post<GroupFileResponse>(`/v2/groups/${group}/files`, {
+    return upload<GroupFileResponse>(`/v2/groups/${group}/files`, {
       file_type: 4,
       srv_send_msg: false,
       file_name: name,
@@ -202,7 +304,7 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
   ): Promise<GroupFileResponse> {
     if (buf.length > MAX_IMAGE_BYTES)
       throw new Error(`${name} is ${buf.length} bytes, over the 5 MB limit`);
-    return post<GroupFileResponse>(`/v2/groups/${group}/files`, {
+    return upload<GroupFileResponse>(`/v2/groups/${group}/files`, {
       file_type: 1,
       srv_send_msg: false,
       file_name: name,
@@ -212,17 +314,22 @@ export function createClient(env: NodeJS.ProcessEnv = process.env) {
 
   return {
     sendMarkdown: (group: string, content: string) =>
-      post(`/v2/groups/${group}/messages`, {
+      send(group, {
         msg_type: 2,
         markdown: { content }
       }),
     sendMedia: (group: string, fileInfo: string) =>
-      post(`/v2/groups/${group}/messages`, {
+      send(group, {
         msg_type: 7,
         media: { file_info: fileInfo }
       }),
     getGroupInfo: (group: string) =>
-      get<GroupInfo>(`/v2/groups/${encodeURIComponent(group)}/info`),
+      request<GroupInfo>(
+        'GET',
+        `/v2/groups/${encodeURIComponent(group)}/info`,
+        undefined,
+        { idempotent: true }
+      ),
     uploadFile,
     uploadImage
   };
