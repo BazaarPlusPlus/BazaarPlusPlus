@@ -35,6 +35,27 @@ internal static class BundleManifestV6Writer
             Write(writer, "bundler_version", manifest.BundlerVersion);
         if (manifest.Platform != null)
             Write(writer, "platform", manifest.Platform);
+        if (manifest.EnvironmentIntegrity is { } integrity)
+        {
+            writer.WritePropertyName("environment_integrity");
+            writer.WriteStartObject();
+            Write(writer, "schema_version", integrity.SchemaVersion);
+            Write(writer, "verdict", integrity.Verdict);
+            Write(writer, "stage", integrity.Stage);
+            Write(writer, "has_minisign_verification", integrity.HasMinisignVerification);
+            writer.WritePropertyName("findings");
+            writer.WriteStartArray();
+            foreach (var finding in integrity.Findings)
+            {
+                writer.WriteStartObject();
+                Write(writer, "code", finding.Code);
+                if (!string.IsNullOrEmpty(finding.Detail))
+                    Write(writer, "detail", finding.Detail);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
         writer.WritePropertyName("run");
         WriteRun(writer, manifest.Run, facts);
         if (manifest.Screenshot != null)

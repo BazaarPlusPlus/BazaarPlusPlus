@@ -35,7 +35,8 @@ public sealed class UploadPump : IDisposable
         string? platformKey,
         float nowSeconds,
         SqliteOpenOptions databaseOptions,
-        Func<UploadAuthSnapshot?>? readUploadAuth = null
+        Func<UploadAuthSnapshot?>? readUploadAuth = null,
+        Func<string?>? readEnvironmentIntegrityHeader = null
     )
     {
         if (services == null)
@@ -50,7 +51,8 @@ public sealed class UploadPump : IDisposable
             cadence,
             platformKey,
             databaseOptions,
-            readUploadAuth
+            readUploadAuth,
+            readEnvironmentIntegrityHeader
         );
         if (session == null)
             return pump;

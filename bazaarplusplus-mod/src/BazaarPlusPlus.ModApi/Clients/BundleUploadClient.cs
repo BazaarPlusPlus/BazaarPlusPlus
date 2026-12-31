@@ -44,7 +44,8 @@ internal sealed class BundleUploadClient
         string expectedBundleId,
         string expectedRunId,
         CancellationToken cancellationToken,
-        string? authorizationBearer = null
+        string? authorizationBearer = null,
+        string? environmentIntegrityHeader = null
     )
     {
         if (sealedFile == null)
@@ -58,6 +59,11 @@ internal sealed class BundleUploadClient
                 request.Headers.Authorization = new AuthenticationHeaderValue(
                     "Bearer",
                     authorizationBearer.Trim()
+                );
+            if (!string.IsNullOrWhiteSpace(environmentIntegrityHeader))
+                request.Headers.TryAddWithoutValidation(
+                    "X-BPP-Integrity",
+                    environmentIntegrityHeader
                 );
             request.Content = new StreamContent(sealedFile);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(
