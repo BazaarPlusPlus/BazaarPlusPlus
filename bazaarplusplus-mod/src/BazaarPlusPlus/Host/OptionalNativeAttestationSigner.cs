@@ -102,7 +102,7 @@ internal sealed class OptionalNativeAttestationSigner : IClientAttestationSigner
             var path = Path.Combine(directory, windows ? "BppAttest.dll" : "libBppAttest.dylib");
             if (!File.Exists(path))
                 return null;
-            var handle = windows ? LoadLibraryW(path) : dlopen(path, 1);
+            var handle = windows ? LoadLibraryW(path) : dlopen(path, 0x1 | 0x4);
             if (handle == IntPtr.Zero)
                 return null;
             const string symbol = "bpp_attest_sign";
