@@ -98,29 +98,9 @@ internal sealed class TouchScreenFill
             var aspect = ScreenFill.Aspect(width, height);
             var now = Time.unscaledTime;
             if (ScreenFill.Fills(aspect))
-            {
-                var native = MobilePlatform.Port.ReadNativeHud();
-                if (_hasLastNativeHud)
-                {
-                    var sceneRevealed = _lastNativeHud.IsChangingScene && !native.IsChangingScene;
-                    var modalEntered =
-                        (!_lastNativeHud.HasPopup && native.HasPopup)
-                        || (!_lastNativeHud.IsEndOfRun && native.IsEndOfRun);
-                    if (sceneRevealed || modalEntered)
-                        _canvasCadence.NotifyTransition(now);
-                    if (sceneRevealed)
-                    {
-                        _clock.ResetSearch();
-                        _dayChange.ResetSearch();
-                    }
-                }
-                _lastNativeHud = native;
-                _hasLastNativeHud = true;
-            }
+                ObserveNativeUiTransitions(now);
             else
-            {
                 _hasLastNativeHud = false;
-            }
 
             if (_canvasCadence.ShouldApply(width, height, now, out var resetHostProbe))
             {
@@ -147,6 +127,34 @@ internal sealed class TouchScreenFill
                     new BppLogEvent(BppLogFeatureScope.Touch, "touch.screen_fill.tick_failed"),
                     exception
                 );
+        }
+    }
+
+    private void ObserveNativeUiTransitions(float now)
+    {
+        try
+        {
+            var native = MobilePlatform.Port.ReadNativeHud();
+            if (_hasLastNativeHud)
+            {
+                var sceneRevealed = _lastNativeHud.IsChangingScene && !native.IsChangingScene;
+                var modalEntered =
+                    (!_lastNativeHud.HasPopup && native.HasPopup)
+                    || (!_lastNativeHud.IsEndOfRun && native.IsEndOfRun);
+                if (sceneRevealed || modalEntered)
+                    _canvasCadence.NotifyTransition(now);
+                if (sceneRevealed)
+                {
+                    _clock.ResetSearch();
+                    _dayChange.ResetSearch();
+                }
+            }
+            _lastNativeHud = native;
+            _hasLastNativeHud = true;
+        }
+        catch
+        {
+            _hasLastNativeHud = false;
         }
     }
 

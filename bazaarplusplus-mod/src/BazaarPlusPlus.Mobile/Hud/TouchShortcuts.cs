@@ -68,8 +68,17 @@ internal sealed class TouchShortcuts : IDisposable
 
     public void SceneChanged()
     {
+        Hide();
+        _anchor = null;
+        _anchorRect = null;
+        _anchorCanvas = null;
+        _inRun = false;
         _nextAnchorCheck = 0f;
         _deferredLayoutFrames = 0;
+        _laidOutScreen = null;
+        _laidOutAnchor = null;
+        _laidOutRowRightEdge = int.MinValue;
+        _laidOutAvoid = null;
     }
 
     public void Tick(
