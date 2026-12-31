@@ -31,5 +31,5 @@ Until now only the installer updated the mod on desktop, and only a new APK upda
 ## Evidence
 
 - Verification, signatures, and swap: `tests/Updater.Tests/`. The known-answer tests run against the release key and a published signature.
-- Stage, then swap, end to end: `tests/SelfUpdate.Tests/`
+- Stage, then swap, end to end: `tests/Updater.Tests/SelfUpdate/`
 - Release side: `release/managed-payload.test.ts`, `release/product-release.test.ts`

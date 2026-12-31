@@ -2,7 +2,7 @@
 
 namespace BazaarPlusPlus.Game.Input;
 
-// HotkeyBindingPath.Tests compile-links this file without Unity or game assemblies.
+// RuntimeIntegration.Tests/HotkeyBindingPath exercises these decisions through the desktop assembly.
 internal static class HotkeyBindingPathCore
 {
     internal const string KeyboardPrefix = "<Keyboard>/";

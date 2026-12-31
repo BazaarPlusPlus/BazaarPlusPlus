@@ -27,4 +27,4 @@ Players search for the whole destruction mechanic, not only permanent `TActionCa
 - Keep `AbsorbDestroy` off `CollectionKeywordWhitelist.Ordered`; its hidden-tag mapping feeds only the Destroy mechanic.
 - Reclassifying `TTriggerOnCardRepaired` or splitting the cluster requires a new product decision.
 
-Executable semantics live in [`CollectionFilterEngine.Tests`](../../tests/CollectionFilterEngine.Tests/CollectionFilterEngineTests.cs).
+Executable semantics live in [`Core.Tests/CollectionFilterEngine`](../../tests/Core.Tests/CollectionFilterEngine/CollectionFilterEngineTests.cs).

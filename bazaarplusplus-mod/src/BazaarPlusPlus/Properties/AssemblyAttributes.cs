@@ -1,16 +1,6 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("CollectionEncounterTooltip.Tests")]
-[assembly: InternalsVisibleTo("CombatImpact.CorpusExport")]
-[assembly: InternalsVisibleTo("ItemEnchantPreview.Tests")]
-[assembly: InternalsVisibleTo("CollectionSourceFiltering.Tests")]
-[assembly: InternalsVisibleTo("LiveBuildRecommendations.Tests")]
-[assembly: InternalsVisibleTo("RunLoggingPipeline.Tests")]
-[assembly: InternalsVisibleTo("EndOfRunScreenshotGate.Tests")]
-[assembly: InternalsVisibleTo("HistoryPanelFactory.Tests")]
 [assembly: InternalsVisibleTo("BundlePipeline.Tests")]
-[assembly: InternalsVisibleTo("CombatReplayRecording.Tests")]
-[assembly: InternalsVisibleTo("CombatImpactAdapter.Tests")]
-[assembly: InternalsVisibleTo("ReplayPayloadMaintenance.Tests")]
-[assembly: InternalsVisibleTo("SupporterCatalogModule.Tests")]
+[assembly: InternalsVisibleTo("CombatImpact.CorpusExport")]
+[assembly: InternalsVisibleTo("LiveBuildRecommendations.Tests")]
 [assembly: InternalsVisibleTo("RuntimeIntegration.Tests")]
