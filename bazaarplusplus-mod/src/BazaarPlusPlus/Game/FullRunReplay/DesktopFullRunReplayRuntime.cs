@@ -4,7 +4,6 @@ using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using TheBazaar;
-using TheBazaar.Game.Cards;
 
 namespace BazaarPlusPlus.Game.FullRunReplay;
 
@@ -20,14 +19,10 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
     )
         : base(
             new HistoryPanelRepository(path),
-            new FullRunReplayHighlightCoordinator<
-                UnityEngine.Component,
-                EncounterCardVFXController,
-                CardVFXController
-            >(DesktopFullRunReplayHighlightAdapter.Instance)
+            FullRunReplayHighlightCoordinator.Create(DesktopFullRunReplayHighlightAdapter.Instance)
         )
     {
-        Session = new(new DesktopFullRunReplayHost(catalog, gate, this));
+        Session = new(new DesktopFullRunReplayHost(catalog, gate, Lifecycle));
         _hud = new(Session, ExitAsync, Highlight.UpdateHint);
     }
 
@@ -43,8 +38,7 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
 
     internal void Tick()
     {
-        if (!Disposed && !Exiting)
-            TickReplay();
+        TickReplay();
     }
 
     protected override void TickHud() => _hud.Tick();

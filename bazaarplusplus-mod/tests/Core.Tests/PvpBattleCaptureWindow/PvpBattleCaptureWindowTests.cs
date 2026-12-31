@@ -20,8 +20,10 @@ public sealed class PvpBattleCaptureWindowTests
         var manifest = FullRunPveManifest.Create(
             new("run-pve01", 1, 2, "wolf", "Player", 20, [1], [2], [3]),
             spawn,
-            reads
+            reads,
+            "explicit-run"
         );
+        Assert.Equal("explicit-run", manifest.RunId);
         Assert.Equal("Combat", manifest.CombatKind);
         Assert.Equal("Common", manifest.Participants.OpponentHero);
         Assert.Equal("wolf", manifest.EncounterId);

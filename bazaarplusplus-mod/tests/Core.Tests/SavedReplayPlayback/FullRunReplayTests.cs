@@ -146,7 +146,7 @@ public sealed partial class FullRunReplayTests
     }
 
     [Fact]
-    public void IncompleteMonsterDoesNotBorrowTheNextFightsClosingMessage()
+    public void EmptyCommandsBetweenOpeningAndCloseDoNotBreakPairing()
     {
         var run = MonsterRun() with
         {
@@ -177,7 +177,7 @@ public sealed partial class FullRunReplayTests
             ],
         };
         var steps = FullRunReplayTimelineBuilder.Build(run, Inspect).Steps;
-        Assert.Null(steps[1].PveBattle);
+        Assert.Equal(new byte[] { 16 }, steps[1].PveBattle?.DespawnMessageBytes);
         Assert.Equal("run-pve02", steps.Last(s => s.Kind == PveCombat).PveBattle?.BattleId);
     }
 
@@ -200,6 +200,8 @@ public sealed partial class FullRunReplayTests
             await session.StepNextAsync();
             Assert.Equal("run-pve01", host.Played);
             Assert.False(session.Snapshot.IsCurrentStepPlayableCombat);
+            Assert.False(session.Snapshot.CanPlayPve);
+            Assert.Equal("状态更新", FullRunReplayHudText.FormatPreview(session.Snapshot, true));
             await session.StepNextAsync();
             Assert.Equal("Loot", session.Snapshot.CurrentStep!.StateName);
             await session.StepPreviousAsync();
@@ -501,7 +503,7 @@ public sealed partial class FullRunReplayTests
             await session.StartAsync(Run());
             await session.StepNextAsync(new CancellationToken(true));
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
-            Assert.NotNull(session.Snapshot.StatusMessage);
+            Assert.NotNull(session.Snapshot.Status);
             Assert.Empty(host.Applied);
             await session.StepNextAsync();
             host.Pause = new();
@@ -543,7 +545,7 @@ public sealed partial class FullRunReplayTests
             await session.StepPreviousAsync();
             await session.StepNextAsync();
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
-            Assert.NotNull(session.Snapshot.StatusMessage);
+            Assert.NotNull(session.Snapshot.Status);
             Assert.Equal(7, session.Snapshot.CurrentIndex);
             await session.StepNextAsync();
             Assert.Equal(8, session.Snapshot.CurrentIndex);
@@ -766,6 +768,7 @@ public sealed partial class FullRunReplayTests
             if (throwingCallback)
                 throw new InvalidOperationException("callback failed");
         });
+        var syncs = host.Syncs;
         var exit = session.ExitAsync();
         try
         {
@@ -784,13 +787,14 @@ public sealed partial class FullRunReplayTests
             }
             await Task.WhenAll(play, exit).WaitAsync(TimeSpan.FromSeconds(5));
         }
+        Assert.Equal(syncs, host.Syncs);
         Assert.Equal(1, host.Exits);
         Assert.Equal(FullRunReplayPhase.Idle, session.Snapshot.Phase);
         Assert.False(FullRunReplayGuard.IsActive);
     }
 
     [Fact]
-    public async Task DelayedSkipAfterNaturalCompletionDoesNotAdvanceTwice()
+    public async Task NaturalCompletionAdvancesOnlyOnNext()
     {
         var host = new Host();
         var session = new FullRunReplaySession(host);
@@ -798,15 +802,10 @@ public sealed partial class FullRunReplayTests
         {
             await session.StartAsync(Run());
             await StepToPvpAsync(session);
-            var pvpIndex = session.Snapshot.CurrentIndex;
+
             await session.StepNextAsync();
             await session.StepNextAsync();
-            // Simulate a skip that acquired the source but queued behind another Next.
-            await session.SkipCombatAsync(
-                new CancellationTokenSource(),
-                pvpIndex,
-                CancellationToken.None
-            );
+            Assert.False(session.Snapshot.Phase.IsPlayingCombat());
             Assert.Equal(8, session.Snapshot.CurrentIndex);
             Assert.Equal(8, host.Applied.Count);
         }
@@ -835,7 +834,7 @@ public sealed partial class FullRunReplayTests
             var skip = session.StepNextAsync();
             Assert.False(skip.IsCompleted);
             host.CombatCleanup.SetResult();
-            await Assert.ThrowsAsync<AggregateException>(() => skip);
+            await skip;
             await play;
             Assert.Equal(8, session.Snapshot.CurrentIndex);
         }
@@ -905,11 +904,21 @@ public sealed partial class FullRunReplayTests
     public void NextButtonLabelReflectsPlayAndSkipForPvp()
     {
         var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[7];
-        var ready = new FullRunReplayHudSnapshot(FullRunReplayPhase.Ready, 7, 10, step, null, null);
+        var playable = new FullRunReplayHudSnapshot(
+            FullRunReplayPhase.Ready,
+            7,
+            10,
+            step,
+            null,
+            null
+        );
+        var ready = playable with { HasCompletedCurrentCombat = true };
+        Assert.False(
+            (playable with { CurrentStep = step with { Kind = SelectEncounter } }).CanPlayPvp
+        );
         Assert.Equal("▶ 下一步", FullRunReplayHudText.FormatNextButton(ready, true));
         Assert.Equal("▶ Next", FullRunReplayHudText.FormatNextButton(ready, false));
 
-        var playable = ready with { IsCurrentStepPlayablePvp = true };
         Assert.Equal("播放 ▶", FullRunReplayHudText.FormatNextButton(playable, true));
         Assert.Equal("Play ▶", FullRunReplayHudText.FormatNextButton(playable, false));
 
@@ -1294,6 +1303,14 @@ public sealed partial class FullRunReplayTests
         public TaskCompletionSource? CombatCleanup;
         public CancellationToken CombatToken;
         public int Exits;
+        public int Syncs;
+
+        public Task SyncStorageAsync(FullRunReplayStep? step, CancellationToken ct = default)
+        {
+            Syncs++;
+            return Task.CompletedTask;
+        }
+
         public TaskCompletionSource? Pause;
         public List<(int, bool)> Applied { get; } = new();
         public List<int> Resets { get; } = new();

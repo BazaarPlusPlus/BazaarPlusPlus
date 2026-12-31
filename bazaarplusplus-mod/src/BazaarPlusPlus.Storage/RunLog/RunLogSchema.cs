@@ -305,6 +305,7 @@ public static class RunLogSchema
                 CHECK (length(note) <= {FavoriteNoteMaxLength})
             );
 
+            CREATE INDEX IF NOT EXISTS idx_run_events_run_kind ON run_events(run_id, kind);
             CREATE INDEX IF NOT EXISTS idx_runs_history_recent ON runs({HistoryRunTime} DESC, run_id DESC);
             CREATE INDEX IF NOT EXISTS idx_runs_history_hero ON runs({HistoryHeroKey}, {HistoryRunTime} DESC, run_id DESC);
             CREATE INDEX IF NOT EXISTS idx_battles_history_local ON battles(run_id, recorded_at_ms DESC, battle_id DESC) WHERE source = 'LOCAL';

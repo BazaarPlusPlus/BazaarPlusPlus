@@ -81,7 +81,7 @@ public sealed partial class CombatReplayStagingCompatibilityTests
     }
 
     [Fact]
-    public void FullRunAmbushReplacesTheParentEventAndRecreatesAMissingMonsterPortrait()
+    public async Task FullRunAmbushReplacesTheParentEventAndRecreatesAMissingMonsterPortrait()
     {
         var parent = Guid.NewGuid();
         var monster = Guid.NewGuid();
@@ -100,24 +100,28 @@ public sealed partial class CombatReplayStagingCompatibilityTests
         var metadata = host.InspectMessage(
             MessagePackSerializer.Serialize<INetMessage>(spawn, MessagePackConfig.Options)
         );
-        Assert.Equal(
-            monster,
-            FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, parent)
-        );
-        Assert.Equal(
-            monster,
-            FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, null)
-        );
-        Assert.Null(FullRunReplayBoard.MonsterPortraitToRestore(metadata.EncounterId, monster));
-        Assert.Null(FullRunReplayBoard.MonsterPortraitToRestore(null, parent));
-        AssertAsyncOrder(
-            typeof(DesktopFullRunReplayHost),
-            "RestoreMonsterPortraitAsync",
-            "FullRunReplayBoard.MonsterPortraitToRestore",
-            "DesktopFullRunReplayHost.SetEncounter",
-            "Data.GetOrCreateCard",
-            "Card.set_LeftSocketId"
-        );
+        var actions = new List<string>();
+        async Task Restore(Guid? displayed, bool exists) =>
+            await FullRunBoardPresentation.RestoreMonsterAsync(
+                metadata.EncounterId,
+                displayed,
+                id => actions.Add("select " + id),
+                id => id == monster && exists,
+                id => actions.Add("create " + id),
+                () =>
+                {
+                    actions.Add("refresh");
+                    return Task.CompletedTask;
+                }
+            );
+        await Restore(parent, false);
+        Assert.Equal(["select " + monster, "create " + monster, "refresh"], actions);
+        actions.Clear();
+        await Restore(null, true);
+        Assert.Equal(["select " + monster, "refresh"], actions);
+        actions.Clear();
+        await Restore(monster, false);
+        Assert.Empty(actions);
     }
 
     [Fact]

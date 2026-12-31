@@ -47,8 +47,7 @@ internal static class AndroidFullRunReplayStoragePatch
     }
 }
 
-// OnCardFusedHandler reads the sync flag before its first await. The postfix runs at
-// that suspension, leaving purchases, hover, encounter clicks and pedestal sync observed.
+// The sync override ends at the first suspension or synchronous throw.
 [HarmonyPatch(typeof(BoardManager), "OnCardFusedHandler")]
 internal static class AndroidFullRunFusionPatch
 {
@@ -59,10 +58,10 @@ internal static class AndroidFullRunFusionPatch
         Starting =
             AndroidPatchHost.Mode == AndroidPatchMode.Enabled
             && FullRunReplayGuard.IsActive
-            && FullRunReplayGuard.LiveStep != null;
+            && FullRunReplayGuard.IsPlayingLiveStep;
 
-    [HarmonyPostfix]
-    private static void Postfix() => Starting = false;
+    [HarmonyFinalizer]
+    private static void Finalizer() => Starting = false;
 }
 
 [HarmonyPatch(typeof(CarpetController), nameof(CarpetController.UnlockPlayerSockets))]

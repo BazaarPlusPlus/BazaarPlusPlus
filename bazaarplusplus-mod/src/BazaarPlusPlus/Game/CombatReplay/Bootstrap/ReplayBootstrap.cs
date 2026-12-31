@@ -11,7 +11,10 @@ namespace BazaarPlusPlus.Game.CombatReplay.Bootstrap;
 
 internal static class ReplayBootstrap
 {
-    internal static async Task<bool> EnsureBootstrapReadyAsync(ReplayPlayerHeroOverride playerHero)
+    internal static async Task<bool> EnsureBootstrapReadyAsync(
+        ReplayPlayerHeroOverride playerHero,
+        CancellationToken ct = default
+    )
     {
         if (IsBootstrapReady())
         {
@@ -25,28 +28,33 @@ internal static class ReplayBootstrap
             await SceneLoader.LoadScene(
                 SceneID.GameScene,
                 shouldUnloadCurrentScene: true,
-                showLoadingScene: false
+                showLoadingScene: false,
+                ct: ct
             );
         }
 
         if (!SceneLoader.IsSceneLoaded(SceneID.GameplayLoading))
-            await SceneLoader.LoadSceneAdditive(SceneID.GameplayLoading);
+            await SceneLoader.LoadSceneAdditive(SceneID.GameplayLoading, ct);
 
         await BootstrapManagerInitializer.WaitUntilAsync(
-            () => Singleton<GameServiceManager>.Instance != null,
+            () => ct.IsCancellationRequested || Singleton<GameServiceManager>.Instance != null,
             timeout: TimeSpan.FromSeconds(20)
         );
+        ct.ThrowIfCancellationRequested();
         await InitializeManagersAndHandlersAsync(
             AppStateHandlerInstaller.EnsureAppStateHandlersInitialized,
             BootstrapManagerInitializer.BootstrapManagersAsync,
-            playerHero.ReplayHero
+            playerHero.ReplayHero,
+            ct
         );
         await BootstrapManagerInitializer.WaitUntilAsync(
             IsBootstrapReady,
-            timeout: TimeSpan.FromSeconds(20)
+            timeout: TimeSpan.FromSeconds(20),
+            ct
         );
 
-        await SceneLoader.SetActiveScene(SceneID.GameScene);
+        ct.ThrowIfCancellationRequested();
+        await SceneLoader.SetActiveScene(SceneID.GameScene, ct);
         SceneLoader.LoadingComplete();
         // Release the loading snapshot even though replay skips the native fade.
         Events.LoadingScreenFadeOut?.Trigger();
@@ -58,13 +66,14 @@ internal static class ReplayBootstrap
 
     internal static Task InitializeManagersAndHandlersAsync(
         Action initializeHandlers,
-        Func<EHero?, Task> bootstrapManagers,
-        EHero? replayPlayerHero
+        Func<EHero?, CancellationToken, Task> bootstrapManagers,
+        EHero? replayPlayerHero,
+        CancellationToken ct = default
     )
     {
         // GameServiceManager.Init reads AppState.SharedVariablesSo to load both bars and the clock.
         initializeHandlers();
-        return bootstrapManagers(replayPlayerHero);
+        return bootstrapManagers(replayPlayerHero, ct);
     }
 
     internal static ReplayBootstrapContext ResolveDependencies(IReplayPlaybackOutcomeSink outcome)

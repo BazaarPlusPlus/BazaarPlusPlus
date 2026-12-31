@@ -98,7 +98,10 @@ internal static class AndroidReplayGameServices
     public static void TriggerCombatSequenceCreated(NetMessageProcessor processor) =>
         processor.CombatSequenceCreated?.Invoke();
 
-    public static async Task BootstrapManagersAsync(EHero? replayPlayerHero)
+    public static async Task BootstrapManagersAsync(
+        EHero? replayPlayerHero,
+        CancellationToken ct = default
+    )
     {
         var runManager =
             Services.Get<RunManager>()
@@ -120,13 +123,15 @@ internal static class AndroidReplayGameServices
         var boardManager = await Il2CppTasks.AwaitAsync(
             boardBuilder.SetUpBoard(boardReference),
             "BoardBuilder.SetUpBoard",
-            ManagerSetupTimeout
+            ManagerSetupTimeout,
+            ct
         );
         EnsureAppStateHandlersInitialized();
         await Il2CppTasks.AwaitAsync(
             gameServiceManager.Init(boardManager),
             "GameServiceManager.Init",
-            ManagerSetupTimeout
+            ManagerSetupTimeout,
+            ct
         );
     }
 

@@ -191,9 +191,9 @@ internal static class AndroidReplayClockEncounterPickerPatch
 internal static class AndroidReplayPriceTagVfxPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix()
+    internal static bool Prefix()
     {
-        if (!AndroidReplayPatchCounters.ReplayActive)
+        if (!AndroidReplayPatchCounters.ManagedReplayActive)
             return true;
         AndroidReplayPatchCounters.VisualSkipped();
         return false;

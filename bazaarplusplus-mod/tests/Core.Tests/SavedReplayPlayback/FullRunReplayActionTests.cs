@@ -25,7 +25,7 @@ public sealed class FullRunReplayActionTests
         List<FullRunReplaySimEvent> events = [new(effect, id)];
         if (transition)
             events.Add(new(StateTransitioned, null));
-        host.Drop = () => events.Clear();
+
         var action = await FullRunReplayActionCoordinator.BeginAsync(
             new(CommitToPedestal, "target", true, contains),
             events,
@@ -66,7 +66,8 @@ public sealed class FullRunReplayActionTests
                 "select Move other",
                 $"select Move {target}",
                 $"pickup Move {selected}",
-                "finish",
+                "move",
+                "land Move",
                 "restore",
             },
             host.Calls
@@ -113,7 +114,7 @@ public sealed class FullRunReplayActionTests
         );
         await action.FinishAsync();
         Assert.Equal(
-            new[] { "select Purchase last", "pickup Purchase last", "finish" },
+            new[] { "select Purchase last", "pickup Purchase last", "wait", "land Purchase" },
             host.Calls
         );
         Assert.Equal((false, true, (FullRunReplayItemRole?)Purchase), host.Finish);
@@ -155,26 +156,41 @@ public sealed class FullRunReplayActionTests
             host
         );
         await action.FinishAsync();
-        Assert.Equal(new[] { "finish" }, host.Calls);
+        Assert.Equal(wait ? new[] { "wait" } : Array.Empty<string>(), host.Calls);
         Assert.Equal((false, wait, (FullRunReplayItemRole?)null), host.Finish);
+    }
+
+    [Fact]
+    public async Task FailedSaleRestoresBeforeReturning()
+    {
+        var host = new FakeReplayActionHost { FailSale = true };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            FullRunReplayActionCoordinator.BeginAsync(
+                new(SellCard, "dust", false, false),
+                [new(CardSold, "dust")],
+                host
+            )
+        );
+        Assert.Equal(["select Sale dust", "pickup Sale dust", "sell", "restore"], host.Calls);
     }
 
     private sealed class FakeReplayActionHost : IFullRunReplayActionHost
     {
         public readonly List<string> Calls = new();
         private string? _item;
-        public Action? Drop;
+        public bool FailSale;
         public Action<string, bool>? Upgrade;
         public (bool, bool, FullRunReplayItemRole?) Finish;
-        public IReadOnlyList<string>? Deferred;
+        public List<string> Deferred = [];
 
         public void PlayButton(FullRunReplayStepKind kind) => Calls.Add($"button {kind}");
 
-        public Task TryPlayPedestalAsync(string targetInstanceId)
+        public Task<IReadOnlyList<FullRunReplaySimEvent>?> TryPlayPedestalAsync(
+            string targetInstanceId
+        )
         {
             Calls.Add($"drop {targetInstanceId}");
-            Drop?.Invoke();
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlyList<FullRunReplaySimEvent>?>([]);
         }
 
         public bool TrySelectItem(string instanceId, FullRunReplayItemRole role)
@@ -191,6 +207,8 @@ public sealed class FullRunReplayActionTests
         public Task PlaySaleAsync()
         {
             Calls.Add("sell");
+            if (FailSale)
+                throw new InvalidOperationException();
             return Task.CompletedTask;
         }
 
@@ -200,16 +218,29 @@ public sealed class FullRunReplayActionTests
             Upgrade = onUpgradeObserved;
         }
 
-        public Task FinishPresentationAsync(
-            bool animateMove,
-            bool waitForAnimations,
-            FullRunReplayItemRole? landRole,
-            IReadOnlyList<string> skippedUpgradeIds
-        )
+        public Task AnimateMoveAsync()
         {
-            Calls.Add("finish");
-            Finish = (animateMove, waitForAnimations, landRole);
-            Deferred = skippedUpgradeIds;
+            Calls.Add("move");
+            Finish.Item1 = true;
+            return Task.CompletedTask;
+        }
+
+        public Task WaitForAnimationsAsync()
+        {
+            Calls.Add("wait");
+            Finish.Item2 = true;
+            return Task.CompletedTask;
+        }
+
+        public void Land(FullRunReplayItemRole role)
+        {
+            Calls.Add($"land {role}");
+            Finish.Item3 = role;
+        }
+
+        public Task UpgradeAsync(string id)
+        {
+            Deferred.Add(id);
             return Task.CompletedTask;
         }
 

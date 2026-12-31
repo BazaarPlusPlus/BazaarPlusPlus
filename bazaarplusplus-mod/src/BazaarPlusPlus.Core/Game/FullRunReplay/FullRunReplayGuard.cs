@@ -7,8 +7,13 @@ public static class FullRunReplayGuard
     public static string? ActiveRunId => Volatile.Read(ref active)?.RunId;
     public static bool IsActive => ActiveRunId != null;
 
-    // Only a forward step dispatches native events. Seeking folds even the destination frame.
-    public static FullRunReplayStep? LiveStep { get; internal set; }
+    private static long generation;
+    public static long SessionGeneration => Interlocked.Read(ref generation);
+
+    // Seeking folds even the destination frame. Only a live forward step dispatches native events.
+    public static volatile bool IsPlayingLiveStep;
+
+    public static bool IsCurrent(long session) => IsActive && session == SessionGeneration;
 
     public static IDisposable Begin(string runId)
     {
@@ -17,6 +22,7 @@ public static class FullRunReplayGuard
         var lease = new Lease(runId);
         if (Interlocked.CompareExchange(ref active, lease, null) != null)
             throw new InvalidOperationException("A full run replay is already active.");
+        Interlocked.Increment(ref generation);
         return lease;
     }
 

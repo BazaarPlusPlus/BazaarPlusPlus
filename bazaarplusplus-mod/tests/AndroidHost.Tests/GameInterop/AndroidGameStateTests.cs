@@ -1,6 +1,7 @@
 using Architecture.Tests;
 using BazaarPlusPlus.Android.FullRunReplay;
 using BazaarPlusPlus.Android.Host;
+using BazaarPlusPlus.Android.Patches;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.LegendaryPosition;
@@ -13,6 +14,25 @@ namespace AndroidHost.Tests;
 
 public sealed class AndroidGameStateTests
 {
+    [Fact]
+    public void PriceChangesAreSilentOnlyInsideManagedReplay()
+    {
+        var mode = typeof(AndroidPatchHost).GetProperty(nameof(AndroidPatchHost.Mode))!;
+        var previous = AndroidPatchHost.Mode;
+        try
+        {
+            mode.SetValue(null, AndroidPatchMode.Enabled);
+            Assert.True(AndroidReplayPriceTagVfxPatch.Prefix());
+            using (FullRunReplayGuard.Begin("tag"))
+                Assert.False(AndroidReplayPriceTagVfxPatch.Prefix());
+            Assert.True(AndroidReplayPriceTagVfxPatch.Prefix());
+        }
+        finally
+        {
+            mode.SetValue(null, previous);
+        }
+    }
+
     [Theory]
     [InlineData("Production", false)]
     [InlineData("Staging", true)]
@@ -58,7 +78,7 @@ public sealed class AndroidGameStateTests
     [InlineData(FullRunReplayPhase.Idle, false)]
     [InlineData(FullRunReplayPhase.Starting, false)]
     [InlineData(FullRunReplayPhase.Ready, true)]
-    [InlineData(FullRunReplayPhase.Stepping, false)]
+    [InlineData(FullRunReplayPhase.Stepping, true)]
     [InlineData(FullRunReplayPhase.PlayingPvp, true)]
     [InlineData(FullRunReplayPhase.PlayingPve, true)]
     [InlineData(FullRunReplayPhase.Exiting, false)]

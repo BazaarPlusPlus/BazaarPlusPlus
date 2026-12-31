@@ -3,7 +3,6 @@ using System.Reflection;
 using BazaarGameClient.Domain.Models.Cards;
 using BazaarGameShared;
 using BazaarGameShared.Domain.Core.Types;
-using BazaarGameShared.Domain.Runs;
 using BazaarGameShared.Infra.Messages;
 using BazaarGameShared.Infra.Messages.GameSimEvents;
 using BazaarPlusPlus.Game.CombatReplay;
@@ -15,7 +14,6 @@ using BazaarPlusPlus.Game.HistoryPanel.Data;
 using BazaarPlusPlus.Game.PvpBattles;
 using MessagePack;
 using TheBazaar;
-using TheBazaar.AppFramework;
 using Cards = System.Collections.Generic.List<BazaarGameClient.Domain.Models.Cards.Card>;
 using CombatBar = BazaarPlusPlus.Game.CombatStatusBar.CombatStatusBar;
 
@@ -24,10 +22,9 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 internal sealed class DesktopFullRunReplayHost(
     SavedReplayCatalog catalog,
     ReplayPayloadOperationGate gate,
-    FullRunReplayRuntimeController runtime
-) : FullRunReplayHostCoordinator<Cards, CombatSequenceMessages>(catalog, gate, runtime)
+    FullRunReplayLifecycle runtime
+) : FullRunBoardHost<Cards, CombatSequenceMessages>(catalog, gate, runtime)
 {
-    private bool _opening;
     private readonly ReplayPlayerHeroOverride _playerHero = new();
     private readonly OpponentPortraitController _opponent = new(UnityEngine.Object.Destroy);
     private ReplayBootstrapContext? _context;
@@ -47,7 +44,7 @@ internal sealed class DesktopFullRunReplayHost(
     {
         try
         {
-            var message = Decode(bytes);
+            var message = TimedDecode(Decode, bytes);
             if (message is NetMessageCombatSim)
                 return new(FullRunMessageKind.CombatSim);
             if (message is NetMessageRunInitialized)
@@ -100,10 +97,10 @@ internal sealed class DesktopFullRunReplayHost(
         return default;
     }
 
-    protected override async Task BootstrapAsync(FullRunReplayRecord run)
+    protected override async Task BootstrapAsync(FullRunReplayRecord run, CancellationToken ct)
     {
         _playerHero.Apply(run.Hero);
-        _opening = await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero);
+        Opening = await ReplayBootstrap.EnsureBootstrapReadyAsync(_playerHero, ct);
         SetReadOnlyInspectionMode(true);
         var outcome = new ReplayPlaybackLogOperation(
             run.RunId,
@@ -116,30 +113,24 @@ internal sealed class DesktopFullRunReplayHost(
         ReplayMusic.Session.StartRun();
     }
 
-    private static bool Blocked(ERunState state) =>
-        state
-            is ERunState.Combat
-                or ERunState.PVPCombat
-                or ERunState.EndRunVictory
-                or ERunState.EndRunDefeat;
-
     private static void SanitizeSimEvents(NetMessageGameSim sim)
     {
         if (sim?.Data?.Events is not { } events)
             return;
-        for (int i = events.Count - 1; i >= 0; i--)
-        {
-            var item = events[i];
-            if (
-                item == null
-                || item is GameSimEventRunCompleted
-                || item is GameSimEventStateTransitioned change && Blocked(change.ToState)
-            )
-                events.RemoveAt(i);
-        }
+        FullRunReplaySimulation.Sanitize(
+            events.Count,
+            i => events[i] is null or GameSimEventRunCompleted,
+            i => (events[i] as GameSimEventStateTransitioned)?.ToState.ToString(),
+            events.RemoveAt
+        );
     }
 
-    protected override async Task ApplyFrameAsync(byte[] bytes, bool setup, bool fastForward)
+    protected override async Task ApplyFrameAsync(
+        byte[] bytes,
+        bool setup,
+        bool fastForward,
+        FullRunReplayStep? liveStep
+    )
     {
         var message = TimedDecode(Decode, bytes);
         if (message is NetMessageRunInitialized init)
@@ -161,30 +152,43 @@ internal sealed class DesktopFullRunReplayHost(
         {
             // Fold the encounter ID even for transitions that must never reach AppState.
             if (fastForward)
-                Fold(sim);
-            SanitizeSimEvents(sim);
-            if (!fastForward)
             {
+                Fold(sim, AppState._gameSimHandler, Data.UpdateFromGameSimAsync);
+                return;
+            }
+            // Native pedestal handlers consume events. Keep the recorded list intact for seeks.
+            var events = sim.Data?.Events;
+            var original = events?.ToList();
+            try
+            {
+                SanitizeSimEvents(sim);
                 var handler = _context!.GameSimHandler;
                 AppState._cachedGameSim = sim;
                 // A rewind can revisit the same recorded message.
                 handler._handledMessages?.Remove(sim.MessageId);
-                var action = await DesktopReplayActions.BeforeAsync(sim, bytes);
-                try
+                var action = await DesktopReplayActions.BeforeAsync(sim, bytes, liveStep);
+                await FullRunReplayActionCoordinator.DispatchAsync(
+                    action,
+                    () => setup ? handler.HandleRunSync(sim) : handler.Handle(sim)
+                );
+            }
+            finally
+            {
+                if (events != null && original != null)
                 {
-                    await (setup ? handler.HandleRunSync(sim) : handler.Handle(sim));
-                    if (action != null)
-                        await action.FinishAsync();
-                }
-                finally
-                {
-                    action?.Restore();
+                    events.Clear();
+                    foreach (var item in original)
+                        events.Add(item);
                 }
             }
         }
     }
 
-    private static void Fold(NetMessageGameSim sim)
+    private static void Fold(
+        NetMessageGameSim sim,
+        GameSimHandler handler,
+        Action<NetMessageGameSim> update
+    )
     {
         if (sim?.Data?.Events is not { } events)
             return;
@@ -216,21 +220,40 @@ internal sealed class DesktopFullRunReplayHost(
                     )
                 );
         }
-        var handler = AppState._gameSimHandler;
         handler._transformedCards.Clear();
-        if (transformed.Count > 0)
-            handler.ProcessCardTransformedEvents(transformed, sim.Data.Cards);
-        if (reverted.Count > 0)
-            handler.ProcessTransformRevertedEvents(reverted, sim.Data.Cards);
-        if (spawned.Count > 0)
-            handler.ProcessCardSpawnedEvents(spawned, sim.Data.Cards, false);
-        Data.UpdateFromGameSimAsync(sim);
-        AppState._cachedGameSim = sim;
-        foreach (var item in events)
-            if (item != null)
-                FoldEvent(item);
-        if (disposed.Count > 0)
-            handler.ProcessCardDisposedEvents(disposed, false, false);
+        FullRunReplaySimulation.Fold(
+            () =>
+            {
+                if (transformed.Count > 0)
+                    handler.ProcessCardTransformedEvents(transformed, sim.Data.Cards);
+            },
+            () =>
+            {
+                if (reverted.Count > 0)
+                    handler.ProcessTransformRevertedEvents(reverted, sim.Data.Cards);
+            },
+            () =>
+            {
+                if (spawned.Count > 0)
+                    handler.ProcessCardSpawnedEvents(spawned, sim.Data.Cards, false);
+            },
+            () =>
+            {
+                update(sim);
+                AppState._cachedGameSim = sim;
+            },
+            () =>
+            {
+                foreach (var item in events)
+                    if (item != null)
+                        FoldEvent(item);
+            },
+            () =>
+            {
+                if (disposed.Count > 0)
+                    handler.ProcessCardDisposedEvents(disposed, false, false);
+            }
+        );
     }
 
     private static void SetEncounter(string? id) =>
@@ -334,7 +357,7 @@ internal sealed class DesktopFullRunReplayHost(
         CardMoveListening?.Invoke(board, [enabled]);
     }
 
-    private static Task ResetVisualsAsync()
+    public override Task ResetVisualsAsync()
     {
         DesktopReplayActions.KillCardTweens();
         var board = Singleton<BoardManager>.Instance;
@@ -373,39 +396,33 @@ internal sealed class DesktopFullRunReplayHost(
         return ReconcilePresentation?.Invoke(board, [forceRefresh]) as Task ?? Task.CompletedTask;
     }
 
-    protected override async Task ReconcileAsync(Cards previous, bool reset)
-    {
-        if (reset)
-            await ResetVisualsAsync();
-        var state = Data.CurrentState.StateName;
-        if (
-            state
-            is ERunState.Choice
-                or ERunState.Encounter
-                or ERunState.LevelUp
-                or ERunState.Pedestal
-                or ERunState.Loot
-        )
-            await AppState.SetState(state);
-        if (_opening)
-        {
-            _opening = false;
-            await FullRunReplayBoard.WaitForOpeningAsync(
-                () =>
-                    Data.TransitionIn
-                        is not TheBazaar.SequenceFramework.VisualSequences.TransitionInComponent
-                        {
-                            ReadyToDisplay: false
-                        },
-                BootstrapManagerInitializer.WaitUntilAsync
-            );
-        }
-        await _playerHero.RefreshWarmBoardAsync();
-        await SyncItems(previous);
-        await ReconcilePresentationAfterStateSyncAsync(true);
-        await AppStateHandlerInstaller.RebuildSkillPresentationAsync();
-        SetReadOnlyInspectionMode(true);
-    }
+    public override string CurrentState => Data.CurrentState.StateName.ToString();
+
+    public override Task RefreshHeroAsync() => _playerHero.RefreshWarmBoardAsync();
+
+    protected override void ResetRunData() => _playerHero.ResetRunData();
+
+    public override Task WaitAsync(Func<bool> condition, TimeSpan timeout) =>
+        BootstrapManagerInitializer.WaitUntilAsync(condition, timeout);
+
+    public override Task EnterCurrentStateAsync() => AppState.SetState(Data.CurrentState.StateName);
+
+    public override bool OpeningReady =>
+        Data.TransitionIn
+            is not TheBazaar.SequenceFramework.VisualSequences.TransitionInComponent
+            {
+                ReadyToDisplay: false
+            };
+
+    public override Task SyncItemsAsync(Cards previous) => SyncItems(previous);
+
+    public override Task RefreshPresentationAsync() =>
+        ReconcilePresentationAfterStateSyncAsync(true);
+
+    public override Task RebuildSkillsAsync() =>
+        AppStateHandlerInstaller.RebuildSkillPresentationAsync();
+
+    public override void EnableInspection() => SetReadOnlyInspectionMode(true);
 
     protected override bool IsInStash(string instanceId) =>
         FindCard(instanceId)?.Section == EInventorySection.Stash;
@@ -420,7 +437,7 @@ internal sealed class DesktopFullRunReplayHost(
         InstanceMethods
     );
 
-    private static bool StorageReady(BoardManager board) =>
+    private static bool IsReady(BoardManager board) =>
         FullRunReplayBoard.IsStorageReady(
             board.StorageMoving,
             board.IsHidingStorageItems,
@@ -429,52 +446,21 @@ internal sealed class DesktopFullRunReplayHost(
             Data.CardRemoval?.HasCardsPendingRemoval() == true
         );
 
-    protected override async Task SetStorageOpenAsync(bool open)
-    {
-        var board = Singleton<BoardManager>.Instance;
-        if (board == null || SetStorageOpen == null)
-            return;
-        if (
-            Data.IsStorageOpen == open
-            || !await FullRunReplayBoard.WaitForStorageAsync(
-                () => StorageReady(board),
-                BootstrapManagerInitializer.WaitUntilAsync
-            )
-            || Data.IsStorageOpen == open
-        )
-            return;
-        var hadPortrait = FullRunReplayBoard.PrepareStoragePortrait(
-            Data.CurrentEncounterId.HasValue,
-            () => Data.CurrentEncounterController != null,
-            board.ClearPortrait
-        );
-        try
-        {
-            if (SetStorageOpen.Invoke(board, [open]) is Task transition)
-                await transition;
-        }
-        catch (NullReferenceException)
-            when (FullRunReplayBoard.PortraitRemovedDuringToggle(
-                    hadPortrait,
-                    Data.CurrentEncounterController != null,
-                    Data.IsStorageOpen == open
-                )
-            )
-        {
-            // The board already toggled. Only its stale portrait was lost.
-        }
-        await FullRunReplayBoard.WaitForStorageAsync(
-            () => StorageReady(board),
-            BootstrapManagerInitializer.WaitUntilAsync
-        );
-    }
+    protected override bool StorageOpen => Data.IsStorageOpen;
+    protected override bool StorageReady => IsReady(Board!);
 
-    protected override async Task ResetBoardAsync()
-    {
-        await ResetVisualsAsync();
-        _playerHero.ResetRunData();
-        await _playerHero.RefreshWarmBoardAsync();
-    }
+    protected override void ClearPortrait() => Board!.ClearPortrait();
+
+    protected override bool StorageMoving => Board?.StorageMoving == true;
+    private static BoardManager? Board => Singleton<BoardManager>.Instance;
+    protected override bool StorageAvailable => Board != null && SetStorageOpen != null;
+    protected override bool HasEncounter => Data.CurrentEncounterId.HasValue;
+    protected override bool HasPortrait => Data.CurrentEncounterController != null;
+
+    protected override Task ToggleStorageAsync(bool open) =>
+        SetStorageOpen!.Invoke(Board, [open]) as Task ?? Task.CompletedTask;
+
+    protected override bool IsPortraitFault(Exception ex) => ex is NullReferenceException;
 
     protected override CombatSequenceMessages DecodeCombat(PvpReplayPayload payload)
     {
@@ -494,7 +480,8 @@ internal sealed class DesktopFullRunReplayHost(
         var manifest = FullRunPveManifest.Create<INetMessage>(
             battle,
             sequence.SpawnMessage,
-            new DesktopPvpBattleReads()
+            new DesktopPvpBattleReads(),
+            RunId
         );
         return (manifest, sequence);
     }
@@ -526,82 +513,53 @@ internal sealed class DesktopFullRunReplayHost(
     {
         var displayed = Data.CurrentEncounterController;
         var templateId = displayed != null ? displayed.CardData?.TemplateId : null;
-        if (FullRunReplayBoard.MonsterPortraitToRestore(encounterId, templateId) is not { } monster)
+        if (Board is not { } board || board == null)
             return;
-
-        var board = Singleton<BoardManager>.Instance;
-        var id = monster.ToString();
-        SetEncounter(id);
-        if (
-            !Data.Entities.Values.Any(card =>
-                card?.TemplateId == monster && board.IsEncounterCard(card)
-            )
-        )
-        {
-            // The filtered Combat transition normally creates this card in GameSimHandler.
-            var card = Data.GetOrCreateCard(
-                Guid.NewGuid().ToString(),
-                id,
-                ECardType.CombatEncounter
-            );
-            card.LeftSocketId = EContainerSocketId.Socket_5;
-        }
-        await EnsureEncounterPortraitAsync(board);
+        await FullRunBoardPresentation.RestoreMonsterAsync(
+            encounterId,
+            templateId,
+            SetEncounter,
+            monster =>
+                Data.Entities.Values.Any(card =>
+                    card?.TemplateId == monster && board.IsEncounterCard(card)
+                ),
+            id =>
+            {
+                // The filtered Combat transition normally creates this card in GameSimHandler.
+                var card = Data.GetOrCreateCard(
+                    Guid.NewGuid().ToString(),
+                    id,
+                    ECardType.CombatEncounter
+                );
+                card.LeftSocketId = EContainerSocketId.Socket_5;
+            },
+            () => EnsureEncounterPortraitAsync(board)
+        );
     }
 
     internal static Task EnsureEncounterPortraitAsync(BoardManager board) =>
         EnsureEncounterPortrait?.Invoke(board, null) as Task ?? Task.CompletedTask;
 
-    protected override async Task InjectAndWaitAsync(
-        PvpBattleManifest manifest,
-        CombatSequenceMessages sequence,
-        ReplayPlaybackLogOperation outcome,
-        CancellationToken ct
-    )
+    protected override async Task PrepareMonsterAsync(string? encounterId)
     {
-        if (manifest.CombatKind == "Combat")
-        {
-            Data.SimPvpOpponent = null;
-            await RestoreMonsterPortraitAsync(manifest.EncounterId);
-            HealthBarBinder.EnsureOpponentPortraitVisible();
-        }
-        await ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
-        await BootstrapManagerInitializer.WaitUntilAsync(
-            () =>
-                ct.IsCancellationRequested
-                || AppState.CurrentState is not ReplayState { IsReplaying: true },
-            TimeSpan.FromMinutes(10)
-        );
-        ct.ThrowIfCancellationRequested();
+        Data.SimPvpOpponent = null;
+        await RestoreMonsterPortraitAsync(encounterId);
+        HealthBarBinder.EnsureOpponentPortraitVisible();
     }
 
-    protected override async Task LeaveCombatAsync()
-    {
-        if (AppState.CurrentState is ReplayState replay)
-        {
-            if (replay.IsReplaying)
-                AppState._combatSimHandler.CancelCombat();
-            try
-            {
-                await BootstrapManagerInitializer.WaitUntilAsync(
-                    () =>
-                        AppState.CurrentState is not ReplayState { IsReplaying: true }
-                        && Singleton<BoardManager>.Instance?.StorageMoving != true,
-                    TimeSpan.FromSeconds(5)
-                );
-            }
-            catch (TimeoutException)
-            {
-                // Native cancellation may leave the playback flag set.
-            }
-            if (AppState.CurrentState is ReplayState)
-                await (
-                    AppState.CanPopState()
-                        ? AppState.PopState()
-                        : AppState.SetState<EmptyState>(true)
-                );
-        }
-    }
+    protected override void CancelCombat() => AppState._combatSimHandler.CancelCombat();
+
+    protected override Task InjectAsync(
+        PvpBattleManifest manifest,
+        CombatSequenceMessages sequence,
+        ReplayPlaybackLogOperation outcome
+    ) => ReplayBootstrap.InjectSavedReplayAsync(_context!, manifest, sequence, outcome);
+
+    protected override bool InReplay => AppState.CurrentState is ReplayState;
+    protected override bool Playing => AppState.CurrentState is ReplayState { IsReplaying: true };
+
+    protected override Task PopCombatAsync() =>
+        AppState.CanPopState() ? AppState.PopState() : AppState.SetState<EmptyState>(true);
 
     protected override void CleanupCombat(string battleId)
     {
@@ -613,13 +571,19 @@ internal sealed class DesktopFullRunReplayHost(
 
     private readonly List<UnityEngine.GameObject> _hiddenOpponentUi = new();
 
-    protected override async Task FinishRunAsync()
+    protected override async Task DrainRemovalsAsync()
     {
         var board = Singleton<BoardManager>.Instance;
         if (board == null)
             return;
         if (Data.CardRemoval?.HasCardsPendingRemoval() == true && Data.TransitionIn != null)
             await Data.TransitionIn.TryProcessCardsPendingRemoval(false, false);
+    }
+
+    protected override void HideOpponent()
+    {
+        if (Board is not { } board || board == null)
+            return;
         board.ToggleOpponentPortrait(false);
         board.HideOpponentCarpet();
         Hide(board.GetAnchor(AnchorSide.Opponent, AnchorType.Board)?.gameObject);
@@ -646,7 +610,7 @@ internal sealed class DesktopFullRunReplayHost(
         _hiddenOpponentUi.Clear();
     }
 
-    protected override void ReleaseScene()
+    protected override async Task ReleaseSceneAsync(CancellationToken ct)
     {
         try
         {
@@ -661,15 +625,36 @@ internal sealed class DesktopFullRunReplayHost(
             {
                 DesktopReplayActions.KillCardTweens();
                 _playerHero.Restore();
-                Data.ResetRunData();
             }
             finally
             {
+                var shuttingDown = ShuttingDown;
                 if (
-                    SceneLoader.ActiveScene != SceneID.HeroSelectScene
-                    && SceneLoader.IsSceneLoaded(SceneID.GameScene)
+                    FullRunBoardPresentation.ShouldRollbackScene(
+                        !shuttingDown
+                            && (
+                                SceneLoader.ActiveScene == SceneID.HeroSelectScene
+                                && SceneLoader.IsSceneLoaded(SceneID.HeroSelectScene)
+                            ),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameScene),
+                        !shuttingDown && SceneLoader.IsSceneLoaded(SceneID.GameplayLoading),
+                        shuttingDown
+                    )
                 )
-                    Services.Get<RunManager>()?.ReturnToMainMenu();
+                {
+                    var outcome = new ReplayPlaybackLogOperation(
+                        RunId ?? "full-run-replay",
+                        CombatReplayPlaybackSource.LocalSaved,
+                        false
+                    );
+                    var rollback = await ReplayBootstrap.RollbackBootstrapAsync(outcome);
+                    if (rollback.Exception != null)
+                        throw rollback.Exception;
+                }
+                else
+                {
+                    ReplayOpeningStateRestorer.Cleanup();
+                }
             }
         }
     }

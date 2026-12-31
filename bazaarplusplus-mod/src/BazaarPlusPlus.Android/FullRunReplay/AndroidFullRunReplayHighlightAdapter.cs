@@ -35,10 +35,12 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
     public Component? ResolveReroll()
     {
         var board = BoardManager.Instance;
-        if (board == null)
+        if (!IsUnityAlive(board))
             return null;
-        var button = board.ActiveBoardButtons?.Reroll;
-        return button != null && button.isActiveAndEnabled ? button : null;
+        var button = board.ActiveBoardButtons is { WasCollected: false } buttons
+            ? buttons.Reroll
+            : null;
+        return IsUnityAlive(button) && button.isActiveAndEnabled ? button : null;
     }
 
     internal static CardController? TryResolveCardController(string instanceId)
@@ -49,7 +51,8 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
                 IsUnityAlive(BoardManager.Instance)
                 && Data.ContainsCard(instanceId)
                 && Data.GetCard(instanceId) is { WasCollected: false } card
-                && Data.CardAndSkillLookup?.GetCardController(card) is { } controller
+                && Data.CardAndSkillLookup is { WasCollected: false } lookup
+                && lookup.GetCardController(card) is { } controller
                 && IsUnityAlive(controller)
                 && IsUnityAlive(controller.gameObject)
                 && controller.gameObject.activeInHierarchy
@@ -67,9 +70,10 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
         if (
             (controller?.TryCast<EncounterController>()) is { } encounter
             && (
-                !encounter.IsSelectableEncounter
-                || Data.TransitionIn?.IsProcessing == true
-                || Data.TransitionOut?.IsProcessing == true
+                !IsUnityAlive(encounter)
+                || !encounter.IsSelectableEncounter
+                || Data.TransitionIn is { WasCollected: false, IsProcessing: true }
+                || Data.TransitionOut is { WasCollected: false, IsProcessing: true }
             )
         )
             return null;
@@ -119,10 +123,7 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
             )
                 return false;
             vfx.OnHoverEnter();
-            if (IsEncounterHighlightActive(vfx))
-                return true;
-            vfx.OnHoverExit();
-            return false;
+            return true;
         }
         catch (Exception)
         {
@@ -182,28 +183,30 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
                 || !IsUnityAlive(vfx.hintEffectVFX.gameObject)
             )
                 return false;
-            var particle = vfx.hintEffectVFX;
-            var go = particle.gameObject;
-            try
-            {
-                vfx.PlayHintEffectVFX();
-            }
-            catch (Exception)
-            {
-                // Native PlayHintEffectVFX calls StopHintEffectVFX first, which throws if
-                // sibling hintPrereqVFX / hintTriggerVFX are unassigned on the prefab.
-            }
-            if (!IsParticleVisiblyPlaying(particle))
-            {
-                if (!go.activeSelf)
-                    go.SetActive(true);
-                particle.Play();
-            }
-            return IsParticleVisiblyPlaying(particle);
+            vfx.PlayHintEffectVFX();
+            return true;
         }
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    public void PlayFallback(CardVFXController vfx)
+    {
+        try
+        {
+            if (!IsUnityAlive(vfx))
+                return;
+            var particle = vfx.hintEffectVFX;
+            if (!IsUnityAlive(particle) || !IsUnityAlive(particle.gameObject))
+                return;
+            if (!particle.gameObject.activeSelf)
+                particle.gameObject.SetActive(true);
+            particle.Play();
+        }
+        catch (Exception)
+        { /* Optional native particles can disappear with the board. */
         }
     }
 

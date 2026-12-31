@@ -35,7 +35,7 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
             UPDATE battles SET day=2,hour=5 WHERE battle_id='later';
             UPDATE battles SET day=1,hour=6,opponent_name='Rival',local_payload_state='ready' WHERE battle_id='first';
             INSERT INTO run_events (run_id,seq,ts_at_ms,kind,payload_json) VALUES
-                ('run',5,105,'pve_combat_recorded','{"frame_count":284}'),
+                ('run',5,105,'pve_combat_recorded','{"day":3,"hour":6,"winner":"Player","frame_count":284,"encounter_id":"wolf","unused":[1,2]}'),
                 ('run',3,103,'stream_message','{"message":"AQI=","responds_to_seq":2}'),
                 ('run',2,102,'stream_command','{"command":"SendSelectEncounter","command_args":{"id":"abc"}}'),
                 ('run',1,101,'run_started','{}'),
@@ -65,13 +65,13 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         Xunit.Assert.Equal("Vanessa", replay.Hero);
         Xunit.Assert.Equal("Ranked", replay.GameMode);
         Xunit.Assert.Equal("completed", replay.Status);
-        Xunit.Assert.Equal(new long[] { 1, 2, 3, 5, 7 }, replay.Events.Select(e => e.Seq));
-        Xunit.Assert.Equal("SendSelectEncounter", replay.Events[1].Command);
-        Xunit.Assert.Equal("""{"id":"abc"}""", replay.Events[1].CommandArgsJson);
-        Xunit.Assert.Equal(2, replay.Events[1].CommandNumber);
-        Xunit.Assert.Equal(2, replay.Events[2].RespondsToCommand);
-        Xunit.Assert.Equal(103, replay.Events[2].TsAtMs);
-        Xunit.Assert.Equal(new byte[] { 1, 2 }, replay.Events[2].MessageBytes);
+        Xunit.Assert.Equal(new long[] { 2, 3, 5 }, replay.Events.Select(e => e.Seq));
+        Xunit.Assert.Equal("SendSelectEncounter", replay.Events[0].Command);
+        Xunit.Assert.Equal("""{"id":"abc"}""", replay.Events[0].CommandArgsJson);
+        Xunit.Assert.Equal(2, replay.Events[0].CommandNumber);
+        Xunit.Assert.Equal(2, replay.Events[1].RespondsToCommand);
+        Xunit.Assert.Equal(103, replay.Events[1].TsAtMs);
+        Xunit.Assert.Equal(new byte[] { 1, 2 }, replay.Events[1].MessageBytes);
         Xunit.Assert.Equal(
             new[] { "first", "unknown-hour", "later", "unknown-day" },
             replay.Battles.Select(b => b.BattleId)
@@ -80,9 +80,29 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         Xunit.Assert.Equal("ready", replay.Battles[0].LocalPayloadState);
         // Only the PvE summary keeps its text. The timeline reads nothing else from it.
         Xunit.Assert.Equal(
-            new[] { "{}", "{}", "{}", """{"frame_count":284}""", "{}" },
+            new[]
+            {
+                "{}",
+                "{}",
+                """{"day":3,"hour":6,"winner":"Player","frame_count":284,"encounter_id":"wolf"}""",
+            },
             replay.Events.Select(e => e.PayloadJson)
         );
+    }
+
+    [Fact]
+    public void ExistingDatabaseRecreatesReplayEventIndex()
+    {
+        using var db = new SqliteConnection("Data Source=:memory:");
+        db.Open();
+        RunLogSchema.EnsureInitialized(db);
+        using var sql = db.CreateCommand();
+        sql.CommandText = "DROP INDEX idx_run_events_run_kind";
+        sql.ExecuteNonQuery();
+        RunLogSchema.EnsureInitialized(db);
+        sql.CommandText =
+            "SELECT group_concat(name, ',') FROM pragma_index_info('idx_run_events_run_kind')";
+        Xunit.Assert.Equal("run_id,kind", sql.ExecuteScalar());
     }
 
     [Fact]

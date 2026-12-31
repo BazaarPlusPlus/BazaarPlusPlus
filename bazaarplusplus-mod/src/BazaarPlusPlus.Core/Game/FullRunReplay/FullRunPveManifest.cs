@@ -7,7 +7,8 @@ public static class FullRunPveManifest
     public static PvpBattleManifest Create<TMessage>(
         FullRunPveBattleRef battle,
         TMessage spawn,
-        IPvpBattleReads<TMessage> reads
+        IPvpBattleReads<TMessage> reads,
+        string? runId
     )
         where TMessage : class
     {
@@ -17,7 +18,7 @@ public static class FullRunPveManifest
         return new()
         {
             BattleId = battle.BattleId,
-            RunId = FullRunReplayGuard.ActiveRunId,
+            RunId = runId,
             Day = battle.Day,
             Hour = battle.Hour,
             EncounterId =

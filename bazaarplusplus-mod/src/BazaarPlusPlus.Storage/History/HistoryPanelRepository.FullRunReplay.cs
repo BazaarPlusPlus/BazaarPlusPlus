@@ -42,13 +42,13 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
         using var transaction = connection.BeginTransaction(deferred: true);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandTimeout = 2;
+        command.CommandTimeout = 5;
         command.Parameters.AddWithValue("$run", runId);
         command.CommandText = $"""
             SELECT hero, game_mode, final_day, victories, losses, status FROM runs WHERE run_id = $run;
             SELECT seq, ts_at_ms, kind, payload_json FROM run_events
-            WHERE run_id = $run AND kind IN ('run_started', '{RunMessageStreamKinds.Command}',
-                '{RunMessageStreamKinds.Message}', 'pve_combat_recorded', 'pvp_combat_recorded')
+            WHERE run_id = $run AND kind IN ('{RunMessageStreamKinds.Command}',
+                '{RunMessageStreamKinds.Message}', 'pve_combat_recorded')
             ORDER BY seq;
             {FullRunReplayBattlesSql}
             """;
@@ -121,7 +121,18 @@ public sealed partial class HistoryPanelRepository : IFullRunReplayStore
                 // Only the PvE summary is read again. A message row would hold its bytes twice,
                 // the second time as Base64 text, for the whole replay.
                 kind == "pve_combat_recorded"
-                    ? json
+                    ? new JObject(
+                        body.Properties()
+                            .Where(p =>
+                                p.Name
+                                    is "day"
+                                        or "hour"
+                                        or "winner"
+                                        or "frame_count"
+                                        or "encounter_id"
+                                && p.Value is JValue
+                            )
+                    ).ToString(Formatting.None)
                     : "{}"
             );
         }
