@@ -28,6 +28,8 @@ export const API_ERROR_CODES = [
   'game_token_rejected',
   'invalid_verification_code',
   'insufficient_scope',
+  'attestation_required',
+  'attestation_invalid',
   'captcha_failed',
   'forbidden_origin',
   'not_found',

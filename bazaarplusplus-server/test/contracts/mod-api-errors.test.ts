@@ -330,6 +330,16 @@ test('real HTTP failures emit exactly the declared codes, statuses, and retry fl
     fetchSpy.mockResolvedValueOnce(official('acct-other'));
     await record(jsonPost('/account/bind', bind), accountEnv);
 
+    for (const attestation of [undefined, {}]) {
+      fetchSpy.mockResolvedValueOnce(official('acct-attest'));
+      await record(
+        jsonPost('/ghost-battles/session', {
+          ...claim('acct-attest'),
+          attestation
+        }),
+        { ...accountEnv, ATTEST_MODE: 'enforce' }
+      );
+    }
     const pushEnv: Env = {
       ...accountEnv,
       PUSH_RATE_LIMITER: { limit: async () => ({ success: true }) }

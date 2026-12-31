@@ -6,6 +6,7 @@ import {
 import type { Env } from '../env';
 import { GHOST_LOOKBACK_MS } from '../limits';
 import { requireCodeSecret } from './account-service';
+import { isAttestationEnforced } from './client-attestation';
 import { enqueueGhostNotification } from './ghost-push';
 import { parseBearerToken, verifyGhostSessionToken } from './ghost-session';
 
@@ -44,7 +45,11 @@ export async function verifyOptionalUploadSession(
       : await verifyGhostSessionToken(secret, bearer.token, nowMs).catch(
           () => null
         );
-  if (!session || isZeroUuid(session.gameAccountId))
+  if (
+    !session ||
+    (isAttestationEnforced(env) && !session.attested) ||
+    isZeroUuid(session.gameAccountId)
+  )
     return { verified: false, reason: 'invalid_session' };
   if (session.gameAccountId !== expectedUploaderAccountId)
     return { verified: false, reason: 'account_mismatch' };

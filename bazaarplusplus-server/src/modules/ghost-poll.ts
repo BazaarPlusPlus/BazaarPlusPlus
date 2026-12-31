@@ -24,7 +24,7 @@ import {
   requireCodeSecret,
   verifyGameAccountClaim
 } from './account-service';
-import { parseBearerToken } from './ghost-session';
+import { checkPresentedGhostSession, parseBearerToken } from './ghost-session';
 import { generateGrantGeneration } from './push-crypto';
 
 export const POLL_TOKEN_PREFIX = 'bppp1.';
@@ -229,6 +229,7 @@ export async function registerPollGrant(
 ): Promise<PushPollRegisterResponse> {
   await enforceRateLimit(env.PUSH_RATE_LIMITER, clientRateLimitKey(request));
   const codeSecret = requireCodeSecret(env);
+  await checkPresentedGhostSession(request, env);
   const body = await readJsonObject(request);
   const claim = readGameAccountClaim(body);
   const installationId = readInstallationId(body);
@@ -475,6 +476,7 @@ export async function revokePollGrant(
   requestId: string
 ): Promise<void> {
   await enforceRateLimit(env.PUSH_RATE_LIMITER, clientRateLimitKey(request));
+  await checkPresentedGhostSession(request, env);
   const body = await readJsonObject(request);
 
   const hasGameClaim =
@@ -597,6 +599,7 @@ export async function pollGhostInbox(
     env.GHOST_INBOX_RATE_LIMITER,
     clientRateLimitKey(request)
   );
+  await checkPresentedGhostSession(request, env);
   const bearer = parseBearerToken(request);
   if (
     !bearer.present ||

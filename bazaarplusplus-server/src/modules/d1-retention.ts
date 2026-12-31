@@ -14,6 +14,7 @@ export async function pruneExpiredAuthState(
 ): Promise<void> {
   const challengeCutoff = scheduledAtMs - AUTH_CHALLENGE_RETENTION_MS;
   const targets = [
+    ['attest_challenges', 'challenge_id', scheduledAtMs],
     ['bpp_web_sessions', 'session_hash', scheduledAtMs],
     ['bpp_email_challenges', 'challenge_id', challengeCutoff],
     ['bpp_bind_codes', 'code_hash', scheduledAtMs]

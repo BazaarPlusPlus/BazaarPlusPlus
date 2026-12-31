@@ -31,7 +31,8 @@ export function requireCodeSecret(env: Env): string {
 }
 
 export async function readJsonObject(
-  request: Request
+  request: Request,
+  maxBytes = MAX_JSON_BODY_BYTES
 ): Promise<Record<string, unknown>> {
   const contentType = request.headers.get('Content-Type') ?? '';
   if (
@@ -42,7 +43,7 @@ export async function readJsonObject(
   }
   let raw: string | null;
   try {
-    raw = await readBoundedText(request, MAX_JSON_BODY_BYTES);
+    raw = await readBoundedText(request, maxBytes);
   } catch {
     throw apiError('invalid_body', 'Failed to read request body');
   }

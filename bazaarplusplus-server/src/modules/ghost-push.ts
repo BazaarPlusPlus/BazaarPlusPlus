@@ -30,7 +30,12 @@ import {
   requireCodeSecret,
   verifyGameAccountClaim
 } from './account-service';
-import { parseBearerToken, verifyGhostSessionToken } from './ghost-session';
+import {
+  checkPresentedGhostSession,
+  requireAttestation,
+  parseBearerToken,
+  verifyGhostSessionToken
+} from './ghost-session';
 import {
   type ApnsEnvironment,
   encryptPushToken,
@@ -127,6 +132,7 @@ async function requireGhostSession(
   if (verified === null) {
     throw apiError('unauthorized', 'A valid Ghost session token is required');
   }
+  requireAttestation(env, verified);
   return verified.gameAccountId;
 }
 
@@ -256,6 +262,7 @@ export async function registerPushGrant(
   await enforceRateLimit(env.PUSH_RATE_LIMITER, clientRateLimitKey(request));
   const tokenSecret = requirePushTokenSecret(env);
   const { environment, topic } = resolvePushDeployment(env);
+  await checkPresentedGhostSession(request, env);
   const body = await readJsonObject(request);
   const claim = readGameAccountClaim(body);
   const installationId = readInstallationId(body);
@@ -456,6 +463,7 @@ export async function revokePushGrant(
   requestId: string
 ): Promise<void> {
   await enforceRateLimit(env.PUSH_RATE_LIMITER, clientRateLimitKey(request));
+  await checkPresentedGhostSession(request, env);
   const body = await readJsonObject(request);
   const now = Date.now();
   const nextGeneration = generateGrantGeneration();

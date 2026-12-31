@@ -30,6 +30,7 @@ test('the completed migrations isolate reviews from the primary domain tables', 
     'run_choice_reviews'
   ]);
   expect(await tableNames(env.DB)).toEqual([
+    'attest_challenges',
     'bpp_account_game_identities',
     'bpp_accounts',
     'bpp_bind_codes',
@@ -41,6 +42,7 @@ test('the completed migrations isolate reviews from the primary domain tables', 
     'ghost_inbox',
     'ghost_poll_grants',
     'ghost_poll_revocations',
+    'ios_app_attest_keys',
     'push_grants'
   ]);
 });

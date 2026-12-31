@@ -73,6 +73,7 @@ describe('the public route table', () => {
     ['/bot/bundles', 'GET'],
     ['/health', 'GET'],
     ['/bundles', 'GET, POST'],
+    ['/attest/challenge', 'POST'],
     ['/ghost-battles/session', 'POST'],
     ['/ghost-battles', 'GET'],
     ['/ghost-battles/inbox', 'GET'],

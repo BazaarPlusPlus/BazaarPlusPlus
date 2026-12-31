@@ -13,6 +13,7 @@ The Worker exposes exactly these routes:
 | `GET` | `/health` | None |
 | `POST` | `/bundles` | Optional Ghost session for notifications, per-client rate limited |
 | `GET` | `/bundles` | `BUNDLE_SYNC_TOKEN` |
+| `POST` | `/attest/challenge` | Public, per-client rate limited |
 | `POST` | `/ghost-battles/session` | Official game access token in JSON body; per-client rate limited |
 | `GET` | `/ghost-battles` | Ghost session Bearer token; per-client rate limited |
 | `GET` | `/ghost-battles/inbox` | Ghost session Bearer token; per-client rate limited |
@@ -109,6 +110,8 @@ The machine-readable owner is [`contracts/mod-api-errors.json`](../contracts/mod
 | 502 | `game_api_unavailable` | `true` | Official game API is unavailable or timed out |
 | 503 | `storage_unavailable` | `true` | Storage, email delivery, signing, or rate limiter unavailable |
 | 503 | `captcha_unavailable` | `true` | Turnstile siteverify is unavailable or timed out |
+| 403 | `attestation_required` | `false` | Client attestation required |
+| 403 | `attestation_invalid` | `false` | Client attestation rejected |
 
 ## Service-token authentication
 
@@ -261,6 +264,12 @@ Items sort by `available_at_ms ASC, bundle_id ASC`. `next_after` is `null` on th
 
 Route errors: `400 invalid_query`, `400 window_not_settled`, `401 unauthorized`, `403 insufficient_scope`, `410 window_expired`, `500 internal_error` (invalid service token configuration), and `503 storage_unavailable`.
 
+## `POST /attest/challenge`
+
+Send an empty body or a JSON object with optional `platform` (header token) and `version` (identifier). The Worker applies the per-IP account limiter before reading up to 4096 bytes. Invalid JSON or fields return 400, oversized input returns 413, and throttling returns 429.
+
+A 200 response contains `challenge_id` (16 random bytes) and `nonce` (32 random bytes), both unpadded base64url, plus `server_time_ms` and `expires_at_ms`. The challenge lasts 60 seconds. Request a fresh one for each attempt, including retries after failed verification.
+
 ## `POST /ghost-battles/session`
 
 Exchanges an official game access token for a stateless Ghost discovery session token:
@@ -272,10 +281,18 @@ Content-Type: application/json
 
 Rate limited per client via `ACCOUNT_RATE_LIMITER` before body parsing or upstream verification. Accepts the same official game account claim shape as `POST /account/bind` without `bind_code` (`{ game_token, game_account_id, auth_provider?, platform?, flavor? }`), supporting both legacy (`enter.playthebazaar.com`) and Bazaar.Sdk (`api.playthebazaar.com`) game tokens.
 
+Both claim formats accept an optional `attestation` object with `provider`, `key_id` (1–128 characters) and `challenge_id`. The server verifies the official account before consuming the challenge. The session request limit is 48 KiB.
+
+- For `ed25519`, include `payload` (up to 4096 characters of unpadded base64url UTF-8 JSON) and `signature` (64 bytes, unpadded base64url). Sign the UTF-8 string `bpp-attest:v1:<payload>` using the encoded payload verbatim. The JSON must contain `v: 1`, the challenge's `challenge_id` and `nonce`, the verified `account_id`, the key's `platform` and `version`, `verdict: "clean"`, integer `issued_at_ms` within five minutes of server time, and `scan_digest` as 64 lowercase hexadecimal characters.
+- For `apple_app_attest`, use the Apple key ID. Compute `clientDataHash` as SHA-256 of UTF-8 `bpp-ios-attest:v1:<challenge_id>:<nonce>:<account_id>`. Send `mode: "attest"` with `attestation_object` to register a key once, then `mode: "assert"` with `assertion` and a fresh challenge for each subsequent session. Encode CBOR bytes as base64 or unpadded base64url. The server verifies the App ID, binds the key to one account and requires each signed counter to increase.
+
+Shadow mode issues an unattested session for missing or rejected proofs. Enforcement returns `403 attestation_required` for a missing proof and `403 attestation_invalid` for a rejected proof. Discovery, inbox and resolve reject unattested sessions with `403 attestation_required` under enforcement, including sessions issued before rollout. Discovery then requires authentication even in optional mode. Push and poll routes also reject a presented unattested Ghost session. Polling still requires its dedicated `bppp1` token.
+
 Response `200`:
 
 ```json
 {
+  "attested": false,
   "session_token": "bppg1.<payload>.<signature>",
   "account_id": "account-local",
   "expires_at_ms": 1785671900000

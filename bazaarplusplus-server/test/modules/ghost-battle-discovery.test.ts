@@ -728,6 +728,7 @@ describe('POST /ghost-battles/session', () => {
       )
     ).toEqual({
       gameAccountId: 'legacy-uuid-acct',
+      attested: false,
       expiresAtMs: now + 12 * 60 * 60 * 1000
     });
 
@@ -760,6 +761,7 @@ describe('POST /ghost-battles/session', () => {
       )
     ).toEqual({
       gameAccountId: '9007199254740993',
+      attested: false,
       expiresAtMs: now + 12 * 60 * 60 * 1000
     });
   });

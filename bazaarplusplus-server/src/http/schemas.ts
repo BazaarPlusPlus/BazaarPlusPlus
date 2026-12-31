@@ -359,7 +359,48 @@ export const AccountBindResponse = z
   .meta({ id: 'AccountBindResponse' });
 export type AccountBindResponse = z.infer<typeof AccountBindResponse>;
 
-const LegacyGhostSessionRequest = z
+const challengeId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+export const AttestChallengeRequest = z.strictObject({
+  platform: headerToken.optional(),
+  version: identifier.optional()
+});
+export const AttestChallengeResponse = z.strictObject({
+  challenge_id: challengeId,
+  nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  expires_at_ms: unixMs,
+  server_time_ms: unixMs
+});
+const proofFields = {
+  challenge_id: challengeId,
+  key_id: z.string().min(1).max(128)
+};
+const appleFields = { ...proofFields, provider: z.literal('apple_app_attest') };
+export const ClientAttestation = z
+  .union([
+    z.strictObject({
+      ...proofFields,
+      provider: z.literal('ed25519'),
+      payload: z
+        .string()
+        .min(1)
+        .max(4096)
+        .regex(/^[A-Za-z0-9_-]+$/),
+      signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/)
+    }),
+    z.strictObject({
+      ...appleFields,
+      mode: z.literal('attest'),
+      attestation_object: z.string().min(1).max(32768)
+    }),
+    z.strictObject({
+      ...appleFields,
+      mode: z.literal('assert'),
+      assertion: z.string().min(1).max(4096)
+    })
+  ])
+  .meta({ id: 'ClientAttestation' });
+
+const LegacyGameClaim = z
   .strictObject({
     game_token: z.string().min(1).max(8192),
     game_account_id: identifier,
@@ -370,9 +411,9 @@ const LegacyGhostSessionRequest = z
     platform: headerToken,
     flavor: headerToken
   })
-  .meta({ id: 'LegacyGhostSessionRequest' });
+  .meta({ id: 'LegacyGameClaim' });
 
-const SdkGhostSessionRequest = z
+const SdkGameClaim = z
   .strictObject({
     game_token: z.string().min(1).max(8192),
     game_account_id: sdkInt64AccountId.meta({
@@ -385,14 +426,21 @@ const SdkGhostSessionRequest = z
     platform: headerToken.optional(),
     flavor: headerToken.optional()
   })
-  .meta({ id: 'SdkGhostSessionRequest' });
+  .meta({ id: 'SdkGameClaim' });
 
+const LegacyGhostSessionRequest = LegacyGameClaim.extend({
+  attestation: ClientAttestation.optional()
+}).meta({ id: 'LegacyGhostSessionRequest' });
+const SdkGhostSessionRequest = SdkGameClaim.extend({
+  attestation: ClientAttestation.optional()
+}).meta({ id: 'SdkGhostSessionRequest' });
 export const GhostSessionRequest = z
   .xor([LegacyGhostSessionRequest, SdkGhostSessionRequest])
   .meta({ id: 'GhostSessionRequest' });
 
 export const GhostSessionResponse = z
   .strictObject({
+    attested: z.boolean(),
     session_token: z.string().meta({
       description:
         'Stateless HMAC-signed Bearer token (`bppg1.…`) scoped to `account_id` for `GET /ghost-battles`, `GET /ghost-battles/inbox`, and `POST /ghost-battles/resolve`'
@@ -435,14 +483,14 @@ const pushRegistrationFields = {
 
 const LegacyPushRegisterRequest = z
   .strictObject({
-    ...LegacyGhostSessionRequest.shape,
+    ...LegacyGameClaim.shape,
     ...pushRegistrationFields
   })
   .meta({ id: 'LegacyPushRegisterRequest' });
 
 const SdkPushRegisterRequest = z
   .strictObject({
-    ...SdkGhostSessionRequest.shape,
+    ...SdkGameClaim.shape,
     ...pushRegistrationFields
   })
   .meta({ id: 'SdkPushRegisterRequest' });
@@ -473,11 +521,7 @@ const DevicePushRevokeRequest = z
   .meta({ id: 'DevicePushRevokeRequest' });
 
 export const PushRevokeRequest = z
-  .xor([
-    DevicePushRevokeRequest,
-    LegacyGhostSessionRequest,
-    SdkGhostSessionRequest
-  ])
+  .xor([DevicePushRevokeRequest, LegacyGameClaim, SdkGameClaim])
   .meta({ id: 'PushRevokeRequest' });
 
 const pushPollRegistrationFields = {
@@ -498,14 +542,14 @@ const pushPollRegistrationFields = {
 
 const LegacyPushPollRegisterRequest = z
   .strictObject({
-    ...LegacyGhostSessionRequest.shape,
+    ...LegacyGameClaim.shape,
     ...pushPollRegistrationFields
   })
   .meta({ id: 'LegacyPushPollRegisterRequest' });
 
 const SdkPushPollRegisterRequest = z
   .strictObject({
-    ...SdkGhostSessionRequest.shape,
+    ...SdkGameClaim.shape,
     ...pushPollRegistrationFields
   })
   .meta({ id: 'SdkPushPollRegisterRequest' });
@@ -551,11 +595,7 @@ const DevicePushPollRevokeRequest = z
   .meta({ id: 'DevicePushPollRevokeRequest' });
 
 export const PushPollRevokeRequest = z
-  .xor([
-    DevicePushPollRevokeRequest,
-    LegacyGhostSessionRequest,
-    SdkGhostSessionRequest
-  ])
+  .xor([DevicePushPollRevokeRequest, LegacyGameClaim, SdkGameClaim])
   .meta({ id: 'PushPollRevokeRequest' });
 
 export const GhostPollInboxQuery = z.strictObject({
