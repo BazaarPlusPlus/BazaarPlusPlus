@@ -83,6 +83,9 @@ class AppMetadataTests(unittest.TestCase):
         self.assertIs(info['LSSupportsGameMode'], True)
         self.assertIs(info['LSRequiresIPhoneOS'], True)
         self.assertNotIn('UIRequiresFullScreen', info)
+        self.assertEqual(info['UIInterfaceOrientation'], 'UIInterfaceOrientationLandscapeRight')
+        self.assertEqual(info['UISupportedInterfaceOrientations~ipad'][:2],
+                         ['UIInterfaceOrientationLandscapeRight', 'UIInterfaceOrientationLandscapeLeft'])
         self.assertEqual(info['UIRequiredDeviceCapabilities'], ['arm64', 'metal'])
         self.assertEqual(info['UILaunchScreen'], {})
         self.assertIs(info['CADisableMinimumFrameDurationOnPhone'], True)

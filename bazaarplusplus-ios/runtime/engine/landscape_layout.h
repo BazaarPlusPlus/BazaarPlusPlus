@@ -35,6 +35,10 @@ void resignActive(bool metal, Pause pause, Finish finish, Resign resign) {
     resign();
 }
 
+constexpr bool shouldRequestSplashLandscape(bool isPhone, bool isPortrait, bool transitioning) {
+    return isPhone && isPortrait && !transitioning;
+}
+
 constexpr int kMaxPortraitRecoveryAttempts = 2;
 
 constexpr bool shouldRequestLandscapeSceneGeometry(
@@ -188,6 +192,15 @@ inline bool shouldLockSceneOrientation(
     if (containerWidth < containerHeight) return false;
     if (sceneSide == 0 || sceneSide == 2) return false;
     return true;
+}
+
+// Control Center leaves the scene visible but inactive. Keep an existing phone
+// lock only while the live geometry still confirms landscape.
+inline bool keepInactiveLandscapeLock(
+    bool isPhone, bool wasLocked, double width, double height, int liveSide, bool unlockingForFlip
+) {
+    return isPhone && wasLocked && settledInLandscape(width, height, liveSide)
+        && shouldLockSceneOrientation(width, height, liveSide, unlockingForFlip);
 }
 
 // Returns the target wide sceneSide (1 or 3) if the physical device orientation corresponds

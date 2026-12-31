@@ -93,6 +93,25 @@ int main() {{
     auto tiltFromLL = bpp::computeLandscapeLayout(669.0, 951.0, 0, ll.lastWideSide, ll.quarterTurn);
     assert(tiltFromLL.quarterTurn == -1 && tiltFromLL.lastWideSide == 3);
 
+    // Only a portrait phone splash outside a rotation should intervene.
+    assert(bpp::shouldRequestSplashLandscape(true, true, false));
+    assert(!bpp::shouldRequestSplashLandscape(false, true, false));
+    assert(!bpp::shouldRequestSplashLandscape(true, false, false));
+    assert(!bpp::shouldRequestSplashLandscape(true, true, true));
+
+    // Control Center must not start a lock, freeze a fold, or interrupt a flip.
+    using bpp::keepInactiveLandscapeLock;
+    for (int side : {{1, 3}}) {{
+        assert(keepInactiveLandscapeLock(true, true, 932, 430, side, false));
+        assert(!keepInactiveLandscapeLock(false, true, 932, 430, side, false));
+        assert(!keepInactiveLandscapeLock(true, false, 932, 430, side, false));
+        assert(!keepInactiveLandscapeLock(true, true, 430, 932, side, false));
+        assert(!keepInactiveLandscapeLock(true, true, 932, 430, side, true));
+    }}
+    for (int side : {{-1, 0, 2}}) {{
+        assert(!keepInactiveLandscapeLock(true, true, 932, 430, side, false));
+    }}
+
     using bpp::shouldRequestLandscapeSceneGeometry;
     assert(shouldRequestLandscapeSceneGeometry(0, true, false, false, 0));
     assert(shouldRequestLandscapeSceneGeometry(0, true, false, false, 1));
@@ -228,6 +247,16 @@ int main() {{
             cpp.write_text(source)
             subprocess.run(['xcrun', 'clang++', '-std=c++17', str(cpp), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+    def test_splash_uses_legacy_orientation_before_ios_26(self):
+        host = (ROOT / 'app/Host/main.mm').read_text()
+        splash = host.split('- (void)sceneDidBecomeActive:', 1)[1].split('- (void)startUnity', 1)[0]
+        self.assertRegex(
+            splash,
+            r'if\s*\(@available\(iOS 26\.0, \*\)\)\s*\{\s*'
+            r'orientation = windowScene\.effectiveGeometry\.interfaceOrientation;\s*'
+            r'\}\s*else\s*\{[^{}]*orientation = windowScene\.interfaceOrientation;',
+        )
 
     def test_controller_wiring(self):
         src = CONTROLLER.read_text()
