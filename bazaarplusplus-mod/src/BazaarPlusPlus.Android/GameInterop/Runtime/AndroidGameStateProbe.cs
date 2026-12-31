@@ -20,6 +20,27 @@ internal sealed class AndroidGameStateProbe : IGameStateProbe
         }
     }
 
+    public static bool IsSpectatingOrFailClosed()
+    {
+        try
+        {
+            var current = AppState.CurrentState;
+            if (
+                current is { WasCollected: false }
+                && current.TryCast<StartTournamentSpectateAppState>() != null
+            )
+                return true;
+            var spectator = Services.TryGet<TournamentSpectatorService>(out _);
+            return spectator is { WasCollected: false }
+                && spectator != null
+                && spectator.IsSpectating;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     internal static bool IsSpectating(AppState? current)
     {
         try

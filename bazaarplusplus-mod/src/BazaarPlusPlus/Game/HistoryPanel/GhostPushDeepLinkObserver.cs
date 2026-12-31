@@ -18,6 +18,7 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
     private const int SignOutConfirmationPolls = 3;
     private static readonly float[] BackoffSeconds = [5f, 15f, 60f];
 
+    private readonly GameStateProbe _gameStateProbe = new();
     private IGhostPushPlatformBridge? _bridge;
     private GhostDeepLinkReplayController? _deepLinkController;
     private GhostPushRegistrationController? _registrationController;
@@ -108,31 +109,46 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         )
             return;
 
-        if (_scheduler == null || _reconcilingAccount)
+        if (_scheduler == null)
+            return;
+
+        // Always observe account changes even while a registration/reconcile request is in flight.
+        var readAccountOk = TryReadAccountId(out var currentAccount);
+        if (readAccountOk)
+        {
+            if (!string.IsNullOrEmpty(currentAccount))
+            {
+                _consecutiveCleanNullAccountReads = 0;
+                _lastConfirmedAccount = currentAccount;
+                _scheduler.ObserveAccount(currentAccount);
+            }
+            else if (_lastConfirmedAccount != null)
+            {
+                _consecutiveCleanNullAccountReads++;
+                if (_consecutiveCleanNullAccountReads >= SignOutConfirmationPolls)
+                    _scheduler.ObserveAccount(null);
+            }
+        }
+        else
+        {
+            _consecutiveCleanNullAccountReads = 0;
+        }
+
+        if (_reconcilingAccount || _scheduler.IsBusy)
             return;
         if (_scheduler.PendingDisable)
         {
-            TryReadAccountId(out var disableAccount);
-            _ = DriveRegistrationAsync(_scheduler, disableAccount, _cts.Token);
+            _ = DriveRegistrationAsync(
+                _scheduler,
+                readAccountOk ? currentAccount : null,
+                _cts.Token
+            );
             return;
         }
 
         // Ignore transient read exceptions so a temporary reflection hiccup never revokes a grant.
-        if (!TryReadAccountId(out var currentAccount))
+        if (!readAccountOk)
             return;
-
-        if (!string.IsNullOrEmpty(currentAccount))
-        {
-            _consecutiveCleanNullAccountReads = 0;
-            _lastConfirmedAccount = currentAccount;
-            _registrationController.ObserveAccount(currentAccount);
-        }
-        else if (_lastConfirmedAccount != null)
-        {
-            _consecutiveCleanNullAccountReads++;
-            if (_consecutiveCleanNullAccountReads >= SignOutConfirmationPolls)
-                _registrationController.ObserveAccount(null);
-        }
 
         var stored = _bridge.LoadStoredCredentials();
         if (stored != null)
@@ -327,20 +343,11 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
 
     private GhostDeepLinkReadiness ReadReadiness()
     {
-        var hasActiveRun = false;
-        try
-        {
-            hasActiveRun = TheBazaar.Data.HasActiveRun;
-        }
-        catch
-        {
-            hasActiveRun = true;
-        }
-
+        var inGameRun = _runContext?.IsInGameRun == true || IsLiveInGameRunOrSpectating();
         var lobbyActive = false;
         try
         {
-            lobbyActive = _lobbyActive?.Invoke() == true;
+            lobbyActive = _lobbyActive?.Invoke() == true && !global::SceneLoader.IsTransitioning;
         }
         catch
         {
@@ -350,13 +357,25 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
         var savedReplayActive = _savedReplays?.Invoke()?.HasSavedReplaySession == true;
         TryReadAccountId(out var accountId);
         return new GhostDeepLinkReadiness(
-            IsInGameRun: _runContext?.IsInGameRun == true,
-            HasActiveRun: hasActiveRun,
+            IsInGameRun: inGameRun,
             IsLobbyActive: lobbyActive,
             HasSavedReplaySession: savedReplayActive,
             IsFullRunReplayActive: FullRunReplayGuard.IsActive,
             AccountId: accountId
         );
+    }
+
+    private bool IsLiveInGameRunOrSpectating()
+    {
+        try
+        {
+            return _gameStateProbe.ComputeIsInGameRun()
+                || TournamentSpectateState.IsSpectatingOrFailClosed();
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private static bool TryReadAccountId(out string? accountId)

@@ -31,6 +31,7 @@ import com.bazaarplusplus.android.DevOverrides;
 import com.bazaarplusplus.android.R;
 import com.bazaarplusplus.android.diag.AppLog;
 import com.bazaarplusplus.android.game.GameSession;
+import com.bazaarplusplus.android.game.GhostPushBridge;
 import com.bazaarplusplus.android.game.InstalledGame;
 
 import java.util.ArrayList;
@@ -50,6 +51,8 @@ public final class LauncherActivity extends Activity implements LauncherSession.
     private PopupMenu menu;
     private Dialog dialog;
     private boolean devLoginStarted;
+    private boolean resumed;
+    private boolean autoLaunchCheckInFlight;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -62,9 +65,22 @@ public final class LauncherActivity extends Activity implements LauncherSession.
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         session.recheck(this);
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 
     @Override
@@ -93,8 +109,27 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         }
         if (!devLoginStarted && screen != null && !screen.busy && DevOverrides.loginRequested(this)) {
             devLoginStarted = true;
+            GhostPushBridge.clearPendingAutoLaunch();
             if (screen.primary == LauncherScreen.Action.PLAY) session.launch(this);
             else DevOverrides.rejectLogin(this, screen.status == null ? "check_failed" : screen.status.name());
+            return;
+        }
+        if (!devLoginStarted && screen != null && !screen.busy) {
+            if (screen.failure != null || screen.primary != LauncherScreen.Action.PLAY) {
+                GhostPushBridge.clearPendingAutoLaunch();
+            } else if (resumed && !autoLaunchCheckInFlight) {
+                autoLaunchCheckInFlight = true;
+                GhostPushBridge.consumePendingAutoLaunchAsync(shouldLaunch -> {
+                    autoLaunchCheckInFlight = false;
+                    if (shouldLaunch && resumed && !isFinishing() && !isDestroyed()) {
+                        LauncherScreen current = session.screen();
+                        if (current != null && !current.busy && current.failure == null
+                                && current.primary == LauncherScreen.Action.PLAY) {
+                            session.launch(this);
+                        }
+                    }
+                });
+            }
         }
     }
 
@@ -383,6 +418,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
     private void perform(LauncherScreen.Action action) {
         switch (action) {
             case PLAY:
+                GhostPushBridge.clearPendingAutoLaunch();
                 session.launch(this);
                 break;
             case INSTALL_FROM_PLAY:

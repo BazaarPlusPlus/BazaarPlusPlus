@@ -7,6 +7,7 @@ using BazaarPlusPlus.Game.DetailedPreview;
 using BazaarPlusPlus.Game.Haptics;
 using BazaarPlusPlus.Game.HeroPortraits;
 using BazaarPlusPlus.Game.HistoryPanel;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.ItemEnchantPreview;
 using BazaarPlusPlus.Game.LegendaryPosition;
 using BazaarPlusPlus.Game.NameOverride;
@@ -35,7 +36,9 @@ internal sealed record AndroidSettingsDockHooks(
     Action? RefreshNameOverride = null,
     Action? RefreshRankDisplay = null,
     Action<bool>? HapticFeedbackChanged = null,
-    Func<bool>? HapticFeedbackAvailable = null
+    Func<bool>? HapticFeedbackAvailable = null,
+    Func<GhostPushUiState>? GhostPushUiState = null,
+    Action<bool>? ToggleGhostPush = null
 );
 
 internal sealed record AndroidSettingsDockSettings(
@@ -232,6 +235,13 @@ internal static class AndroidSettingsDock
                 resolveHotkeyDisplay: null,
                 hooks.HistoryAvailable,
                 hooks.OpenHistory
+            )
+        );
+        registry.Register(
+            new GhostPushSettingsDockEntry(
+                hooks.GhostPushUiState
+                    ?? (() => BazaarPlusPlus.Game.HistoryPanel.Ghost.GhostPushUiState.Unavailable),
+                hooks.ToggleGhostPush ?? (_ => { })
             )
         );
         VoiceSubtitlesSettingsDockEntry.RegisterAll(registry);

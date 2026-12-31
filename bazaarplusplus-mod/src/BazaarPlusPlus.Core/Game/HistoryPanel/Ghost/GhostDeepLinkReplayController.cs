@@ -6,7 +6,6 @@ namespace BazaarPlusPlus.Game.HistoryPanel.Ghost;
 
 public readonly record struct GhostDeepLinkReadiness(
     bool IsInGameRun,
-    bool HasActiveRun,
     bool IsLobbyActive,
     bool HasSavedReplaySession,
     bool IsFullRunReplayActive,
@@ -17,7 +16,6 @@ public static class GhostDeepLinkGate
 {
     public static bool CanLaunch(GhostDeepLinkReadiness readiness) =>
         !readiness.IsInGameRun
-        && !readiness.HasActiveRun
         && readiness.IsLobbyActive
         && !readiness.HasSavedReplaySession
         && !readiness.IsFullRunReplayActive
@@ -36,33 +34,44 @@ public enum GhostDeepLinkOutcome
     ReplayRejected,
 }
 
+public enum GhostTapCommitValidity
+{
+    Valid = 0,
+    Invalidated = 1,
+    TransientlyUnavailable = 2,
+}
+
 public readonly struct GhostDeepLinkAttemptResult
 {
     private GhostDeepLinkAttemptResult(
         GhostDeepLinkOutcome outcome,
         string? localBattleId,
-        string? errorCode
+        string? errorCode,
+        bool isTerminal
     )
     {
         Outcome = outcome;
         LocalBattleId = localBattleId;
         ErrorCode = errorCode;
+        IsTerminal = isTerminal;
     }
 
     public GhostDeepLinkOutcome Outcome { get; }
     public string? LocalBattleId { get; }
     public string? ErrorCode { get; }
+    public bool IsTerminal { get; }
 
     public static GhostDeepLinkAttemptResult Of(
         GhostDeepLinkOutcome outcome,
         string? localBattleId = null,
-        string? errorCode = null
-    ) => new(outcome, localBattleId, errorCode);
+        string? errorCode = null,
+        bool isTerminal = false
+    ) => new(outcome, localBattleId, errorCode, isTerminal);
 }
 
 /// <summary>
 /// Coordinates Ghost notification deep-links into single-battle replay without ever interrupting an
-/// active or resumable run or triggering a full 200-row Ghost discovery sync.
+/// active gameplay session or triggering a full 200-row Ghost discovery sync.
 /// </summary>
 public sealed class GhostDeepLinkReplayController
 {
@@ -78,6 +87,7 @@ public sealed class GhostDeepLinkReplayController
     private readonly Func<GhostDeepLinkReadiness> _readinessProbe;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Action<string>? _onBattleImported;
+    private readonly Func<GhostTapCommitValidity>? _checkTapValidity;
     private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _processGate = new(1, 1);
 
@@ -92,7 +102,9 @@ public sealed class GhostDeepLinkReplayController
         Func<GhostDeepLinkReadiness> readinessProbe,
         Func<DateTimeOffset>? utcNow = null,
         Action<string>? onBattleImported = null,
-        Action? beforeReplay = null
+        Action? beforeReplay = null,
+        Func<bool>? isTapStillValid = null,
+        Func<GhostTapCommitValidity>? checkTapValidity = null
     )
     {
         _syncService = syncService ?? throw new ArgumentNullException(nameof(syncService));
@@ -103,6 +115,16 @@ public sealed class GhostDeepLinkReplayController
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _onBattleImported = onBattleImported;
         _beforeReplay = beforeReplay;
+        _checkTapValidity =
+            checkTapValidity
+            ?? (
+                isTapStillValid == null
+                    ? null
+                    : () =>
+                        isTapStillValid()
+                            ? GhostTapCommitValidity.Valid
+                            : GhostTapCommitValidity.Invalidated
+            );
     }
 
     public bool HasPendingLocator
@@ -114,12 +136,17 @@ public sealed class GhostDeepLinkReplayController
         }
     }
 
-    public bool EnqueueLocator(string? locator)
+    public bool EnqueueLocator(string? locator, DateTimeOffset? expiresAtUtc = null)
     {
         var trimmed = locator?.Trim();
         if (!GhostBattleSyncService.IsValidLocator(trimmed))
             return false;
         var now = _utcNow();
+        var defaultExpiry = now.Add(PendingLocatorTtl);
+        var effectiveExpiry =
+            expiresAtUtc.HasValue && expiresAtUtc.Value < defaultExpiry
+                ? expiresAtUtc.Value
+                : defaultExpiry;
         lock (_pendingLock)
         {
             if (
@@ -132,7 +159,7 @@ public sealed class GhostDeepLinkReplayController
                 && now - _lastLaunchedAtUtc < DuplicateLaunchWindow
             )
                 return false;
-            _pending = new PendingLocator(trimmed!, now.Add(PendingLocatorTtl));
+            _pending = new PendingLocator(trimmed!, effectiveExpiry);
         }
         return true;
     }
@@ -167,7 +194,10 @@ public sealed class GhostDeepLinkReplayController
             if (now >= current.ExpiresAtUtc)
             {
                 ClearIfMatches(current);
-                return GhostDeepLinkAttemptResult.Of(GhostDeepLinkOutcome.Expired);
+                return GhostDeepLinkAttemptResult.Of(
+                    GhostDeepLinkOutcome.Expired,
+                    isTerminal: true
+                );
             }
 
             if (now < current.NextAttemptAtUtc)
@@ -192,17 +222,44 @@ public sealed class GhostDeepLinkReplayController
 
             if (!resolved.Succeeded || string.IsNullOrEmpty(resolved.LocalBattleId))
             {
-                if (IsTerminalResolveFailure(resolved))
+                // Local shared-cooldown or local identity/auth warmup deferral did not send a
+                // resolve request; wait without burning transient network retry attempts.
+                if (
+                    string.Equals(
+                        resolved.Error,
+                        "ghost_sync_rate_limited",
+                        StringComparison.Ordinal
+                    )
+                    || string.Equals(
+                        resolved.Error,
+                        "player_account_id_unavailable",
+                        StringComparison.Ordinal
+                    )
+                    || string.Equals(
+                        resolved.Error,
+                        "game_auth_unavailable",
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    DeferWithoutConsumingAttempt(current, resolved.RetryAfterSeconds ?? 2);
+                    return GhostDeepLinkAttemptResult.Of(
+                        GhostDeepLinkOutcome.Deferred,
+                        errorCode: resolved.Error,
+                        isTerminal: false
+                    );
+                }
+                var terminal = IsTerminalResolveFailure(resolved);
+                if (terminal)
                     ClearIfMatches(current);
                 else
-                    RecordTransientFailure(current, resolved.RetryAfterSeconds);
+                    terminal = RecordTransientFailure(current, resolved.RetryAfterSeconds);
                 return GhostDeepLinkAttemptResult.Of(
                     GhostDeepLinkOutcome.ResolveFailed,
-                    errorCode: resolved.Error
+                    errorCode: resolved.Error,
+                    isTerminal: terminal
                 );
             }
-
-            _onBattleImported?.Invoke(resolved.LocalBattleId!);
 
             var download = await _syncService.DownloadReplayAsync(
                 resolved.LocalBattleId!,
@@ -216,14 +273,37 @@ public sealed class GhostDeepLinkReplayController
 
             if (!download.Succeeded || download.Payload == null)
             {
-                if (IsTerminalDownloadFailure(download))
+                if (
+                    string.Equals(
+                        download.Error,
+                        "player_account_id_unavailable",
+                        StringComparison.Ordinal
+                    )
+                    || string.Equals(
+                        download.Error,
+                        "game_auth_unavailable",
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    DeferWithoutConsumingAttempt(current, 2);
+                    return GhostDeepLinkAttemptResult.Of(
+                        GhostDeepLinkOutcome.Deferred,
+                        resolved.LocalBattleId,
+                        download.Error,
+                        isTerminal: false
+                    );
+                }
+                var terminal = IsTerminalDownloadFailure(download);
+                if (terminal)
                     ClearIfMatches(current);
                 else
-                    RecordTransientFailure(current, retryAfterSeconds: null);
+                    terminal = RecordTransientFailure(current, retryAfterSeconds: null);
                 return GhostDeepLinkAttemptResult.Of(
                     GhostDeepLinkOutcome.DownloadFailed,
                     resolved.LocalBattleId,
-                    download.Error
+                    download.Error,
+                    isTerminal: terminal
                 );
             }
 
@@ -237,33 +317,70 @@ public sealed class GhostDeepLinkReplayController
                 ClearIfMatches(current);
                 return GhostDeepLinkAttemptResult.Of(
                     GhostDeepLinkOutcome.Expired,
-                    resolved.LocalBattleId
+                    resolved.LocalBattleId,
+                    isTerminal: true
                 );
             }
 
+            if (_checkTapValidity != null)
+            {
+                var tapValidity = _checkTapValidity();
+                if (tapValidity == GhostTapCommitValidity.Invalidated)
+                {
+                    ClearIfMatches(current);
+                    return GhostDeepLinkAttemptResult.Of(
+                        GhostDeepLinkOutcome.AbortedUnsafeAtCommit,
+                        resolved.LocalBattleId,
+                        isTerminal: true
+                    );
+                }
+                if (tapValidity == GhostTapCommitValidity.TransientlyUnavailable)
+                {
+                    DeferWithoutConsumingAttempt(current, 2);
+                    return GhostDeepLinkAttemptResult.Of(
+                        GhostDeepLinkOutcome.AbortedUnsafeAtCommit,
+                        resolved.LocalBattleId,
+                        isTerminal: false
+                    );
+                }
+            }
+
             var commitReadiness = _readinessProbe();
+            var commitAccount = commitReadiness.AccountId?.Trim();
+            var initialAccount = initialReadiness.AccountId?.Trim();
+            var switchedAccount =
+                !string.IsNullOrEmpty(commitAccount)
+                && !string.Equals(commitAccount, initialAccount, StringComparison.Ordinal);
             var sameAccount = string.Equals(
-                commitReadiness.AccountId?.Trim(),
-                initialReadiness.AccountId?.Trim(),
+                commitAccount,
+                initialAccount,
                 StringComparison.Ordinal
             );
             if (!GhostDeepLinkGate.CanLaunch(commitReadiness) || !sameAccount)
             {
-                // Account switch drops the tap permanently; starting a run defers it safely until lobby.
-                if (!sameAccount)
+                // Confirmed account switch drops the tap permanently; transient unreadable account
+                // or starting a run defers it safely until lobby.
+                if (switchedAccount)
                     ClearIfMatches(current);
                 return GhostDeepLinkAttemptResult.Of(
                     GhostDeepLinkOutcome.AbortedUnsafeAtCommit,
-                    resolved.LocalBattleId
+                    resolved.LocalBattleId,
+                    isTerminal: switchedAccount
                 );
             }
 
             var commitRuntime = _replayRuntimeAccessor();
-            if (commitRuntime != null)
-                _beforeReplay?.Invoke();
+            if (commitRuntime == null || !commitRuntime.CanReplaySavedCombats(out _))
+            {
+                return GhostDeepLinkAttemptResult.Of(
+                    GhostDeepLinkOutcome.AbortedUnsafeAtCommit,
+                    resolved.LocalBattleId,
+                    isTerminal: false
+                );
+            }
+            _beforeReplay?.Invoke();
             if (
-                commitRuntime == null
-                || !commitRuntime.ReplayLoadedBattle(
+                !commitRuntime.ReplayLoadedBattle(
                     download.Payload.BattleManifest,
                     download.Payload.ReplayPayload,
                     recordVideo: false,
@@ -274,9 +391,12 @@ public sealed class GhostDeepLinkReplayController
                 ClearIfMatches(current);
                 return GhostDeepLinkAttemptResult.Of(
                     GhostDeepLinkOutcome.ReplayRejected,
-                    resolved.LocalBattleId
+                    resolved.LocalBattleId,
+                    isTerminal: true
                 );
             }
+
+            _onBattleImported?.Invoke(resolved.LocalBattleId!);
 
             lock (_pendingLock)
             {
@@ -287,7 +407,8 @@ public sealed class GhostDeepLinkReplayController
             }
             return GhostDeepLinkAttemptResult.Of(
                 GhostDeepLinkOutcome.Launched,
-                resolved.LocalBattleId
+                resolved.LocalBattleId,
+                isTerminal: true
             );
         }
         finally
@@ -313,18 +434,29 @@ public sealed class GhostDeepLinkReplayController
             StringComparison.Ordinal
         );
 
-    private void RecordTransientFailure(PendingLocator current, int? retryAfterSeconds)
+    private void DeferWithoutConsumingAttempt(PendingLocator current, int delaySeconds)
     {
         var now = _utcNow();
         lock (_pendingLock)
         {
             if (!ReferenceEquals(_pending, current))
                 return;
+            current.NextAttemptAtUtc = now.AddSeconds(Math.Max(1, delaySeconds));
+        }
+    }
+
+    private bool RecordTransientFailure(PendingLocator current, int? retryAfterSeconds)
+    {
+        var now = _utcNow();
+        lock (_pendingLock)
+        {
+            if (!ReferenceEquals(_pending, current))
+                return false;
             current.TransientFailureCount++;
             if (current.TransientFailureCount >= MaxTransientAttempts)
             {
                 _pending = null;
-                return;
+                return true;
             }
             var idx = Math.Min(
                 current.TransientFailureCount - 1,
@@ -332,6 +464,7 @@ public sealed class GhostDeepLinkReplayController
             );
             var delaySeconds = Math.Max(TransientBackoffSeconds[idx], retryAfterSeconds ?? 0);
             current.NextAttemptAtUtc = now.AddSeconds(delaySeconds);
+            return false;
         }
     }
 

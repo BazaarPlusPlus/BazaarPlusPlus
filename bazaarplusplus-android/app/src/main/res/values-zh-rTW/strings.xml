@@ -48,4 +48,9 @@
   <string name="app_update_title">BazaarPlusPlus v%1$s 已發布</string>
   <string name="app_update_message">適配遊戲版本 %1$s。</string>
   <string name="about_message">版本 %1$s · bazaarplusplus.com</string>
+
+  <string name="ghost_push_channel_name">幽靈戰報提醒</string>
+  <string name="ghost_push_channel_description">當其他玩家遭遇你的幽靈陣容時提醒你。</string>
+  <string name="ghost_push_notification_title">新的幽靈戰報</string>
+  <string name="ghost_push_notification_body">有玩家遭遇了你的幽靈陣容，點擊查看回放。</string>
 </resources>

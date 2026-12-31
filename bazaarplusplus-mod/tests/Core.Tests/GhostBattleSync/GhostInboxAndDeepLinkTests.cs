@@ -172,11 +172,11 @@ public sealed class GhostInboxAndDeepLinkTests
             Assert.Equal(ValidLocator, inbox.Items[0].Id);
             Assert.Equal(0, r2Downloads);
 
-            // 2. Deep-link controller defers while a run is active or resumable (Data.HasActiveRun).
+            // 2. Deep-link controller defers while the player is inside an active gameplay run
+            //    (resumable server runs shown on the Main Menu are allowed, matching SavedReplayPlayback).
             var runtime = new FakeSavedReplayRuntime();
             var readiness = new GhostDeepLinkReadiness(
-                IsInGameRun: false,
-                HasActiveRun: true,
+                IsInGameRun: true,
                 IsLobbyActive: true,
                 HasSavedReplaySession: false,
                 IsFullRunReplayActive: false,
@@ -217,11 +217,11 @@ public sealed class GhostInboxAndDeepLinkTests
             Assert.Equal(0, r2Downloads);
             Assert.Empty(runtime.LaunchedBattleIds);
 
-            // 3. Once lobby is clean and no active run exists, controller resolves, downloads the single
+            // 3. Once back in lobby outside an in-game run, controller resolves, downloads the single
             //    Bundle V6, extracts replay, and launches playback without ever touching /ghost-battles.
             readiness = readiness with
             {
-                HasActiveRun = false,
+                IsInGameRun = false,
             };
             var launched = await controller.TryProcessPendingAsync(CancellationToken.None);
             Assert.Equal(GhostDeepLinkOutcome.Launched, launched.Outcome);
@@ -288,7 +288,6 @@ public sealed class GhostInboxAndDeepLinkTests
         );
         var readiness = new GhostDeepLinkReadiness(
             IsInGameRun: false,
-            HasActiveRun: false,
             IsLobbyActive: true,
             HasSavedReplaySession: false,
             IsFullRunReplayActive: false,
@@ -404,7 +403,6 @@ public sealed class GhostInboxAndDeepLinkTests
         var now = new DateTimeOffset(2026, 8, 1, 0, 0, 0, TimeSpan.Zero);
         var readiness = new GhostDeepLinkReadiness(
             IsInGameRun: false,
-            HasActiveRun: false,
             IsLobbyActive: true,
             HasSavedReplaySession: false,
             IsFullRunReplayActive: false,
@@ -521,17 +519,31 @@ public sealed class GhostInboxAndDeepLinkTests
 
         var f1 = await controller.TryProcessPendingAsync(CancellationToken.None);
         Assert.Equal(GhostDeepLinkOutcome.ResolveFailed, f1.Outcome);
+        Assert.False(f1.IsTerminal);
         Assert.Equal(beforeResolves + 1, resolveCount);
 
         // Immediate poll inside backoff window is deferred without hitting the server.
         var backedOff = await controller.TryProcessPendingAsync(CancellationToken.None);
         Assert.Equal(GhostDeepLinkOutcome.Deferred, backedOff.Outcome);
+        Assert.False(backedOff.IsTerminal);
         Assert.Equal(beforeResolves + 1, resolveCount);
 
         now = now.AddSeconds(6);
-        await controller.TryProcessPendingAsync(CancellationToken.None);
+        var f2 = await controller.TryProcessPendingAsync(CancellationToken.None);
+        Assert.Equal(GhostDeepLinkOutcome.ResolveFailed, f2.Outcome);
+        Assert.False(f2.IsTerminal);
         now = now.AddSeconds(16);
-        await controller.TryProcessPendingAsync(CancellationToken.None);
+        var f3 = await controller.TryProcessPendingAsync(CancellationToken.None);
+        Assert.Equal(GhostDeepLinkOutcome.ResolveFailed, f3.Outcome);
+        Assert.True(f3.IsTerminal);
+        Assert.False(controller.HasPendingLocator);
+
+        // 5. EnqueueLocator honors an earlier host tap deadline and marks expiration terminal.
+        controller.EnqueueLocator("loc_expiry01234567890E", now.AddSeconds(30));
+        now = now.AddSeconds(31);
+        var expired = await controller.TryProcessPendingAsync(CancellationToken.None);
+        Assert.Equal(GhostDeepLinkOutcome.Expired, expired.Outcome);
+        Assert.True(expired.IsTerminal);
         Assert.False(controller.HasPendingLocator);
     }
 
@@ -1051,16 +1063,168 @@ public sealed class GhostInboxAndDeepLinkTests
             .Bytes;
     }
 
+    [Fact]
+    public async Task DeepLinkDefersWithoutClosingOrAckingWhenLiveStartRunOrRuntimeBlocksAtCommit()
+    {
+        var bundleBytes = BuildSealedGhostBundle(
+            BundleId,
+            "run-e2e-startrun-race",
+            UploaderAccountId,
+            LocalAccountId,
+            RemoteBattleId
+        );
+        var cachedInGameRun = false;
+        var liveStartRunOrTransitioning = false;
+        var rawLobbyActive = true;
+        var runtime = new FakeSavedReplayRuntime();
+        var now = new DateTimeOffset(2026, 8, 2, 12, 0, 0, TimeSpan.Zero);
+        var importedLocalIds = new List<string>();
+        var panels = new OverlayPanelHost(() => false);
+        using var history = panels.Register(
+            new OverlayPanelRegistration(
+                "history",
+                () => true,
+                _ => runtime.Events.Add("close"),
+                (_, _) => { }
+            )
+            {
+                SceneChangeClose = SceneChangeClosePolicy.OnlyWhenInCombat,
+            }
+        );
+        Assert.Equal(OverlayRequestOutcome.Executed, history.RequestOpen());
+
+        var resolveHit = 0;
+        var downloadHit = 0;
+        using var fixture = new GhostFixture(
+            request =>
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path == "/ghost-battles/session")
+                {
+                    var exp = DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeMilliseconds();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            $$"""{"session_token":"bppg1.sr.sig","account_id":"{{LocalAccountId}}","expires_at_ms":{{exp}}}"""
+                        ),
+                    };
+                }
+                if (path == "/ghost-battles/resolve")
+                {
+                    resolveHit++;
+                    // Second attempt: player starts spectating / another replay while resolve is in flight
+                    // (after pre-check passed, before commit runs).
+                    if (resolveHit == 2)
+                        runtime.CanReplay = false;
+                    var exp = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeMilliseconds();
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            $$"""
+                            {
+                              "battle": {
+                                "battle_id": "{{RemoteBattleId}}",
+                                "bundle_id": "{{BundleId}}",
+                                "recorded_at_ms": 1790380800000,
+                                "day": 10,
+                                "hour": 18,
+                                "result": "win",
+                                "winner_combatant_id": "Player",
+                                "is_final_battle": false,
+                                "player": {"account_id":"{{UploaderAccountId}}","display_name":"Challenger"},
+                                "opponent": {"account_id":"{{LocalAccountId}}"},
+                                "download_url": "https://r2.example/startrun.bundle",
+                                "download_expires_at_ms": {{exp}}
+                              }
+                            }
+                            """
+                        ),
+                    };
+                }
+                if (request.RequestUri.Host == "r2.example")
+                {
+                    downloadHit++;
+                    // Player clicked Continue while the bundle was downloading: cached RunContext is
+                    // still false and MainMenuScene is still active, but live AppState entered
+                    // StartRunAppState / SceneLoader.IsTransitioning became true.
+                    if (downloadHit == 1)
+                        liveStartRunOrTransitioning = true;
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent(bundleBytes),
+                    };
+                }
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            },
+            () => LocalAccountId,
+            () => new BppGameAuthSnapshot("game-tok", "Steam", "Paid")
+        );
+
+        var controller = new GhostDeepLinkReplayController(
+            fixture.Service,
+            () => runtime,
+            Path.Combine(fixture.Root, "CombatReplays"),
+            () =>
+                new GhostDeepLinkReadiness(
+                    IsInGameRun: cachedInGameRun || liveStartRunOrTransitioning,
+                    IsLobbyActive: rawLobbyActive && !liveStartRunOrTransitioning,
+                    HasSavedReplaySession: false,
+                    IsFullRunReplayActive: false,
+                    AccountId: LocalAccountId
+                ),
+            () => now,
+            importedLocalIds.Add,
+            panels.CloseOpenPanel
+        );
+        controller.EnqueueLocator(ValidLocator);
+
+        // 1. Live StartRun / SceneLoader transition mid-download aborts non-terminally without closing
+        //    the open panel, mutating imported selection, or ACKing/clearing the tap.
+        var abortedByLiveProbe = await controller.TryProcessPendingAsync(CancellationToken.None);
+        Assert.Equal(GhostDeepLinkOutcome.AbortedUnsafeAtCommit, abortedByLiveProbe.Outcome);
+        Assert.False(abortedByLiveProbe.IsTerminal);
+        Assert.True(controller.HasPendingLocator);
+        Assert.True(history.IsVisible);
+        Assert.Empty(runtime.Events);
+        Assert.Empty(runtime.LaunchedBattleIds);
+        Assert.Empty(importedLocalIds);
+
+        // 2. Runtime CanReplaySavedCombats flipping to false mid-download also aborts at commit
+        //    non-terminally without closing panels, mutating History selection, or ACKing the tap.
+        liveStartRunOrTransitioning = false;
+        var abortedByRuntimeAtCommit = await controller.TryProcessPendingAsync(
+            CancellationToken.None
+        );
+        Assert.Equal(GhostDeepLinkOutcome.AbortedUnsafeAtCommit, abortedByRuntimeAtCommit.Outcome);
+        Assert.False(abortedByRuntimeAtCommit.IsTerminal);
+        Assert.True(controller.HasPendingLocator);
+        Assert.True(history.IsVisible);
+        Assert.Empty(runtime.Events);
+        Assert.Empty(importedLocalIds);
+
+        // 3. Once back in a stable lobby with replay allowed, the deferred tap launches exactly once.
+        runtime.CanReplay = true;
+        var launched = await controller.TryProcessPendingAsync(CancellationToken.None);
+        Assert.Equal(GhostDeepLinkOutcome.Launched, launched.Outcome);
+        Assert.True(launched.IsTerminal);
+        Assert.False(controller.HasPendingLocator);
+        Assert.False(history.IsVisible);
+        Assert.Equal(["close", "launch"], runtime.Events);
+        Assert.Single(runtime.LaunchedBattleIds);
+        Assert.Single(importedLocalIds);
+    }
+
     private sealed class FakeSavedReplayRuntime : ISavedReplayRuntime
     {
         public List<string> LaunchedBattleIds { get; } = [];
         public CombatReplayPlaybackSource LastSource { get; private set; }
         public bool HasSavedReplaySession => false;
+        public bool CanReplay { get; set; } = true;
 
         public bool CanReplaySavedCombats(out string reason)
         {
-            reason = string.Empty;
-            return true;
+            reason = CanReplay ? string.Empty : "busy";
+            return CanReplay;
         }
 
         public bool CanReplaySavedBattle(string battleId, out string reason)
@@ -1555,6 +1719,326 @@ public sealed class GhostInboxAndDeepLinkTests
             }
             catch { }
             _cts.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task DeepLinkLaunchesAndVerifiesRealCorpusMessagePackPayload()
+    {
+        var dirCursor = new DirectoryInfo(AppContext.BaseDirectory);
+        string? corpusDir = null;
+        while (dirCursor != null)
+        {
+            var candidate = Path.Combine(
+                dirCursor.FullName,
+                "tests",
+                "CombatImpact.CorpusExport",
+                "corpus"
+            );
+            if (Directory.Exists(candidate))
+            {
+                corpusDir = candidate;
+                break;
+            }
+            dirCursor = dirCursor.Parent;
+        }
+        Assert.NotNull(corpusDir);
+
+        var corpusStore = new CombatReplayPayloadStore(corpusDir!);
+        var loaded = corpusStore.LoadDetailed("ghost-concert-hall-tempo-20260907");
+        Assert.Equal(
+            BazaarPlusPlus.Infrastructure.FileBackedPayloadLoadStatus.Loaded,
+            loaded.Status
+        );
+        Assert.NotNull(loaded.Payload);
+
+        var realPayload = loaded.Payload!;
+        var strictEvidence = new StrictMessagePackEvidence();
+        strictEvidence.VerifyReplay(realPayload);
+
+        const string localAccount = "900077";
+        const string challengerAccount = "800088";
+        const string bundleId = "01J00000000000000000009977";
+        const string remoteBattleId = "battle-real-mpack-01";
+        const string locator = "locRealMpack0123456789";
+
+        var runPayload = new RunPayloadV6
+        {
+            RunId = "run-real-mpack-01",
+            PlayerAccountId = challengerAccount,
+            ReplayableBattleIds = [remoteBattleId],
+            Battles =
+            [
+                new RunBattleV6
+                {
+                    BattleId = remoteBattleId,
+                    Facts = new BattleFactsV6
+                    {
+                        RecordedAtMs = 1_790_380_800_000,
+                        CombatKind = "PVPCombat",
+                        Day = 10,
+                        Hour = 18,
+                    },
+                    Participants = new BattleParticipantsV6
+                    {
+                        Player = new BattleParticipantV6 { AccountId = challengerAccount },
+                        Opponent = new BattleParticipantV6 { AccountId = localAccount },
+                    },
+                    Snapshots = new BattleCardSnapshotsV6
+                    {
+                        CardSets =
+                        [
+                            .. new[]
+                            {
+                                "player_hand",
+                                "player_skills",
+                                "opponent_hand",
+                                "opponent_skills",
+                            }.Select(label => new BattleCardSetV6
+                            {
+                                Label = label,
+                                Status = "Captured",
+                            }),
+                        ],
+                    },
+                    Replay = new BattleReplayV6
+                    {
+                        Version = realPayload.Version,
+                        SpawnMessageBytes = realPayload.SpawnMessageBytes,
+                        CombatMessageBytes = realPayload.CombatMessageBytes,
+                        DespawnMessageBytes = realPayload.DespawnMessageBytes,
+                        PlayerUnlockedHandSockets = 0x1F8,
+                        PlayerUnlockedStashSockets = 0x3FF,
+                    },
+                },
+            ],
+        };
+        var bundleBytes = BundleV6Codec
+            .Build(
+                new BundleBuildInputV6
+                {
+                    BundleId = bundleId,
+                    RunId = runPayload.RunId,
+                    PlayerAccountId = runPayload.PlayerAccountId,
+                    CreatedAtMs = 1_790_380_800_000,
+                    RunPayload = RunPayloadV6Codec.Encode(runPayload),
+                    Battles =
+                    [
+                        new BundleBattleProjectionV6
+                        {
+                            BattleId = remoteBattleId,
+                            RecordedAtMs = 1_790_380_800_000,
+                            Day = 10,
+                            Hour = 18,
+                            CombatKind = "PVPCombat",
+                            Result = "win",
+                            WinnerCombatantId = "Player",
+                            LoserCombatantId = "Opponent",
+                            Player = new BundleCombatantProjectionV6
+                            {
+                                AccountId = challengerAccount,
+                                DisplayName = "Challenger",
+                            },
+                            Opponent = new BundleCombatantProjectionV6 { AccountId = localAccount },
+                        },
+                    ],
+                }
+            )
+            .Bytes;
+
+        var tempDir = Path.Combine(
+            Path.GetTempPath(),
+            "bpp-real-mpack-" + Guid.NewGuid().ToString("N")
+        );
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var repo = new HistoryPanelRepository(Path.Combine(tempDir, "history.db"));
+            var replayDir = Path.Combine(tempDir, "replays");
+            var now = DateTimeOffset.UtcNow;
+
+            using var server = new LoopbackModApiServer(
+                (ctx, _) =>
+                {
+                    var path = ctx.Request.Url!.AbsolutePath;
+                    if (path == "/ghost-battles/session")
+                    {
+                        var exp = now.AddHours(1).ToUnixTimeMilliseconds();
+                        return LoopbackResponse.Json(
+                            200,
+                            $$"""{"session_token":"bppg1.real.sig","account_id":"{{localAccount}}","expires_at_ms":{{exp}}}"""
+                        );
+                    }
+                    if (path == "/ghost-battles/resolve")
+                    {
+                        var exp = now.AddMinutes(15).ToUnixTimeMilliseconds();
+                        var dl =
+                            $"{ctx.Request.Url.Scheme}://{ctx.Request.Url.Authority}/r2/real.bundle";
+                        return LoopbackResponse.Json(
+                            200,
+                            $$"""
+                            {
+                              "battle": {
+                                "battle_id": "{{remoteBattleId}}",
+                                "bundle_id": "{{bundleId}}",
+                                "recorded_at_ms": 1790380800000,
+                                "day": 10,
+                                "hour": 18,
+                                "result": "win",
+                                "winner_combatant_id": "Player",
+                                "is_final_battle": false,
+                                "player": {"account_id":"{{challengerAccount}}","display_name":"Challenger"},
+                                "opponent": {"account_id":"{{localAccount}}"},
+                                "download_url": "{{dl}}",
+                                "download_expires_at_ms": {{exp}}
+                              }
+                            }
+                            """
+                        );
+                    }
+                    if (path == "/r2/real.bundle")
+                        return LoopbackResponse.Binary(200, bundleBytes);
+                    return LoopbackResponse.Json(404, """{"error":{"code":"not_found"}}""");
+                }
+            );
+
+            using var modSession = ModApiSession.TryCreate(
+                server.BaseUrl,
+                "6.9.2",
+                "android",
+                "OnlineClient",
+                TimeSpan.FromSeconds(5)
+            )!;
+            var sync = new GhostBattleSyncService(
+                repo,
+                modSession,
+                () => localAccount,
+                strictEvidence,
+                _ => true,
+                () => BppGameAuthSnapshot.ForSdk("sdk-token")
+            );
+            var runtime = new CapturingReplayRuntime();
+            var controller = new GhostDeepLinkReplayController(
+                sync,
+                () => runtime,
+                replayDir,
+                () =>
+                    new GhostDeepLinkReadiness(
+                        IsInGameRun: false,
+                        IsLobbyActive: true,
+                        HasSavedReplaySession: false,
+                        IsFullRunReplayActive: false,
+                        AccountId: localAccount
+                    )
+            );
+
+            Assert.True(controller.EnqueueLocator(locator));
+            var outcome = await controller.TryProcessPendingAsync(CancellationToken.None);
+            Assert.Equal(GhostDeepLinkOutcome.Launched, outcome.Outcome);
+            Assert.NotNull(runtime.LastPayload);
+            Assert.Equal(realPayload.SpawnMessageBytes, runtime.LastPayload!.SpawnMessageBytes);
+            Assert.Equal(realPayload.CombatMessageBytes, runtime.LastPayload.CombatMessageBytes);
+            Assert.Equal(realPayload.DespawnMessageBytes, runtime.LastPayload.DespawnMessageBytes);
+            Assert.True(strictEvidence.VerifiedCount >= 1);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    private sealed class StrictMessagePackEvidence
+        : BazaarPlusPlus.Game.BundlePipeline.IPvpBattleEvidenceBinding
+    {
+        public int VerifiedCount { get; private set; }
+
+        public int CardEnumValue(
+            BazaarPlusPlus.Game.BundlePipeline.PvpCardEnum kind,
+            string name
+        ) => FakePvpBattleEvidence.Instance.CardEnumValue(kind, name);
+
+        public bool TryCardEnumName(
+            BazaarPlusPlus.Game.BundlePipeline.PvpCardEnum kind,
+            int value,
+            out string name
+        ) => FakePvpBattleEvidence.Instance.TryCardEnumName(kind, value, out name);
+
+        public void VerifyReplay(PvpReplayPayload payload)
+        {
+            VerifyOne(payload.SpawnMessageBytes, "spawn");
+            VerifyOne(payload.CombatMessageBytes, "combat");
+            VerifyOne(payload.DespawnMessageBytes, "despawn");
+            VerifiedCount++;
+        }
+
+        private static void VerifyOne(byte[] bytes, string part)
+        {
+            Assert.NotNull(bytes);
+            Assert.True(bytes.Length > 16, $"Expected real MessagePack bytes for {part}");
+            var reader = new MessagePack.MessagePackReader(
+                new System.Buffers.ReadOnlySequence<byte>(bytes)
+            );
+            reader.Skip();
+            Assert.True(reader.End, $"Trailing bytes found in {part}");
+        }
+    }
+
+    private sealed class CapturingReplayRuntime : ISavedReplayRuntime
+    {
+        public PvpReplayPayload? LastPayload { get; private set; }
+        public bool HasSavedReplaySession => false;
+        public bool HoldsPayloadLease => false;
+
+        public bool CanReplaySavedCombats(out string reason)
+        {
+            reason = string.Empty;
+            return true;
+        }
+
+        public bool CanReplaySavedBattle(string battleId, out string reason)
+        {
+            reason = string.Empty;
+            return true;
+        }
+
+        public Task<bool> ReplaySavedAsync(
+            string battleId,
+            bool recordVideo,
+            CancellationToken cancellationToken,
+            Func<bool>? canCommit = null
+        ) => Task.FromResult(false);
+
+        public bool ReplayLoadedBattle(
+            PvpBattleManifest battleManifest,
+            PvpReplayPayload payload,
+            bool recordVideo,
+            CombatReplayPlaybackSource source
+        )
+        {
+            LastPayload = payload;
+            return true;
+        }
+
+        public SavedBattleLoadOutcome TryLoadSavedBattle(
+            string battleId,
+            out PvpBattleManifest? manifest,
+            out PvpReplayPayload? payload
+        )
+        {
+            manifest = null;
+            payload = null;
+            return SavedBattleLoadOutcome.Missing;
+        }
+
+        public IDisposable AcquirePayloadMaintenance() => new DummyLease();
+
+        private sealed class DummyLease : IDisposable
+        {
+            public void Dispose() { }
         }
     }
 }

@@ -8,6 +8,8 @@ import java.io.File;
 import java.util.List;
 
 public final class DevOverrides {
+    public static final boolean ALLOW_DEBUG_GHOST_SIMULATION = false;
+
     private DevOverrides() {}
 
     public static File loginDirectory(Context context) {
@@ -34,6 +36,10 @@ public final class DevOverrides {
     }
 
     public static String gamePackage(Context context) {
+        return null;
+    }
+
+    public static String ghostPollOrigin(Context context) {
         return null;
     }
 }

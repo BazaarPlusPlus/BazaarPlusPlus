@@ -13,6 +13,8 @@ import java.util.List;
 
 /** The release source set omits these hooks so production builds cannot read development overrides. */
 public final class DevOverrides {
+    public static final boolean ALLOW_DEBUG_GHOST_SIMULATION = true;
+
     private DevOverrides() {}
 
     public static File loginDirectory(Context context) {
@@ -80,6 +82,13 @@ public final class DevOverrides {
 
     public static String gamePackage(Context context) {
         return read(context, "game-package");
+    }
+
+    /** Optional local loopback origin for debug ghost-poll simulation through {@code adb reverse}. */
+    public static String ghostPollOrigin(Context context) {
+        String port = read(context, "ghost-poll-port");
+        if (port == null || !port.matches("[0-9]{1,5}")) return null;
+        return "http://127.0.0.1:" + port;
     }
 
     private static String read(Context context, String name) {

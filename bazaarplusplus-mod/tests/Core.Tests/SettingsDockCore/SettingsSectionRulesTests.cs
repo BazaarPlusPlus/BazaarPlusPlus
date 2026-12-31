@@ -46,7 +46,7 @@ public sealed class SettingsSectionRulesTests
         true,
         false,
         true,
-        " (Allow notifications in iOS Settings)",
+        " (Allow notifications in system settings)",
         "（请在系统设置中允许通知）",
         "（請在系統設定中允許通知）"
     )]

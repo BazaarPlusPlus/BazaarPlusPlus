@@ -12,6 +12,7 @@ using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Infrastructure;
@@ -66,6 +67,7 @@ internal sealed class AndroidHostRuntime
     private Game.AndroidRenderScale? _renderScale;
     private Game.Screenshots.AndroidEndOfRunCapture? _endOfRunCapture;
     private TouchHistoryEntry? _historyPanel;
+    private AndroidGhostPushObserver? _ghostPushObserver;
     private AndroidOverlayPanels? _overlayPanels;
     private readonly AndroidCardTemplateIndex _templates = new();
     private readonly AndroidJitWarmup _warmup = new(AndroidJitWarmup.Paths);
@@ -260,6 +262,8 @@ internal sealed class AndroidHostRuntime
         if (_tickFrameStats != null)
             Guarded("frame_stats", _tickFrameStats);
         _interaction.Frame();
+        if (_ghostPushObserver != null)
+            Guarded("ghost_push", () => _ghostPushObserver?.Tick(Time.unscaledTime));
         LogHooksSummary();
     }
 
@@ -404,6 +408,8 @@ internal sealed class AndroidHostRuntime
 
     private void StopHistory()
     {
+        _ghostPushObserver?.Dispose();
+        _ghostPushObserver = null;
         _historyPanel?.Dispose();
         _historyPanel = null;
     }
@@ -590,7 +596,11 @@ internal sealed class AndroidHostRuntime
                             ),
                         HapticFeedbackChanged: enabled =>
                             Guarded("haptics_toggle", () => _haptics?.OnSettingsToggled(enabled)),
-                        HapticFeedbackAvailable: () => _haptics?.IsAvailable == true
+                        HapticFeedbackAvailable: () => _haptics?.IsAvailable == true,
+                        GhostPushUiState: () =>
+                            _ghostPushObserver?.ReadUiState() ?? GhostPushUiState.Unavailable,
+                        ToggleGhostPush: enabled =>
+                            Guarded("ghost_push_toggle", () => _ghostPushObserver?.Toggle(enabled))
                     )
                 );
                 panels.SetTooltipPreview(previewSwitches.Collapse);
@@ -634,6 +644,8 @@ internal sealed class AndroidHostRuntime
                 panels.SetTooltipPreview(null);
                 _touchUi?.Dispose();
                 _touchUi = null;
+                _ghostPushObserver?.Dispose();
+                _ghostPushObserver = null;
                 _historyPanel?.Dispose();
                 _historyPanel = null;
                 StopReplay();
@@ -685,25 +697,46 @@ internal sealed class AndroidHostRuntime
                     _fullRunReplay.Active
                     && (AndroidNativeHud.IsInspectingCard || AndroidNativeHud.HasPopup);
                 _overlayPanels.CollapseReplayDrawer = _fullRunReplay.TryCollapseDrawer;
+                var dependencies = composition.CreateHistoryDependencies(
+                    () => _replayRuntime?.SavedReplays,
+                    _templates.Contains,
+                    _fullRunReplay.StartAsync
+                );
                 _historyPanel = new TouchHistoryEntry(
                     new TouchHistoryData(
-                        composition.CreateHistoryDependencies(
-                            () => _replayRuntime?.SavedReplays,
-                            _templates.Contains,
-                            _fullRunReplay.StartAsync
-                        ),
+                        dependencies,
                         () => _replayRuntime?.SavedReplays,
                         AndroidLobbyScene.IsActive,
                         _templates,
                         composition.Supporters
                     )
                 );
+                if (dependencies.GhostSyncService != null)
+                {
+                    Guarded(
+                        "ghost_push_start",
+                        () =>
+                            _ghostPushObserver = new AndroidGhostPushObserver(
+                                new AndroidGhostPushBridge(),
+                                dependencies.GhostSyncService,
+                                composition.RunContext,
+                                () => _replayRuntime?.SavedReplays,
+                                () => _fullRunReplay?.Active == true,
+                                AndroidLobbyScene.IsActive,
+                                composition.CombatReplayDirectory,
+                                () => _historyPanel?.Close("ghost_replay"),
+                                id => _historyPanel?.TrackImportedGhostBattle(id)
+                            )
+                    );
+                }
                 BppLog.InfoEvent(
                     new BppLogEvent(BppLogFeatureScope.Android, "android.history.composed")
                 );
             },
             () =>
             {
+                _ghostPushObserver?.Dispose();
+                _ghostPushObserver = null;
                 _historyPanel?.Dispose();
                 _historyPanel = null;
                 StopReplay();

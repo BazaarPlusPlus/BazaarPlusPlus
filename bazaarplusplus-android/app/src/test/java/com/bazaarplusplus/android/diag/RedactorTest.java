@@ -42,6 +42,22 @@ public class RedactorTest {
     }
 
     @Test
+    public void removesGhostPollCredentialsAndCursors() {
+        String pollToken = "bppp1.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+        String cursor = "p1.42.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+        assertGone(pollToken, "poll failed with " + pollToken);
+        assertGone(cursor, "GET /ghost-battles/inbox/poll?after=" + cursor + "&limit=20");
+        assertGone("revokesecret1234567890", "{\"revoke_secret\":\"revokesecret1234567890\"}");
+        assertGone("iAndroidInstall00001", "installation_id=iAndroidInstall00001");
+        assertGone("loc1234567890123456789", "locator=loc1234567890123456789");
+        String peek = "{\"tap_id\":\"tap_secret_123456\",\"id\":\"loc1234567890123456789\",\"account_id\":\"acct-9\",\"generation\":\"gen0123456789abcdefghi\"}";
+        assertGone("tap_secret_123456", peek);
+        assertGone("loc1234567890123456789", peek);
+        assertGone("acct-9", peek);
+        assertGone("gen0123456789abcdefghi", peek);
+    }
+
+    @Test
     public void keepsWhatDiagnosticsNeed() {
         String line = "interop sha256 5777e4d7d4a39579edb3cceb0541a7a08f3bf02d0521f7405a0064189c365fb9 "
                 + "game 1.0.12825 (12825) processId 4242 /storage/emulated/0/Android/data/x/files";
