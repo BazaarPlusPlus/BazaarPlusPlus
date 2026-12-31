@@ -109,6 +109,14 @@ limit = 60
 period = 60
 
 [[ratelimits]]
+name = "WEB_READ_RATE_LIMITER"
+namespace_id = "1010"
+
+[ratelimits.simple]
+limit = 60
+period = 60
+
+[[ratelimits]]
 name = "PUSH_RATE_LIMITER"
 namespace_id = "1008"
 

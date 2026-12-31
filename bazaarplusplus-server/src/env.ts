@@ -8,6 +8,7 @@ export interface Env {
   ACCOUNT_RATE_LIMITER: RateLimit;
   LOGIN_EMAIL_RATE_LIMITER: RateLimit;
   SHARED_REVIEW_RATE_LIMITER: RateLimit;
+  WEB_READ_RATE_LIMITER: RateLimit;
   PUSH_RATE_LIMITER: RateLimit;
   GHOST_INBOX_RATE_LIMITER: RateLimit;
   PUBLIC_DOCS_ENABLED?: string;

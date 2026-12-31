@@ -12,7 +12,7 @@ import {
   REVIEW_SHARE_TTL_MS,
   REVIEW_PAYLOAD_MAX_BYTES
 } from '../../src/limits';
-import { sha256Hex } from '../../src/modules/account-crypto';
+import { hashPassword, sha256Hex } from '../../src/modules/account-crypto';
 import { handleWebApiRequest } from '../../src/modules/web-account-api';
 
 import { seedBundleBacklog } from '../fixtures/backlog';
@@ -296,6 +296,37 @@ describe('POST /internal/reviews/batch validation', () => {
     expect(await storedReviews()).toEqual([]);
   });
 
+  test('cancels oversized review batches before parsing or writing', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          controller.enqueue(new Uint8Array(18 * 1024 * 1024));
+          controller.enqueue(new Uint8Array([1]));
+        },
+        pull(controller) {
+          controller.close();
+        },
+        cancel
+      },
+      { highWaterMark: 0 }
+    );
+    const response = await worker.fetch(
+      new Request(MOD_ORIGIN + '/internal/reviews/batch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.REVIEW_INGEST_TOKEN}`,
+          'Content-Type': 'application/json'
+        },
+        body
+      }),
+      env
+    );
+    expect(response.status).toBe(400);
+    expect(cancel).toHaveBeenCalled();
+    expect(await storedReviews()).toEqual([]);
+  });
+
   test('one invalid item rejects the whole batch', async () => {
     const response = await push({
       reviews: [await review(), await review({ run_id: 'run-b', hero: '' })]
@@ -430,10 +461,20 @@ describe('owner reviews and public Share IDs', () => {
     ]);
   }
 
+  function ownerBindings(): Env {
+    const allow = { limit: async () => ({ success: true }) };
+    return {
+      ...env,
+      ACCOUNT_RATE_LIMITER: allow,
+      WEB_READ_RATE_LIMITER: allow,
+      LOGIN_EMAIL_RATE_LIMITER: allow
+    };
+  }
+
   function accountGet(
     path: string,
     session?: string,
-    bindings: Env = env
+    bindings: Env = ownerBindings()
   ): Promise<Response> {
     return handleWebApiRequest(
       new Request(`${SITE_ORIGIN}${path}`, {
@@ -459,7 +500,7 @@ describe('owner reviews and public Share IDs', () => {
           ...(session && { Cookie: `__Host-bpp_session=${session}` })
         }
       }),
-      env
+      ownerBindings()
     );
   }
 
@@ -726,6 +767,80 @@ describe('owner reviews and public Share IDs', () => {
   test.each(['t1', 't2'])('public reviews require %s', (field) => {
     const { [field as 't1' | 't2']: _, ...payload } = PAYLOAD;
     expect(PublicReviewPayload.safeParse(payload).success).toBe(false);
+  });
+
+  test.each(['payload', 'review'])(
+    'limits private %s reads by account',
+    async (suffix) => {
+      await seedRecord();
+      const limit = vi.fn(async () => ({ success: false }));
+      const response = await accountGet(
+        `/api/runs/${RUN_ID}/${suffix}`,
+        OWNER,
+        { ...env, WEB_READ_RATE_LIMITER: { limit } }
+      );
+      expect(response.status).toBe(429);
+      expect(limit).toHaveBeenCalledWith({ key: 'review-owner' });
+    }
+  );
+
+  function ownerPost(path: string, body: Record<string, string>) {
+    return handleWebApiRequest(
+      new Request(SITE_ORIGIN + path, {
+        method: 'POST',
+        headers: {
+          Origin: SITE_ORIGIN,
+          Cookie: `__Host-bpp_session=${OWNER}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      }),
+      ownerBindings()
+    );
+  }
+
+  test('unlink and verified re-link rotate a share for the next owner', async () => {
+    await seedRecord();
+    await push({ reviews: [await review()] });
+    const first = await (await mint(OWNER)).json<{ shareId: string }>();
+    expect((await ownerPost('/api/unlink', {})).status).toBe(200);
+    await env.DB.prepare(
+      "UPDATE bpp_accounts SET game_account_id='game-owner',linked_at_ms=42 WHERE account_id='review-stranger'"
+    ).run();
+    const second = await (await mint(STRANGER)).json<{ shareId: string }>();
+    expect(second.shareId).not.toEqual(first.shareId);
+    expect((await shared(first.shareId)).status).toBe(404);
+    expect((await shared(second.shareId)).status).toBe(200);
+    expect(await (await mint(STRANGER)).json()).toEqual(second);
+  });
+
+  test('account deletion revokes the public URL and removes both achievement tables’ owner rows', async () => {
+    await seedRecord();
+    const password = 'deletion password';
+    await env.DB.prepare(
+      "UPDATE bpp_accounts SET password_hash=?1 WHERE account_id='review-owner'"
+    )
+      .bind(await hashPassword(password))
+      .run();
+    await push({ reviews: [await review()] });
+    expect((await get(RUN_ID, OWNER)).status).toBe(200);
+    const { shareId } = await (await mint(OWNER)).json<{ shareId: string }>();
+    expect((await shared(shareId)).status).toBe(200);
+    const counts = () =>
+      Promise.all(
+        ['account_review_achievements', 'account_review_achievement_runs'].map(
+          (table) =>
+            env.REVIEWS_DB.prepare(
+              `SELECT COUNT(*) AS n FROM ${table} WHERE account_id='review-owner'`
+            ).first('n')
+        )
+      );
+    expect(await counts()).toEqual([3, 1]);
+    expect((await ownerPost('/api/account/delete', { password })).status).toBe(
+      200
+    );
+    expect(await counts()).toEqual([0, 0]);
+    expect((await shared(shareId)).status).toBe(404);
   });
 
   test('sharing requires a same-origin request, a signed-in owner and an existing review', async () => {

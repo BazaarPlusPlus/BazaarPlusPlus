@@ -2,7 +2,7 @@ import { validIdentifier } from '../bundle/manifest';
 import { RUN_CONTENT_TYPE } from '../bundle/prefix';
 import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
-import { jsonError, jsonResponse } from '../http/json';
+import { jsonError, jsonResponse, readBoundedText } from '../http/json';
 import {
   clientRateLimitKey,
   enforceAccountRateLimit,
@@ -33,7 +33,7 @@ import {
   WEB_SESSION_TTL_MS
 } from './account-crypto';
 import { renderVerificationEmail, sendAccountEmail } from './account-email';
-import { readJsonObject, requireCodeSecret } from './account-service';
+import { requireCodeSecret } from './account-service';
 import { isLegacyUuid } from './game-account-verifier';
 import { buildRevokePushStatementsForWebAccount } from './ghost-push';
 import {
@@ -207,16 +207,25 @@ async function newSession(
   return { cookie: buildSessionCookie(token), statement };
 }
 
-async function readOptionalJsonObject(
-  request: Request
+const MAX_JSON_BODY_BYTES = 16 * 1024;
+
+async function readOptionalJsonObject(request: Request) {
+  return readJsonObject(request, true);
+}
+
+async function readJsonObject(
+  request: Request,
+  optional = false
 ): Promise<Record<string, unknown>> {
-  let text: string;
-  try {
-    text = await request.text();
-  } catch {
-    throw apiError('invalid_body', 'Request body is not valid JSON');
+  const text = await readBoundedText(request, MAX_JSON_BODY_BYTES);
+  if (optional && text === '') return {};
+  if (
+    request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !==
+    'application/json'
+  ) {
+    throw apiError('invalid_body', 'Request body must be JSON');
   }
-  if (text.trim() === '') return {};
+  if (optional && text.trim() === '') return {};
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -357,19 +366,6 @@ async function sendEmailChallenge(
   purpose: EmailPurpose
 ): Promise<void> {
   const now = Date.now();
-  let recentSends: { count: number } | null;
-  try {
-    recentSends = await env.DB.prepare(
-      `SELECT COUNT(*) AS count FROM bpp_email_challenges
-       WHERE email = ?1 AND created_at_ms >= ?2`
-    )
-      .bind(email, now - HOURLY_WINDOW_MS)
-      .first();
-  } catch {
-    throw apiError('storage_unavailable', 'Account storage is unavailable');
-  }
-  if ((recentSends?.count ?? 0) >= HOURLY_EMAIL_SEND_LIMIT) return;
-
   const challengeId = crypto.randomUUID();
   const code = generateSixDigitCode();
   const codeHmac = await hmacVerificationCode(
@@ -380,10 +376,14 @@ async function sendEmailChallenge(
     code
   );
   try {
-    await env.DB.prepare(
+    const result = await env.DB.prepare(
       `INSERT INTO bpp_email_challenges (
         challenge_id, purpose, email, code_hmac, attempts, created_at_ms, expires_at_ms
-      ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)`
+      ) SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6
+      WHERE (SELECT COUNT(*) FROM bpp_email_challenges
+             WHERE email = ?3 AND created_at_ms >= ?7) < ?8
+        AND NOT EXISTS (SELECT 1 FROM bpp_email_challenges
+             WHERE email = ?3 AND purpose = ?2 AND created_at_ms > ?9)`
     )
       .bind(
         challengeId,
@@ -391,9 +391,13 @@ async function sendEmailChallenge(
         email,
         codeHmac,
         now,
-        now + VERIFICATION_CODE_TTL_MS
+        now + VERIFICATION_CODE_TTL_MS,
+        now - HOURLY_WINDOW_MS,
+        HOURLY_EMAIL_SEND_LIMIT,
+        now - 60_000
       )
       .run();
+    if (result.meta.changes === 0) return;
   } catch {
     throw apiError('storage_unavailable', 'Failed to store email challenge');
   }
@@ -417,9 +421,6 @@ async function sendEmailChallenge(
 interface EmailChallengeRow {
   challenge_id: string;
   code_hmac: string;
-  attempts: number;
-  expires_at_ms: number;
-  consumed_at_ms: number | null;
 }
 
 interface VerifiedChallenge {
@@ -429,10 +430,8 @@ interface VerifiedChallenge {
   readonly guardBindings: readonly [string, number];
 }
 
-// Checks the code against the newest challenge for the email and purpose, or
-// throws invalid_verification_code; a wrong code costs one of five attempts.
-// The challenge is consumed only by the caller's batch, together with the change
-// it authorizes, so a failed write leaves the code usable for a retry.
+// Reserve an attempt before comparing the code. Consumption still commits
+// together with the account change, so a failed batch can retry within budget.
 async function verifyEmailChallenge(
   env: Env,
   secret: string,
@@ -441,28 +440,28 @@ async function verifyEmailChallenge(
   code: string,
   now: number
 ): Promise<VerifiedChallenge> {
+  await enforceRateLimit(
+    env.LOGIN_EMAIL_RATE_LIMITER,
+    `otp-confirm:${purpose}:${email}`
+  );
   let challenge: EmailChallengeRow | null;
   try {
     challenge = await env.DB.prepare(
-      `SELECT challenge_id, code_hmac, attempts, expires_at_ms, consumed_at_ms
-       FROM bpp_email_challenges
-       WHERE email = ?1 AND purpose = ?2
-       ORDER BY created_at_ms DESC
-       LIMIT 1`
+      `UPDATE bpp_email_challenges SET attempts = attempts + 1
+       WHERE challenge_id = (
+         SELECT challenge_id FROM bpp_email_challenges
+         WHERE email = ?1 AND purpose = ?2
+         ORDER BY created_at_ms DESC LIMIT 1
+       )
+       AND consumed_at_ms IS NULL AND expires_at_ms >= ?3 AND attempts < ?4
+       RETURNING challenge_id, code_hmac`
     )
-      .bind(email, purpose)
+      .bind(email, purpose, now, VERIFICATION_CODE_MAX_ATTEMPTS)
       .first<EmailChallengeRow>();
   } catch {
     throw apiError('storage_unavailable', 'Account storage is unavailable');
   }
-  if (
-    challenge === null ||
-    challenge.consumed_at_ms !== null ||
-    challenge.expires_at_ms < now ||
-    challenge.attempts >= VERIFICATION_CODE_MAX_ATTEMPTS
-  ) {
-    throw invalidVerificationCode();
-  }
+  if (challenge === null) throw invalidVerificationCode();
 
   const expected = await hmacVerificationCode(
     secret,
@@ -472,17 +471,6 @@ async function verifyEmailChallenge(
     code
   );
   if (!constantTimeHexEquals(expected, challenge.code_hmac)) {
-    try {
-      await env.DB.prepare(
-        `UPDATE bpp_email_challenges
-         SET attempts = attempts + 1
-         WHERE challenge_id = ?1 AND consumed_at_ms IS NULL AND attempts < ?2`
-      )
-        .bind(challenge.challenge_id, VERIFICATION_CODE_MAX_ATTEMPTS)
-        .run();
-    } catch {
-      throw apiError('storage_unavailable', 'Account storage is unavailable');
-    }
     throw invalidVerificationCode();
   }
 
@@ -492,7 +480,7 @@ async function verifyEmailChallenge(
        SET consumed_at_ms = ?1
        WHERE challenge_id = ?2
          AND consumed_at_ms IS NULL
-         AND attempts < ?3
+         AND attempts <= ?3
          AND expires_at_ms >= ?1`
     ).bind(now, challenge.challenge_id, VERIFICATION_CODE_MAX_ATTEMPTS),
     consumedGuard: `EXISTS (
@@ -704,6 +692,7 @@ async function handleLogout(
   env: Env,
   requestId: string
 ): Promise<Response> {
+  await enforceAccountRateLimit(request, env);
   const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
   const token = readSessionCookie(request);
   if (token !== null) {
@@ -733,10 +722,17 @@ async function handleLogout(
         );
       }
     }
-    await env.DB.prepare(`DELETE FROM bpp_web_sessions WHERE session_hash = ?1`)
-      .bind(sessionHash)
-      .run()
-      .catch(() => undefined);
+    try {
+      await env.DB.prepare(
+        `DELETE FROM bpp_web_sessions WHERE session_hash = ?1`
+      )
+        .bind(sessionHash)
+        .run();
+    } catch {
+      throw apiError('storage_unavailable', 'Failed to revoke session', {
+        headers: { 'Set-Cookie': buildSessionCookie(null) }
+      });
+    }
   }
   return ok(requestId, { 'Set-Cookie': buildSessionCookie(null) });
 }
@@ -931,6 +927,7 @@ async function handleGetRunPayload(
   runId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
+  await enforceRateLimit(env.WEB_READ_RATE_LIMITER, session.accountId);
   const row = await findOwnedRun(env.DB, session, runId);
   let object: R2ObjectBody | null;
   try {
@@ -960,6 +957,7 @@ async function handleGetRunReview(
   runId: string
 ): Promise<Response> {
   const session = await authenticateWebSession(request, env.DB);
+  await enforceRateLimit(env.WEB_READ_RATE_LIMITER, session.accountId);
   await findOwnedRun(env.DB, session, runId);
   const review = await loadRunReview(env.REVIEWS_DB, runId);
   if (review === null) throw apiError('not_found', 'Run review not found');
@@ -977,6 +975,7 @@ async function handleShareRunReview(
   requestId: string,
   runId: string
 ): Promise<Response> {
+  await enforceAccountRateLimit(request, env);
   const session = await authenticateWebSession(request, env.DB);
   const record = await findOwnedRun(env.DB, session, runId, true);
   const share = await mintReviewShare(
@@ -1084,6 +1083,7 @@ async function handleUnlink(
   env: Env,
   requestId: string
 ): Promise<Response> {
+  await enforceAccountRateLimit(request, env);
   const session = await authenticateWebSession(request, env.DB);
   const guard = readExpectedSessionGuard(await readOptionalJsonObject(request));
   assertExpectedSession(session, guard);
@@ -1184,6 +1184,10 @@ async function handleDeleteAccount(
   const guard = readExpectedSessionGuard(body);
   assertExpectedSession(session, guard);
   const password = readPassword(body);
+  await enforceRateLimit(
+    env.LOGIN_EMAIL_RATE_LIMITER,
+    `delete:${session.email}`
+  );
   const account = await findAccountByEmail(env.DB, session.email);
   if (
     account === null ||
@@ -1253,6 +1257,27 @@ async function handleDeleteAccount(
     (results.at(-1)?.meta?.changes ?? 0) < 1
   ) {
     throw apiError('account_mismatch', 'Account link state has changed');
+  }
+  try {
+    await env.REVIEWS_DB.batch([
+      env.REVIEWS_DB.prepare(
+        'DELETE FROM review_shares WHERE owner_account_id = ?1'
+      ).bind(session.accountId),
+      env.REVIEWS_DB.prepare(
+        'DELETE FROM account_review_achievements WHERE account_id = ?1'
+      ).bind(session.accountId),
+      env.REVIEWS_DB.prepare(
+        'DELETE FROM account_review_achievement_runs WHERE account_id = ?1'
+      ).bind(session.accountId)
+    ]);
+  } catch {
+    throw apiError(
+      'storage_unavailable',
+      'Failed to delete account review data',
+      {
+        headers: { 'Set-Cookie': buildSessionCookie(null) }
+      }
+    );
   }
   return ok(requestId, { 'Set-Cookie': buildSessionCookie(null) });
 }
