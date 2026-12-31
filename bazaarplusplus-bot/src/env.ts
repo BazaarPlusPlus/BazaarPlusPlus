@@ -15,6 +15,8 @@ export type Job = AtMessageJob | GroupMembershipJob;
 export interface WebhookEnv {
   QQ_BOT_APP_ID: string;
   QQ_BOT_APP_SECRET: string;
+  WEBHOOK_RATE_LIMITER: RateLimit;
+  WEBHOOK_CHALLENGE_RATE_LIMITER: RateLimit;
   JOBS: Queue<Job>;
 }
 export interface Env {
