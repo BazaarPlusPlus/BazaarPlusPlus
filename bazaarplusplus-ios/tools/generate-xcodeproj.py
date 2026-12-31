@@ -56,8 +56,26 @@ def generate():
     # Compile the full-resolution master through the standard iOS icon catalog.
     assets = file('../build/app-icon/Assets.xcassets', 'folder.assetcatalog')
     privacy = file('Resources/PrivacyInfo.xcprivacy', 'text.xml')
+    localizations = ['en', 'zh-Hans', 'zh-Hant']
+    localized_strings = add(
+        'variant:Localizable.strings',
+        'PBXVariantGroup',
+        name='Localizable.strings',
+        children=[
+            add(
+                f'file:Resources/{lang}.lproj/Localizable.strings',
+                'PBXFileReference',
+                name=lang,
+                path=f'Resources/{lang}.lproj/Localizable.strings',
+                lastKnownFileType='text.plist.strings',
+                sourceTree='SOURCE_ROOT',
+            )
+            for lang in localizations
+        ],
+        sourceTree='<group>',
+    )
     resources = add('resources', 'PBXResourcesBuildPhase', buildActionMask=2147483647,
-                    files=[add('resource:' + f, 'PBXBuildFile', fileRef=f) for f in [assets, privacy]],
+                    files=[add('resource:' + f, 'PBXBuildFile', fileRef=f) for f in [assets, privacy, localized_strings]],
                     runOnlyForDeploymentPostprocessing=0)
     package = add('package', 'PBXShellScriptBuildPhase', buildActionMask=2147483647,
                   name='Package Runtime Resources', files=[], alwaysOutOfDate=1,
@@ -107,13 +125,13 @@ def generate():
                  buildConfigurationList=config_list, buildPhases=[sources, frameworks, resources, embed, package],
                  buildRules=[], dependencies=[])
     products = add('products', 'PBXGroup', name='Products', children=[product], sourceTree='<group>')
-    group = add('root', 'PBXGroup', children=[*source_files, file('Host/GhostPushHost.h', 'sourcecode.c.h'), file('Resources/Info.plist', 'text.plist.xml'), privacy, assets, configuration, framework, products], sourceTree='<group>')
+    group = add('root', 'PBXGroup', children=[*source_files, file('Host/GhostPushHost.h', 'sourcecode.c.h'), file('Resources/Info.plist', 'text.plist.xml'), privacy, localized_strings, assets, configuration, framework, products], sourceTree='<group>')
     project_configs = [add('project:' + name, 'XCBuildConfiguration', name=name, buildSettings={})
                        for name in ['Debug', 'Release']]
     project_list = add('project-configs', 'XCConfigurationList', buildConfigurations=project_configs,
                        defaultConfigurationIsVisible=0, defaultConfigurationName='Release')
     project = add('project', 'PBXProject', buildConfigurationList=project_list,
-                  compatibilityVersion='Xcode 14.0', developmentRegion='en', knownRegions=['en', 'Base'],
+                  compatibilityVersion='Xcode 14.0', developmentRegion='en', knownRegions=['en', 'Base', *localizations[1:]],
                   mainGroup=group, productRefGroup=products, projectDirPath='', projectRoot='', targets=[target],
                   attributes={'LastUpgradeCheck': '1600'})
     path = ROOT / f'app/{PRODUCT}.xcodeproj'

@@ -58,6 +58,8 @@
 			<array>
 				<string>en</string>
 				<string>Base</string>
+				<string>zh-Hans</string>
+				<string>zh-Hant</string>
 			</array>
 			<key>mainGroup</key>
 			<string>D582433F5931046243FCAE16</string>
@@ -83,6 +85,19 @@
 			<key>sourceTree</key>
 			<string>SOURCE_ROOT</string>
 		</dict>
+		<key>19773A546AD7D3A7A8C9973D</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.plist.strings</string>
+			<key>name</key>
+			<string>en</string>
+			<key>path</key>
+			<string>Resources/en.lproj/Localizable.strings</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
 		<key>2AE1E0BA97DD30FFFE0FE7D1</key>
 		<dict>
 			<key>fileRef</key>
@@ -98,6 +113,7 @@
 			<array>
 				<string>59F0F7DCB691617467F733B2</string>
 				<string>3C63F8C2080046E94E17B3D2</string>
+				<string>57F077F5D6AB01074086DFFB</string>
 			</array>
 			<key>isa</key>
 			<string>PBXResourcesBuildPhase</string>
@@ -141,6 +157,13 @@
 			<string>PBXFrameworksBuildPhase</string>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
+		</dict>
+		<key>57F077F5D6AB01074086DFFB</key>
+		<dict>
+			<key>fileRef</key>
+			<string>BA276DDFA8425743A68C55E2</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
 		</dict>
 		<key>59F0F7DCB691617467F733B2</key>
 		<dict>
@@ -223,6 +246,19 @@
 			<key>isa</key>
 			<string>XCConfigurationList</string>
 		</dict>
+		<key>83B41895D34BAF3EB776EF99</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.plist.strings</string>
+			<key>name</key>
+			<string>zh-Hant</string>
+			<key>path</key>
+			<string>Resources/zh-Hant.lproj/Localizable.strings</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
 		<key>99951C97ACECE46B04AAF715</key>
 		<dict>
 			<key>isa</key>
@@ -251,6 +287,21 @@
 			<string>6224AC54A5EB5DB53D9D1B2C</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>BA276DDFA8425743A68C55E2</key>
+		<dict>
+			<key>children</key>
+			<array>
+				<string>19773A546AD7D3A7A8C9973D</string>
+				<string>FC1C4571E1B1E5F0B5302370</string>
+				<string>83B41895D34BAF3EB776EF99</string>
+			</array>
+			<key>isa</key>
+			<string>PBXVariantGroup</string>
+			<key>name</key>
+			<string>Localizable.strings</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>C07B8E5D953939F1B3F54A4F</key>
 		<dict>
@@ -399,6 +450,7 @@
 				<string>99951C97ACECE46B04AAF715</string>
 				<string>35000C08F06D638432CD23FB</string>
 				<string>D0602CEE306B286614001803</string>
+				<string>BA276DDFA8425743A68C55E2</string>
 				<string>03BB1577514CC7151CA8B40D</string>
 				<string>C546A14D51D88D264062F4D5</string>
 				<string>E59E532974752CDEAB048F68</string>
@@ -568,6 +620,19 @@
 			<string>XCBuildConfiguration</string>
 			<key>name</key>
 			<string>Release</string>
+		</dict>
+		<key>FC1C4571E1B1E5F0B5302370</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.plist.strings</string>
+			<key>name</key>
+			<string>zh-Hans</string>
+			<key>path</key>
+			<string>Resources/zh-Hans.lproj/Localizable.strings</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>
