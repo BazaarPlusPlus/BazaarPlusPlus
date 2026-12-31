@@ -22,4 +22,4 @@ A pure core is effect-free, not necessarily dependency-free. Use the smallest re
 
 ## Evidence
 
-Behavior tests exercise the cores directly: [`SavedReplayPlaybackTests`](../../tests/SavedReplayPlayback.Tests/SavedReplayPlaybackTests.cs) with [`SavedReplayLifecycleTests`](../../tests/SavedReplayPlayback.Tests/SavedReplayLifecycleTests.cs), [`CollectionViewState.Tests`](../../tests/CollectionViewState.Tests/), and [`BundleSealConvergence.Tests`](../../tests/BundleSealConvergence.Tests/).
+Behavior tests exercise the cores directly: [`SavedReplayPlaybackTests`](../../tests/Core.Tests/SavedReplayPlayback/SavedReplayPlaybackTests.cs) with [`SavedReplayLifecycleTests`](../../tests/Core.Tests/SavedReplayPlayback/SavedReplayLifecycleTests.cs), [`Core.Tests/CollectionViewState`](../../tests/Core.Tests/CollectionViewState/), and [`Core.Tests/BundleSealConvergence`](../../tests/Core.Tests/BundleSealConvergence/).

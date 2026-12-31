@@ -19,7 +19,8 @@ using Newtonsoft.Json;
 internal static class CorpusPreparation
 {
     private const string ConcertHallBattleId = "ghost-concert-hall-tempo-20260907";
-    private const string FixtureDirectory = "tests/CombatImpactAdapter.Tests/Fixtures";
+    private const string FixtureDirectory =
+        "tests/RuntimeIntegration.Tests/CombatImpactAdapter/Fixtures";
     private const string TrimmedGameDataFileName = "GameData.cards.db";
 
     internal static void Run(IReadOnlyList<string> arguments, string gameDataPath)

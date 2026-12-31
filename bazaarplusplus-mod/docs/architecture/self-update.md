@@ -15,7 +15,7 @@ Every desktop release still ships a complete installer containing that version's
 
 ## Build and test
 
-The Updater builds both targets. Each host project references one of them with `ReferenceOutputAssembly=false`, and the generated `Payload.targets` places that build. `tests/Updater.Tests` covers verification and the swap, and reads the Android App's Launch Record golden, `../bazaarplusplus-android/contracts/launch-record.v1.json`, and its mutations (`LaunchRecordTests`). `tests/SelfUpdate.Tests` stages with Core and then swaps with the Updater.
+The Updater builds both targets. Each host project references one of them with `ReferenceOutputAssembly=false`, and the generated `Payload.targets` places that build. `tests/Updater.Tests` covers verification and the swap, and reads the Android App's Launch Record golden, `../bazaarplusplus-android/contracts/launch-record.v1.json`, and its mutations (`LaunchRecordTests`). `tests/Updater.Tests/SelfUpdate` stages with Core and then swaps with the Updater.
 
 To check a swap by hand:
 

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The embedded-seed gate over the desktop host assembly. The Core logic it parses with is
-       tested Core-only in LiveBuildRecommendationCore.Tests. -->
+       tested in Core.Tests/LiveBuildRecommendationCore. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
