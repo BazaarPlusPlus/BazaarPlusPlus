@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import { apiError, HttpError } from '../errors';
-import { contractVersion, logError } from '../observability';
+import { contractVersion, integrityHeader, logError } from '../observability';
 import { authenticateServiceToken, type ServiceScope } from './auth';
 import {
   htmlResponse,
@@ -157,6 +157,8 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
           route: path,
           status: error.status,
           code: error.code,
+          integrity_header:
+            path === '/bundles' ? integrityHeader(request) : undefined,
           ...(reason === undefined ? {} : { reason }),
           ...(path === '/bundles' && request.headers.has('X-BPP-Mod-Version')
             ? {

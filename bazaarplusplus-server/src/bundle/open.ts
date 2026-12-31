@@ -9,6 +9,7 @@ import {
 import { toHex } from './hex';
 import {
   type CombatantProjection,
+  environmentIntegritySchema,
   type ValidatedBattleProjection,
   type ValidatedBundleDescriptor,
   type ValidatedRunProjection,
@@ -323,6 +324,8 @@ function parseJson(bytes: Uint8Array): JsonObject {
   }
 }
 
+const optionalIntegrity = environmentIntegritySchema.nullish();
+
 function validateManifest(
   bytes: Uint8Array,
   declaredObjectBytes: number
@@ -345,6 +348,13 @@ function validateManifest(
   }
   if (root.platform !== undefined) {
     nullableString(root.platform, 'platform');
+  }
+  const integrity = optionalIntegrity.safeParse(root.environment_integrity);
+  if (!integrity.success) {
+    throw invalidBundle(
+      'manifest_schema_invalid',
+      'environment_integrity is invalid'
+    );
   }
   const createdAtMs = safeInteger(root.created_at_ms, 'created_at_ms');
   const run = object(root.run);
@@ -496,6 +506,7 @@ function validateManifest(
   }
   return {
     bundleId: root.bundle_id,
+    environmentIntegrity: integrity.data ?? null,
     runId,
     uploaderAccountId: uploader,
     createdAtMs,

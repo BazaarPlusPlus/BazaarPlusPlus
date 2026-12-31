@@ -81,6 +81,47 @@ describe('relational constraints', () => {
     }
   });
 
+  test('integrity constraints reject invalid updates without changing the row', async () => {
+    const id = '01J00000000000000000000513';
+    await env.DB.prepare(validBundleSql)
+      .bind(
+        id,
+        'schema-integrity',
+        `bundles/2026-08-02/${id}.bundle`,
+        'a'.repeat(64),
+        0
+      )
+      .run();
+    const reasons = 'x'.repeat(2048);
+    await env.DB.prepare(
+      "UPDATE bundles SET integrity_verdict = 'dirty', integrity_reasons = ?, integrity_minisign = 1 WHERE bundle_id = ?"
+    )
+      .bind(reasons, id)
+      .run();
+    for (const [column, value] of [
+      ['integrity_verdict', 'unknown'],
+      ['integrity_minisign', 2],
+      ['integrity_reasons', reasons + 'x']
+    ] as const) {
+      await expect(
+        env.DB.prepare(`UPDATE bundles SET ${column} = ? WHERE bundle_id = ?`)
+          .bind(value, id)
+          .run()
+      ).rejects.toThrow(/CHECK constraint failed/i);
+      expect(
+        await env.DB.prepare(
+          'SELECT integrity_verdict, integrity_reasons, integrity_minisign FROM bundles WHERE bundle_id = ?'
+        )
+          .bind(id)
+          .first()
+      ).toEqual({
+        integrity_verdict: 'dirty',
+        integrity_reasons: reasons,
+        integrity_minisign: 1
+      });
+    }
+  });
+
   test('foreign keys are enabled and reject a Ghost row without its Bundle', async () => {
     const foreignKeys = await env.DB.prepare(`PRAGMA foreign_keys`).first<{
       foreign_keys: number;

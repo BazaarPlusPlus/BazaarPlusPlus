@@ -110,3 +110,13 @@ export function contractVersion(value: unknown): string {
     ? value
     : 'unknown';
 }
+
+const INTEGRITY_HEADER =
+  /^v1;(?:clean|dirty|unverified_build|dev_build)(?:;[a-z_]+(?:,[a-z_]+)*)?$/;
+
+export function integrityHeader(request: Request): string | undefined {
+  const value = request.headers.get('X-BPP-Integrity');
+  return value && value.length <= 128 && INTEGRITY_HEADER.test(value)
+    ? value
+    : undefined;
+}

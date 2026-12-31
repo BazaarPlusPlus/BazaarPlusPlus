@@ -156,6 +156,26 @@ Only newly inserted summaries qualify. Exclude self, zero UUID, battles at least
 
 Public ingest for one sealed Bundle. `run.player_account_id` is a caller assertion for storage. The D1 Bundle row keeps the terminal `run.projection.run` facts and the Run segment's absolute byte range, so a linked BPP Account's records read straight from it ([ADR 0008](adr/0008-records-from-bundles.md)). The upload is [rate limited per client](#common-http-behavior) before any header or body is read; the mod treats `429` as a temporary outage, keeps the Bundle queued, and retries after `Retry-After`.
 
+The V6 manifest may omit the top-level `environment_integrity` field or set it to `null`. Both leave all three integrity columns null. In Shadow Mode the Worker records the client-reported verdict, findings and Minisign flag. All four verdicts allow uploads and have no effect on uploader verification or Ghost notifications.
+
+```json
+{
+  "environment_integrity": {
+    "schema_version": 1,
+    "verdict": "dirty",
+    "stage": "action",
+    "has_minisign_verification": true,
+    "findings": [{ "code": "extra_plugin_file", "detail": "Plugin_2.dll" }]
+  }
+}
+```
+
+- All five fields are required. Use version `1`, a verdict of `clean`, `dirty`, `unverified_build` or `dev_build`, a stage of `startup` or `action`, and a boolean Minisign flag.
+- `findings` accepts 0–16 objects. Each requires a `code` from `extra_loader_plugin`, `extra_plugin_file`, `foreign_harmony_owner`, `manifest_missing`, `manifest_invalid`, `manifest_version_mismatch`, `manifest_file_hash_mismatch`, `manifest_signature_invalid`, `launch_record_untrusted`, `dev_build_detected` or `probe_error`.
+- Omit `detail`, use `null` or supply 1–64 ASCII characters matching `[A-Za-z0-9._-]+`. D1 omits null details from the findings JSON. Extra fields in either object and malformed values return `422 invalid_bundle` with reason `manifest_schema_invalid`.
+
+Optional `X-BPP-Integrity` is telemetry only. The Worker logs values such as `v1;dirty;extra_plugin_file,probe_error` on ingest and HTTP errors. It ignores values over 128 characters or outside the format `v1;<verdict>` with an optional semicolon and comma-separated lowercase letters/underscore codes. Only the manifest supplies D1 values.
+
 Required headers:
 
 ```http
