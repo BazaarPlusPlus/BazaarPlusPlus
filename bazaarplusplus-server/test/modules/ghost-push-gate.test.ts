@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ValidatedBattleProjection } from '../../src/bundle/manifest';
 import type { Env } from '../../src/env';
 import worker from '../../src/index';
+import { requireCodeSecret } from '../../src/modules/account-service';
 import { sha256Hex } from '../../src/modules/account-crypto';
 import { verifyOptionalUploadSession } from '../../src/modules/ghost-push-gate';
 import { signGhostSessionToken } from '../../src/modules/ghost-session';
@@ -90,6 +91,7 @@ async function upload(
     uploaderAccountId: uploader,
     battles
   });
+  fixture.headers.set('CF-Connecting-IP', `192.0.2.${n}`);
   if (auth !== null) fixture.headers.set('Authorization', 'Bearer ' + auth);
   return worker.fetch(uploadRequest(fixture.body, fixture.headers), bindings);
 }
@@ -101,6 +103,29 @@ async function entries() {
     ).all<{ battle_id: string; delivery_state: string; locator: string }>()
   ).results;
 }
+
+test('persists verified upload telemetry with a whitespace-padded secret', async () => {
+  const bindings = {
+    ...env,
+    ACCOUNT_CODE_SECRET: '  ' + env.ACCOUNT_CODE_SECRET + '\n'
+  };
+  const secret = requireCodeSecret(bindings);
+  expect(secret).toBe(env.ACCOUNT_CODE_SECRET);
+  const credential = await session(uploader, NOW, secret);
+  expect(credential).toMatch(/^bppg1\./);
+  const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  expect(
+    (await upload(31, [battle('verified')], credential, bindings)).status
+  ).toBe(201);
+  expect(
+    await env.DB.prepare('SELECT uploader_verified FROM bundles').first()
+  ).toEqual({ uploader_verified: 1 });
+  expect(
+    logs.mock.calls.map(([line]) => JSON.parse(line as string))
+  ).toContainEqual(
+    expect.objectContaining({ event: 'bundle.ingest', uploader_verified: true })
+  );
+});
 
 test.each([
   { mode: 'missing', credential: () => null, reason: 'unauthenticated' },
@@ -136,6 +161,17 @@ test.each([
       mode === 'blank secret' ? { ...env, ACCOUNT_CODE_SECRET: '  ' } : env
     );
     expect(res.status).toBe(201);
+    expect(
+      await env.DB.prepare('SELECT uploader_verified FROM bundles').first()
+    ).toEqual({ uploader_verified: 0 });
+    expect(
+      logs.mock.calls.map(([line]) => JSON.parse(line as string))
+    ).toContainEqual(
+      expect.objectContaining({
+        event: 'bundle.ingest',
+        uploader_verified: false
+      })
+    );
     expect(await res.json()).toMatchObject({ outcome: 'stored' });
     expect(
       await env.DB.prepare('SELECT battle_id FROM ghost_battle_summaries')

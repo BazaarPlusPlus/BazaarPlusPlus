@@ -26,7 +26,7 @@ export function requireCodeSecret(env: Env): string {
       'Account verification secret is not configured'
     );
   }
-  return secret;
+  return secret.trim();
 }
 
 export async function readJsonObject(

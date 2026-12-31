@@ -691,7 +691,7 @@
             }
           },
           "400": {
-            "description": "- `invalid_content_length`: Invalid header or actual length mismatch\n- `invalid_content_digest`: Invalid or unsupported digest field",
+            "description": "- `invalid_content_length`: Invalid header or actual length mismatch\n- `invalid_content_digest`: Invalid or unsupported digest field\n- `invalid_body`: Missing, malformed, or invalid JSON request body",
             "headers": {
               "X-Request-Id": {
                 "description": "CF-Ray, or a server UUID",

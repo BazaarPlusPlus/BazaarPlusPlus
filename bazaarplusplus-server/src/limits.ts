@@ -1,5 +1,6 @@
 export const MAX_BATTLES_PER_BUNDLE = 30;
 export const MAX_BUNDLE_BYTES = 8_388_607;
+export const MAX_BUNDLE_FUTURE_SKEW_MS = 15 * 60 * 1000;
 export const MAX_MANIFEST_BYTES = 2_097_152;
 export const MAX_RUN_BYTES = 2_097_151;
 export const MAX_SCREENSHOT_BYTES = 1_048_576;

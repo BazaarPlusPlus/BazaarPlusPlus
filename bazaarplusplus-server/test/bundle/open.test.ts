@@ -20,6 +20,18 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe('openBundle', () => {
+  test('rejects year 10000 before exposing an unsigned object key', async () => {
+    const { body } = await makeBundleFixture({
+      createdAtMs: 253_402_300_800_000
+    });
+    await expect(
+      openBundle(stream(body), body.byteLength, null)
+    ).rejects.toMatchObject({
+      code: 'invalid_bundle',
+      details: { reason: 'manifest_schema_invalid' }
+    });
+  });
+
   test("cancels the source and rejects the digest with the caller's reason", async () => {
     const bytes = decodeBase64(runOnlyBase64);
     const manifestEnd = 16 + new DataView(bytes.buffer).getUint32(12, false);

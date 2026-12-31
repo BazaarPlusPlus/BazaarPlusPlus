@@ -25,7 +25,7 @@ function testEnv(overrides: Partial<Cloudflare.Env> = {}): Cloudflare.Env {
 afterEach(() => vi.restoreAllMocks());
 
 describe('GET /ghost-battles', () => {
-  test('signs every row of a shared Bundle at one request time', async () => {
+  test('excludes far-future rows before limiting and signs eligible rows at one request time', async () => {
     const clock = { ms: Date.now() };
     vi.spyOn(Date, 'now').mockReturnValue(clock.ms);
     const account = 'ghost-injected-opponent';
@@ -41,7 +41,7 @@ describe('GET /ghost-battles', () => {
       .bind(bundleId, objectKey, 'd'.repeat(64), clock.ms)
       .run();
     await env.DB.batch(
-      [1, 2].map((index) =>
+      [1, 2, 3].map((index) =>
         env.DB.prepare(
           `INSERT INTO ghost_battle_summaries (
             uploader_account_id, battle_id, bundle_id, opponent_account_id,
@@ -51,7 +51,7 @@ describe('GET /ghost-battles', () => {
           `ghost-injected-${index}`,
           bundleId,
           account,
-          clock.ms - index,
+          index === 3 ? Number.MAX_SAFE_INTEGER : clock.ms - index,
           objectKey
         )
       )
@@ -59,7 +59,7 @@ describe('GET /ghost-battles', () => {
 
     const response = await worker.fetch(
       new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}&limit=2`
       ),
       testEnv()
     );
@@ -71,6 +71,10 @@ describe('GET /ghost-battles', () => {
       }>;
     }>();
 
+    expect(battles).toMatchObject([
+      { battle_id: 'ghost-injected-1' },
+      { battle_id: 'ghost-injected-2' }
+    ]);
     expect(battles).toHaveLength(2);
     expect(battles[0].opponent).toMatchObject({
       level: null,

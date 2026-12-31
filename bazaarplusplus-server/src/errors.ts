@@ -90,6 +90,12 @@ export function apiError(
   );
 }
 
-export function invalidBundle(reason: string, message: string): HttpError {
-  return apiError('invalid_bundle', message, { details: { reason } });
+export function invalidBundle(
+  reason: string,
+  message: string,
+  field?: string
+): HttpError {
+  return apiError('invalid_bundle', message, {
+    details: field ? { reason, field } : { reason }
+  });
 }

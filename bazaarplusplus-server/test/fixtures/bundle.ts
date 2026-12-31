@@ -10,6 +10,7 @@ export interface BundleFixtureOptions {
   opponentAccountId?: string;
   battleId?: string;
   createdAtMs?: number;
+  recordedAtMs?: number;
   runBytes?: Uint8Array;
   screenshotBytes?: Uint8Array | null;
   runProjection?: Record<string, unknown>;
@@ -80,7 +81,7 @@ export async function makeBundleFixture(
   const battles = options.battles ?? [
     {
       battle_id: options.battleId ?? 'battle-001',
-      recorded_at_ms: createdAtMs - 1_000,
+      recorded_at_ms: options.recordedAtMs ?? createdAtMs - 1_000,
       day: 10,
       hour: 18,
       encounter_id: null,

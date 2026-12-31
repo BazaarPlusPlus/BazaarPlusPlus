@@ -49,6 +49,8 @@ Each output must be 43 characters. The secrets are written in section 4 after th
 
 ## 4. Apply migrations, deploy, and set secrets
 
+Apply `0013_bundle_uploader_verified.sql` on the primary D1 before deploying the Worker that records upload verification. Existing rows default to 0 and remain visible.
+
 Before deploying any release that adds migrations, apply pending migrations on both D1 databases from `bazaarplusplus-server/` (`migrations-v6/` on `bazaarplusplus-mod-api-v6-db` and `migrations-reviews/` on `bazaarplusplus-run-reviews-db`), confirm neither database has pending files, then deploy:
 
 ```sh
@@ -80,7 +82,7 @@ Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus
 bun run wrangler secret put GITHUB_DISPATCH_TOKEN
 ```
 
-BPP Accounts and Ghost discovery need `ACCOUNT_CODE_SECRET`, a random value of at least 16 characters. It signs Bind Codes, email codes, and Ghost session tokens; until it is set, `POST /account/bind`, the website routes that issue or check those codes, `POST /ghost-battles/session`, and authenticated `GET /ghost-battles` fail closed with `500 internal_error`. Rotating it invalidates every outstanding Bind Code, email code, and Ghost session at once. Account emails come from `ACCOUNT_EMAIL_FROM`, which defaults to `noreply@bazaarplusplus.com`.
+BPP Accounts and Ghost discovery need `ACCOUNT_CODE_SECRET`, a random value of at least 16 characters after trimming surrounding whitespace. If the previous secret had surrounding whitespace, outstanding codes and sessions signed with that padding will need to be reissued. It signs Bind Codes, email codes, and Ghost session tokens; until it is set, `POST /account/bind`, the website routes that issue or check those codes, `POST /ghost-battles/session`, and authenticated `GET /ghost-battles` fail closed with `500 internal_error`. Rotating it invalidates every outstanding Bind Code, email code, and Ghost session at once. Account emails come from `ACCOUNT_EMAIL_FROM`, which defaults to `noreply@bazaarplusplus.com`.
 
 ```sh
 bun run wrangler secret put ACCOUNT_CODE_SECRET

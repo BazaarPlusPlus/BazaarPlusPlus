@@ -13,7 +13,8 @@ import {
   type ValidatedBundleDescriptor,
   type ValidatedRunProjection,
   validBundleId,
-  validIdentifier
+  validIdentifier,
+  validObjectKey
 } from './manifest';
 import {
   BUNDLE_PREFIX_BYTES,
@@ -486,6 +487,14 @@ function validateManifest(
     );
   }
   const day = new Date(createdAtMs).toISOString().slice(0, 10);
+  const objectKey = `bundles/${day}/${root.bundle_id}.bundle`;
+  if (!validObjectKey(objectKey)) {
+    throw invalidBundle(
+      'manifest_schema_invalid',
+      'Bundle object key is invalid',
+      'created_at_ms'
+    );
+  }
   return {
     bundleId: root.bundle_id,
     runId,
@@ -495,7 +504,7 @@ function validateManifest(
       typeof root.bundler_version === 'string' ? root.bundler_version : null,
     manifestBytes: bytes.byteLength,
     objectBytes: declaredObjectBytes,
-    objectKey: `bundles/${day}/${root.bundle_id}.bundle`,
+    objectKey,
     run: { offset: runOffset, length: runLength, sha256: payload.sha256 },
     screenshot,
     runProjection,

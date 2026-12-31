@@ -819,6 +819,7 @@ async function handleGetReviewAchievements(
   env: Env,
   requestId: string
 ): Promise<Response> {
+  await enforceAccountRateLimit(request, env);
   const session = await authenticateWebSession(request, env.DB);
   const gameAccountIds = session.linkedGameAccountIds;
   if (gameAccountIds.length === 0) {
@@ -835,9 +836,10 @@ async function handleGetReviewAchievements(
       `SELECT run_id FROM bundles INDEXED BY idx_bundles_uploader_stored
        WHERE ${uploaderPredicate(idCount, 1)}
          AND stored_at_ms >= ?${sinceParam}
-         AND ended_at_ms IS NOT NULL`
+         AND ended_at_ms IS NOT NULL
+       ORDER BY stored_at_ms DESC, bundle_id DESC LIMIT ?${sinceParam + 1}`
     )
-      .bind(...gameAccountIds, recordWindowStart())
+      .bind(...gameAccountIds, recordWindowStart(), RECORDS_LIMIT)
       .all<{ run_id: string }>();
     runIds = results.map(({ run_id }) => run_id);
   } catch {
