@@ -27,6 +27,39 @@ public enum StudyStepState
 
 public static class FullRunReplayStudyClassifier
 {
+    public static StudyPointerTarget? ClassifyTarget(
+        string id,
+        string? name,
+        string? state,
+        bool isEncounterCard,
+        bool isSkillOffer,
+        bool isOwnedPlayerItem,
+        bool isActiveSkill = false,
+        bool isInStash = false
+    )
+    {
+        // Preserve monster choices without turning the player's inventory into click targets.
+        var choice = state == "Choice" && isOwnedPlayerItem ? null : state;
+        var guess = Classify(
+            id,
+            name,
+            choice,
+            isEncounterCard,
+            isSkillOffer,
+            isOwnedPlayerItem,
+            isActiveSkill
+        );
+        if (guess == null)
+            return null;
+        var origin = guess.Kind switch
+        {
+            SelectEncounter or SelectSkill => StudyCardOrigin.ClickTarget,
+            SelectItem => StudyCardOrigin.ShopOrLootItem,
+            _ => isInStash ? StudyCardOrigin.OwnedStashItem : StudyCardOrigin.OwnedHandItem,
+        };
+        return new(origin, guess, state, state is "Loot" or "LevelUp");
+    }
+
     public static FullRunReplayStudyGuess? Classify(
         string id,
         string? name,
@@ -358,9 +391,17 @@ public sealed class FullRunReplayStudyController(
                     return new(
                         zh ? "轮到你决策" : "Your move",
                         Score,
-                        zh ? "点棋盘卡牌、刷新或离开"
-                            : touch ? "Tap a card, Reroll, or Leave"
-                            : "Click a card, Reroll, or Leave"
+                        BoardState == "Pedestal"
+                                ? (zh ? "拖牌强化/出售 · 或点离开" : "Drag item up · or Leave")
+                            : CanReroll
+                                ? (
+                                    zh ? "拖牌买卖 · 点技能/刷新/离开"
+                                    : touch ? "Drag items · Tap Reroll/Leave"
+                                    : "Drag items · Click Reroll/Leave"
+                                )
+                            : zh ? "拖物品 · 点选项或离开"
+                            : touch ? "Drag items · Tap pick or Leave"
+                            : "Drag items · Click pick or Leave"
                     );
                 return new(
                     touch
