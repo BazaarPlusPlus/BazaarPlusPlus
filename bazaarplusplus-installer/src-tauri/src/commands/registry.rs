@@ -7,6 +7,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             crate::commands::app::get_app_bootstrap,
             crate::tray::set_app_locale,
+            crate::main_window::begin_main_window_document,
             crate::main_window::sync_main_window_route,
             crate::main_window::acquire_main_window_keep_mounted,
             crate::main_window::release_main_window_keep_mounted,

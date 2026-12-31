@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { commandClient } from '../../api/commandClient';
+import { hasTauriRuntime } from '../../api/runtime';
+import { acquireMainWindowKeepMountedLease } from '../shared/windowActivity';
 import { createInstallWorkflow } from './installWorkflow';
 
 export function useInstallPage() {
   const workflow = useMemo(
     () =>
       createInstallWorkflow({
-        commands: commandClient
+        commands: commandClient,
+        acquireKeepMounted: hasTauriRuntime()
+          ? acquireMainWindowKeepMountedLease
+          : undefined
       }),
     []
   );

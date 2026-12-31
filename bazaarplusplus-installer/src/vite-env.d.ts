@@ -4,6 +4,7 @@ interface TrayRestoreState {
   route: string;
   historySearch: string | null;
   skipStartupUpdateCheck: boolean;
+  installedUpdateVersion: string | null;
   streamReadOnlyOnMount: boolean;
 }
 

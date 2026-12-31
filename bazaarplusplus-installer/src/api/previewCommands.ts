@@ -37,6 +37,7 @@ export function createPreviewCommands(native: CommandAdapter): CommandAdapter {
   return {
     getAppBootstrap: async () => fallbackBootstrap,
     setAppLocale: async () => null,
+    beginMainWindowDocument: async () => null,
     syncMainWindowRoute: async () => null,
     acquireMainWindowKeepMounted: async () => 1,
     releaseMainWindowKeepMounted: async () => null,

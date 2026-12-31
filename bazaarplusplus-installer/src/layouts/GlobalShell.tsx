@@ -20,6 +20,7 @@ import { ToastProvider, useToast } from '../components/ui/Toast';
 import { presentUpdaterProblem } from '../features/about/updaterProblems';
 import {
   clearTrayRestoredStreamReadOnly,
+  currentDocumentId,
   currentWindowGeneration,
   nextRouteSyncSequence
 } from '../features/shared/windowActivity';
@@ -71,7 +72,8 @@ function GlobalShellContent() {
     void commandClient
       .syncMainWindowRoute(
         generation,
-        nextRouteSyncSequence(generation),
+        currentDocumentId(),
+        nextRouteSyncSequence(),
         currentRoute,
         historySearch
       )

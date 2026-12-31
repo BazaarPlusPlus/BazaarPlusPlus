@@ -12,12 +12,15 @@ import { hasTauriRuntime } from '../../api/runtime';
 import {
   acquireMainWindowKeepMountedLease,
   clearTrayRestoredStreamReadOnly,
+  currentDocumentId,
   currentWindowGeneration,
+  installedUpdateVersionOnBoot,
   isTrayRestoredStreamReadOnly,
   MAIN_WINDOW_HIDDEN_EVENT,
   nextRouteSyncSequence,
   observeWindowHidden,
   observeWindowResume,
+  registerMainWindowDocument,
   restoreTrayRoute,
   shouldSkipStartupUpdateCheck
 } from './windowActivity';
@@ -29,6 +32,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 const eventApi = vi.hoisted(() => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => eventApi);
 const commandApi = vi.hoisted(() => ({
+  beginMainWindowDocument: vi.fn(),
   acquireMainWindowKeepMounted: vi.fn(),
   releaseMainWindowKeepMounted: vi.fn()
 }));
@@ -37,6 +41,7 @@ vi.mock('../../api/runtime', () => ({ hasTauriRuntime: vi.fn(() => false) }));
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  commandApi.beginMainWindowDocument.mockReset();
   commandApi.acquireMainWindowKeepMounted.mockReset();
   commandApi.releaseMainWindowKeepMounted.mockReset();
   vi.mocked(hasTauriRuntime).mockReturnValue(false);
@@ -206,6 +211,7 @@ describe('tray route restoration and leases', () => {
       route: '/history/run-42?tab=battles#summary',
       historySearch: '?hero=Mak&page=3',
       skipStartupUpdateCheck: true,
+      installedUpdateVersion: '7.1.0',
       streamReadOnlyOnMount: true
     };
     expect(currentWindowGeneration()).toBe(4);
@@ -214,6 +220,7 @@ describe('tray route restoration and leases', () => {
     expect(window.location.search).toBe('?tab=battles');
     expect(window.location.hash).toBe('#summary');
     expect(shouldSkipStartupUpdateCheck()).toBe(true);
+    expect(installedUpdateVersionOnBoot()).toBe('7.1.0');
     expect(isTrayRestoredStreamReadOnly()).toBe(true);
     expect(window.__BPP_RESTORE_STATE__).toBeUndefined();
 
@@ -250,6 +257,7 @@ describe('tray route restoration and leases', () => {
     expect(isTrayRestoredStreamReadOnly()).toBe(false);
     expect(restoreTrayRoute()).toBe(false);
     expect(shouldSkipStartupUpdateCheck()).toBe(false);
+    expect(installedUpdateVersionOnBoot()).toBeNull();
   });
 
   it.each(['', 'stream', '//evil.example/x', 'https://evil.example/x'])(
@@ -260,6 +268,7 @@ describe('tray route restoration and leases', () => {
         route,
         historySearch: null,
         skipStartupUpdateCheck: false,
+        installedUpdateVersion: null,
         streamReadOnlyOnMount: false
       };
       expect(restoreTrayRoute()).toBe(false);
@@ -268,93 +277,137 @@ describe('tray route restoration and leases', () => {
     }
   );
 
-  it('keeps route sync sequence monotonic across same-generation reloads', () => {
-    const first = nextRouteSyncSequence(7);
-    const second = nextRouteSyncSequence(7);
+  it('registers the document instance and increments per-document route sequences', () => {
+    vi.mocked(hasTauriRuntime).mockReturnValue(true);
+    window.__BPP_WINDOW_GENERATION__ = 6;
+    commandApi.beginMainWindowDocument.mockResolvedValueOnce(null);
+    registerMainWindowDocument();
+    expect(commandApi.beginMainWindowDocument).toHaveBeenCalledWith(
+      6,
+      currentDocumentId()
+    );
+
+    const first = nextRouteSyncSequence();
+    const second = nextRouteSyncSequence();
     expect(second).toBe(first + 1);
-    // Simulate reload by seeding a higher persisted sequence in sessionStorage.
-    window.sessionStorage.setItem('__bpp_route_sync_seq_7', '41');
-    expect(nextRouteSyncSequence(7)).toBe(42);
   });
 
-  it('executes the native sessionStorage-guarded init script once on top frame and skips reloads and iframes', () => {
+  it('executes the real production main_window_init.js once on top frame and skips reloads, iframes, and storage failures', () => {
+    const template = readFileSync(
+      join(__dirname, '../../../src-tauri/src/main_window_init.js'),
+      'utf8'
+    );
     const native = readFileSync(
       join(__dirname, '../../../src-tauri/src/main_window.rs'),
       'utf8'
     );
-    expect(native).toContain('if (window === window.top)');
-    expect(native).toContain('__bpp_tray_restore_consumed_');
+    expect(native).toContain('include_str!("main_window_init.js")');
 
     const generation = 3;
-    const consumedKey = `__bpp_tray_restore_consumed_${generation}`;
     const payload = JSON.stringify({
       route: '/stream',
       historySearch: null,
       skipStartupUpdateCheck: true,
+      installedUpdateVersion: '7.0.0',
       streamReadOnlyOnMount: true
     });
-    const script =
-      `if (window === window.top) { ` +
-      `window.__BPP_WINDOW_GENERATION__ = ${generation}; ` +
-      `try { ` +
-      `if (!window.sessionStorage.getItem("${consumedKey}")) { ` +
-      `window.sessionStorage.setItem("${consumedKey}", "1"); ` +
-      `window.__BPP_RESTORE_STATE__ = ${payload}; ` +
-      `} ` +
-      `} catch (_e) { ` +
-      `window.__BPP_RESTORE_STATE__ = ${payload}; ` +
-      `} ` +
-      `}`;
-
-    const storage = new Map<string, string>();
-    const fakeStorage = {
-      getItem: (k: string) => storage.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        storage.set(k, v);
-      }
-    };
+    const script = template
+      .replace('/*__BPP_GEN__*/ 0', String(generation))
+      .replace('/*__BPP_STATE__*/ null', payload);
+    expect(script).not.toContain('__BPP_GEN__');
+    expect(script).not.toContain('__BPP_STATE__');
     const run = (win: Record<string, unknown>) =>
       runInNewContext(script, { window: win });
 
-    // Subframe (iframe): must not touch generation or restore state.
+    // Subframe (iframe): must not touch generation, storage, or restore state.
+    const iframeStorage = new Map<string, string>();
     const iframeWindow: Record<string, unknown> = {
       top: {},
-      sessionStorage: fakeStorage
+      name: '',
+      sessionStorage: {
+        getItem: (k: string) => iframeStorage.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          iframeStorage.set(k, v);
+        }
+      }
     };
     run(iframeWindow);
     expect(iframeWindow.__BPP_WINDOW_GENERATION__).toBeUndefined();
     expect(iframeWindow.__BPP_RESTORE_STATE__).toBeUndefined();
+    expect(iframeStorage.size).toBe(0);
 
-    // First load of top frame: injects generation + restore state once.
-    const topWindow: Record<string, unknown> = { sessionStorage: fakeStorage };
+    // Top frame with working sessionStorage: injects once, skips on reload.
+    const storage = new Map<string, string>();
+    const topWindow: Record<string, unknown> = {
+      name: '',
+      sessionStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storage.set(k, v);
+        }
+      }
+    };
     topWindow.top = topWindow;
     run(topWindow);
     expect(topWindow.__BPP_WINDOW_GENERATION__).toBe(3);
     expect(topWindow.__BPP_RESTORE_STATE__).toMatchObject({
       route: '/stream',
+      installedUpdateVersion: '7.0.0',
       streamReadOnlyOnMount: true
     });
-
-    // Reload in the same recreated WebView: keeps generation, skips stale route replay.
     delete topWindow.__BPP_RESTORE_STATE__;
     run(topWindow);
     expect(topWindow.__BPP_WINDOW_GENERATION__).toBe(3);
     expect(topWindow.__BPP_RESTORE_STATE__).toBeUndefined();
+
+    // Top frame with disabled/throwing sessionStorage: window.name fallback prevents reload replay.
+    const noStorageWindow: Record<string, unknown> = {
+      name: '',
+      sessionStorage: {
+        getItem: () => {
+          throw new Error('SecurityError');
+        },
+        setItem: () => {
+          throw new Error('SecurityError');
+        }
+      }
+    };
+    noStorageWindow.top = noStorageWindow;
+    run(noStorageWindow);
+    expect(noStorageWindow.__BPP_WINDOW_GENERATION__).toBe(3);
+    expect(noStorageWindow.__BPP_RESTORE_STATE__).toMatchObject({
+      route: '/stream'
+    });
+    delete noStorageWindow.__BPP_RESTORE_STATE__;
+    run(noStorageWindow);
+    expect(noStorageWindow.__BPP_WINDOW_GENERATION__).toBe(3);
+    expect(noStorageWindow.__BPP_RESTORE_STATE__).toBeUndefined();
   });
 
-  it('acquires and idempotently releases native keep-mounted leases and returns null on rejection', async () => {
+  it('acquires leases with document id, retries release IPC on failure, and returns null on rejection', async () => {
+    vi.useFakeTimers();
     vi.mocked(hasTauriRuntime).mockReturnValue(true);
     window.__BPP_WINDOW_GENERATION__ = 5;
     commandApi.acquireMainWindowKeepMounted.mockResolvedValueOnce(99);
-    commandApi.releaseMainWindowKeepMounted.mockResolvedValue(undefined);
+    commandApi.releaseMainWindowKeepMounted
+      .mockRejectedValueOnce(new Error('transient ipc failure'))
+      .mockResolvedValueOnce(null);
 
     const release = await acquireMainWindowKeepMountedLease();
-    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(5);
+    expect(commandApi.acquireMainWindowKeepMounted).toHaveBeenCalledWith(
+      5,
+      currentDocumentId()
+    );
     expect(release).not.toBeNull();
     release?.();
     release?.();
     expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenCalledTimes(1);
-    expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenCalledWith(99);
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenCalledTimes(2);
+    expect(commandApi.releaseMainWindowKeepMounted).toHaveBeenLastCalledWith(
+      99
+    );
 
     commandApi.acquireMainWindowKeepMounted.mockRejectedValueOnce(
       new Error('main window is closing or stale')

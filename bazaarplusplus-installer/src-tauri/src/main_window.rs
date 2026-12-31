@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{Emitter, Manager};
@@ -13,15 +13,29 @@ pub(crate) const HIDDEN_EVENT: &str = "main-window-hidden";
 
 const MAX_RESTORE_ROUTE_LEN: usize = 512;
 const MAX_HISTORY_SEARCH_LEN: usize = 512;
+const MAX_DOCUMENT_ID_LEN: usize = 128;
+const MAX_VERSION_LEN: usize = 64;
 
 /// Bounded retry backoff when WebView2 is still releasing its data-directory lock after a rapid close.
 const RECREATE_RETRY_DELAYS_MS: [u64; 3] = [150, 300, 600];
+
+const RECREATION_INIT_SCRIPT_TEMPLATE: &str = include_str!("main_window_init.js");
+const INIT_SCRIPT_GEN_SENTINEL: &str = "/*__BPP_GEN__*/ 0";
+const INIT_SCRIPT_STATE_SENTINEL: &str = "/*__BPP_STATE__*/ null";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CloseDisposition {
     ExitApp,
     HideToTray,
     DestroyToTray,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseAction {
+    ExitApp,
+    HideToTray,
+    DestroyToTray { generation: u64 },
+    IgnoreAlreadyClosing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +81,51 @@ pub(crate) fn sanitize_history_search(search: Option<&str>) -> Option<String> {
     Some(raw.to_string())
 }
 
+fn sanitize_document_id(document_id: &str) -> Option<String> {
+    if document_id.is_empty()
+        || document_id.len() > MAX_DOCUMENT_ID_LEN
+        || document_id.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(document_id.to_string())
+}
+
+fn sanitize_version(version: Option<&str>) -> Option<String> {
+    let raw = version?;
+    if raw.is_empty() || raw.len() > MAX_VERSION_LEN || raw.chars().any(char::is_control) {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+fn is_stream_route(route: &str) -> bool {
+    route == "/stream"
+        || route.starts_with("/stream/")
+        || route.starts_with("/stream?")
+        || route.starts_with("/stream#")
+}
+
+fn route_from_url(url: &tauri::Url) -> String {
+    let mut route = url.path().to_string();
+    if let Some(query) = url.query() {
+        route.push('?');
+        route.push_str(query);
+    }
+    if let Some(fragment) = url.fragment() {
+        route.push('#');
+        route.push_str(fragment);
+    }
+    sanitize_restore_route(&route)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecreateLaunchState {
     pub(crate) route: String,
     pub(crate) history_search: Option<String>,
     pub(crate) skip_startup_update_check: bool,
+    pub(crate) installed_update_version: Option<String>,
     pub(crate) stream_read_only_on_mount: bool,
 }
 
@@ -81,30 +134,20 @@ pub(crate) fn recreation_init_script(generation: u64, launch: &RecreateLaunchSta
         route: sanitize_restore_route(&launch.route),
         history_search: sanitize_history_search(launch.history_search.as_deref()),
         skip_startup_update_check: launch.skip_startup_update_check,
+        installed_update_version: sanitize_version(launch.installed_update_version.as_deref()),
         stream_read_only_on_mount: launch.stream_read_only_on_mount,
     };
     let encoded_state = serde_json::to_string(&sanitized).unwrap_or_else(|_| {
-        "{\"route\":\"/\",\"historySearch\":null,\"skipStartupUpdateCheck\":false,\"streamReadOnlyOnMount\":false}"
+        "{\"route\":\"/\",\"historySearch\":null,\"skipStartupUpdateCheck\":false,\"installedUpdateVersion\":null,\"streamReadOnlyOnMount\":false}"
             .to_string()
     });
     let safe_state = encoded_state.replace("</", "<\\/");
-    let consumed_key = format!("__bpp_tray_restore_consumed_{generation}");
-    format!(
-        "if (window === window.top) {{ \
-         window.__BPP_WINDOW_GENERATION__ = {generation}; \
-         try {{ \
-           if (!window.sessionStorage.getItem(\"{consumed_key}\")) {{ \
-             window.sessionStorage.setItem(\"{consumed_key}\", \"1\"); \
-             window.__BPP_RESTORE_STATE__ = {safe_state}; \
-           }} \
-         }} catch (_e) {{ \
-           window.__BPP_RESTORE_STATE__ = {safe_state}; \
-         }} \
-         }}"
-    )
+    RECREATION_INIT_SCRIPT_TEMPLATE
+        .replace(INIT_SCRIPT_GEN_SENTINEL, &generation.to_string())
+        .replace(INIT_SCRIPT_STATE_SENTINEL, &safe_state)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum WindowPhase {
     Ready {
         generation: u64,
@@ -112,7 +155,9 @@ enum WindowPhase {
     Closing {
         generation: u64,
         restore_pending: bool,
+        authoritative_route: Option<String>,
     },
+    Exiting,
     Closed,
     Creating {
         generation: u64,
@@ -129,6 +174,12 @@ enum RestorePlan {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LeaseOwner {
+    generation: u64,
+    document_id: String,
+}
+
 struct MainWindowInner {
     phase: WindowPhase,
     next_generation: u64,
@@ -136,11 +187,14 @@ struct MainWindowInner {
     quitting: bool,
     active_native_ops: usize,
     next_lease_id: u64,
-    frontend_leases: HashMap<u64, u64>,
+    frontend_leases: HashMap<u64, LeaseOwner>,
+    active_document_by_gen: HashMap<u64, String>,
+    retired_documents: HashSet<(u64, String)>,
     last_route: String,
     last_history_search: Option<String>,
-    last_route_seq_by_gen: HashMap<u64, u64>,
+    last_route_seq_by_doc: HashMap<(u64, String), u64>,
     startup_update_check_settled: bool,
+    installed_update_version: Option<String>,
 }
 
 impl Default for MainWindowInner {
@@ -153,33 +207,61 @@ impl Default for MainWindowInner {
             active_native_ops: 0,
             next_lease_id: 1,
             frontend_leases: HashMap::new(),
+            active_document_by_gen: HashMap::new(),
+            retired_documents: HashSet::new(),
             last_route: "/".to_string(),
             last_history_search: None,
-            last_route_seq_by_gen: HashMap::new(),
+            last_route_seq_by_doc: HashMap::new(),
             startup_update_check_settled: false,
+            installed_update_version: None,
         }
     }
-}
-
-fn is_stream_route(route: &str) -> bool {
-    route == "/stream"
-        || route.starts_with("/stream/")
-        || route.starts_with("/stream?")
-        || route.starts_with("/stream#")
 }
 
 impl MainWindowInner {
     fn current_ready_generation(&self) -> Option<u64> {
         match self.phase {
             WindowPhase::Ready { generation } => Some(generation),
-            WindowPhase::Closing { .. } | WindowPhase::Closed | WindowPhase::Creating { .. } => {
-                None
-            }
+            WindowPhase::Closing { .. }
+            | WindowPhase::Exiting
+            | WindowPhase::Closed
+            | WindowPhase::Creating { .. } => None,
         }
     }
 
     fn has_keep_mounted(&self, maintenance_busy: bool) -> bool {
         maintenance_busy || self.active_native_ops > 0 || !self.frontend_leases.is_empty()
+    }
+
+    fn adopt_document(&mut self, generation: u64, document_id: &str) {
+        if self
+            .active_document_by_gen
+            .get(&generation)
+            .is_some_and(|current| current == document_id)
+        {
+            return;
+        }
+        if let Some(previous) = self
+            .active_document_by_gen
+            .insert(generation, document_id.to_string())
+        {
+            self.retired_documents.insert((generation, previous));
+        }
+        // Evict orphaned UI leases from an earlier document in the same WebView
+        // (e.g. after recovery reload or WebContent crash); native ops stay guarded separately.
+        self.frontend_leases
+            .retain(|_, owner| owner.generation != generation || owner.document_id == document_id);
+        self.last_route_seq_by_doc
+            .retain(|(gen, doc), _| *gen != generation || doc == document_id);
+    }
+
+    fn purge_generation(&mut self, generation: u64) {
+        self.frontend_leases
+            .retain(|_, owner| owner.generation != generation);
+        self.active_document_by_gen.remove(&generation);
+        self.retired_documents.retain(|(gen, _)| *gen != generation);
+        self.last_route_seq_by_doc
+            .retain(|(gen, _), _| *gen != generation);
     }
 
     fn build_recreate_launch_state(&self) -> RecreateLaunchState {
@@ -188,7 +270,9 @@ impl MainWindowInner {
         RecreateLaunchState {
             route,
             history_search: self.last_history_search.clone(),
-            skip_startup_update_check: self.startup_update_check_settled,
+            skip_startup_update_check: self.startup_update_check_settled
+                || self.installed_update_version.is_some(),
+            installed_update_version: self.installed_update_version.clone(),
             stream_read_only_on_mount,
         }
     }
@@ -226,14 +310,52 @@ impl MainWindowState {
         }
     }
 
-    pub(crate) fn acquire_frontend_lease(&self, generation: u64) -> Result<u64, String> {
+    pub(crate) fn begin_document(&self, generation: u64, document_id: &str) -> bool {
+        let Some(document_id) = sanitize_document_id(document_id) else {
+            return false;
+        };
+        let mut inner = self.inner.lock().expect("main window state poisoned");
+        if inner.quitting || inner.current_ready_generation() != Some(generation) {
+            return false;
+        }
+        if inner
+            .retired_documents
+            .contains(&(generation, document_id.clone()))
+        {
+            return false;
+        }
+        inner.adopt_document(generation, &document_id);
+        true
+    }
+
+    pub(crate) fn acquire_frontend_lease(
+        &self,
+        generation: u64,
+        document_id: &str,
+    ) -> Result<u64, String> {
+        let Some(document_id) = sanitize_document_id(document_id) else {
+            return Err("invalid main window document id".to_string());
+        };
         let mut inner = self.inner.lock().expect("main window state poisoned");
         if inner.quitting || inner.current_ready_generation() != Some(generation) {
             return Err("main window is closing or stale".to_string());
         }
+        if inner
+            .retired_documents
+            .contains(&(generation, document_id.clone()))
+        {
+            return Err("main window document is stale".to_string());
+        }
+        inner.adopt_document(generation, &document_id);
         let lease_id = inner.next_lease_id;
         inner.next_lease_id += 1;
-        inner.frontend_leases.insert(lease_id, generation);
+        inner.frontend_leases.insert(
+            lease_id,
+            LeaseOwner {
+                generation,
+                document_id,
+            },
+        );
         Ok(lease_id)
     }
 
@@ -245,33 +367,100 @@ impl MainWindowState {
     pub(crate) fn sync_route(
         &self,
         generation: u64,
+        document_id: &str,
         seq: u64,
         route: &str,
         history_search: Option<&str>,
     ) -> bool {
+        let Some(document_id) = sanitize_document_id(document_id) else {
+            return false;
+        };
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        if inner.current_ready_generation() != Some(generation) {
+        let closing_authoritative = match &inner.phase {
+            WindowPhase::Ready { generation: g } if *g == generation => None,
+            WindowPhase::Closing {
+                generation: g,
+                authoritative_route,
+                ..
+            } if *g == generation => Some(authoritative_route.clone()),
+            _ => return false,
+        };
+        if inner
+            .retired_documents
+            .contains(&(generation, document_id.clone()))
+        {
             return false;
         }
+        match closing_authoritative {
+            None => inner.adopt_document(generation, &document_id),
+            Some(_) => {
+                if inner
+                    .active_document_by_gen
+                    .get(&generation)
+                    .is_some_and(|active| active != &document_id)
+                {
+                    return false;
+                }
+            }
+        }
+        let doc_key = (generation, document_id);
         if inner
-            .last_route_seq_by_gen
-            .get(&generation)
+            .last_route_seq_by_doc
+            .get(&doc_key)
             .is_some_and(|&last_seq| seq <= last_seq)
         {
             return false;
         }
-        inner.last_route_seq_by_gen.insert(generation, seq);
-        inner.last_route = sanitize_restore_route(route);
+        let sanitized_route = sanitize_restore_route(route);
+        if let Some(Some(authoritative)) = closing_authoritative {
+            if sanitized_route != authoritative {
+                return false;
+            }
+        }
+        inner.last_route_seq_by_doc.insert(doc_key, seq);
+        inner.last_route = sanitized_route;
         inner.last_history_search = sanitize_history_search(history_search);
         true
     }
 
-    pub(crate) fn mark_startup_update_check_settled(&self, generation: u64) -> bool {
+    pub(crate) fn record_closing_url(&self, generation: u64, raw_route: &str) -> bool {
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        if inner.current_ready_generation() != Some(generation) {
+        let sanitized = sanitize_restore_route(raw_route);
+        match &mut inner.phase {
+            WindowPhase::Closing {
+                generation: g,
+                authoritative_route,
+                ..
+            } if *g == generation => {
+                *authoritative_route = Some(sanitized.clone());
+                if inner.last_route != sanitized {
+                    inner.last_route = sanitized;
+                    inner.last_history_search = None;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn mark_startup_update_check_settled(
+        &self,
+        generation: u64,
+        installed_version: Option<&str>,
+    ) -> bool {
+        let mut inner = self.inner.lock().expect("main window state poisoned");
+        let valid_generation = matches!(
+            inner.phase,
+            WindowPhase::Ready { generation: g } | WindowPhase::Closing { generation: g, .. }
+                if g == generation
+        );
+        if !valid_generation {
             return false;
         }
         inner.startup_update_check_settled = true;
+        if let Some(version) = sanitize_version(installed_version) {
+            inner.installed_update_version = Some(version);
+        }
         true
     }
 
@@ -280,45 +469,50 @@ impl MainWindowState {
         stream_running: bool,
         maintenance_busy: bool,
         preserve_window_state: bool,
-    ) -> CloseDisposition {
+    ) -> CloseAction {
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        let keep_mounted = inner.has_keep_mounted(maintenance_busy);
-        let disposition = close_disposition(CloseContext {
-            stream_running,
-            keep_mounted,
-            preserve_window_state,
-        });
-
-        if disposition == CloseDisposition::DestroyToTray {
-            match inner.phase {
-                WindowPhase::Ready { generation } => {
-                    inner.phase = WindowPhase::Closing {
-                        generation,
-                        restore_pending: false,
-                    };
-                    inner.suppress_exit_for_generation = Some(generation);
+        match inner.phase {
+            WindowPhase::Closing { .. } | WindowPhase::Closed | WindowPhase::Creating { .. } => {
+                CloseAction::IgnoreAlreadyClosing
+            }
+            WindowPhase::Exiting => CloseAction::ExitApp,
+            WindowPhase::Ready { generation } => {
+                let keep_mounted = inner.has_keep_mounted(maintenance_busy);
+                match close_disposition(CloseContext {
+                    stream_running,
+                    keep_mounted,
+                    preserve_window_state,
+                }) {
+                    CloseDisposition::HideToTray => CloseAction::HideToTray,
+                    CloseDisposition::ExitApp => {
+                        // Close admission atomically so queued frontend leases cannot start
+                        // mutations while the app is tearing down to exit.
+                        inner.phase = WindowPhase::Exiting;
+                        CloseAction::ExitApp
+                    }
+                    CloseDisposition::DestroyToTray => {
+                        inner.phase = WindowPhase::Closing {
+                            generation,
+                            restore_pending: false,
+                            authoritative_route: None,
+                        };
+                        inner.suppress_exit_for_generation = Some(generation);
+                        CloseAction::DestroyToTray { generation }
+                    }
                 }
-                WindowPhase::Closing { generation, .. } => {
-                    inner.suppress_exit_for_generation = Some(generation);
-                }
-                WindowPhase::Closed | WindowPhase::Creating { .. } => {}
             }
         }
-
-        disposition
     }
 
     fn on_destroyed(&self) -> Option<(u64, RecreateLaunchState)> {
         let mut inner = self.inner.lock().expect("main window state poisoned");
-        match inner.phase {
+        match inner.phase.clone() {
             WindowPhase::Closing {
                 generation,
                 restore_pending,
+                ..
             } => {
-                inner
-                    .frontend_leases
-                    .retain(|_, &mut lease_gen| lease_gen != generation);
-                inner.last_route_seq_by_gen.remove(&generation);
+                inner.purge_generation(generation);
                 if restore_pending && !inner.quitting {
                     Some(inner.begin_create())
                 } else {
@@ -327,14 +521,11 @@ impl MainWindowState {
                 }
             }
             WindowPhase::Ready { generation } => {
-                inner
-                    .frontend_leases
-                    .retain(|_, &mut lease_gen| lease_gen != generation);
-                inner.last_route_seq_by_gen.remove(&generation);
+                inner.purge_generation(generation);
                 inner.phase = WindowPhase::Closed;
                 None
             }
-            WindowPhase::Closed | WindowPhase::Creating { .. } => None,
+            WindowPhase::Exiting | WindowPhase::Closed | WindowPhase::Creating { .. } => None,
         }
     }
 
@@ -351,7 +542,7 @@ impl MainWindowState {
                 *restore_pending = true;
                 RestorePlan::None
             }
-            WindowPhase::Creating { .. } => RestorePlan::None,
+            WindowPhase::Exiting | WindowPhase::Creating { .. } => RestorePlan::None,
             WindowPhase::Closed => {
                 let (generation, launch) = inner.begin_create();
                 RestorePlan::Create { generation, launch }
@@ -404,7 +595,7 @@ impl MainWindowState {
     }
 
     #[cfg(test)]
-    fn active_lease_ids(&self) -> std::collections::HashSet<u64> {
+    fn active_lease_ids(&self) -> HashSet<u64> {
         self.inner
             .lock()
             .expect("main window state poisoned")
@@ -417,14 +608,32 @@ impl MainWindowState {
 
 #[tauri::command]
 #[specta::specta]
+pub async fn begin_main_window_document(
+    state: tauri::State<'_, MainWindowState>,
+    generation: u64,
+    document_id: String,
+) -> Result<(), String> {
+    let _ = state.begin_document(generation, &document_id);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn sync_main_window_route(
     state: tauri::State<'_, MainWindowState>,
     generation: u64,
+    document_id: String,
     seq: u64,
     route: String,
     history_search: Option<String>,
 ) -> Result<(), String> {
-    let _ = state.sync_route(generation, seq, &route, history_search.as_deref());
+    let _ = state.sync_route(
+        generation,
+        &document_id,
+        seq,
+        &route,
+        history_search.as_deref(),
+    );
     Ok(())
 }
 
@@ -433,8 +642,9 @@ pub async fn sync_main_window_route(
 pub async fn acquire_main_window_keep_mounted(
     state: tauri::State<'_, MainWindowState>,
     generation: u64,
+    document_id: String,
 ) -> Result<u64, String> {
-    state.acquire_frontend_lease(generation)
+    state.acquire_frontend_lease(generation, &document_id)
 }
 
 #[tauri::command]
@@ -452,18 +662,19 @@ pub async fn release_main_window_keep_mounted(
 pub async fn mark_startup_update_check_settled(
     state: tauri::State<'_, MainWindowState>,
     generation: u64,
+    installed_version: Option<String>,
 ) -> Result<(), String> {
-    let _ = state.mark_startup_update_check_settled(generation);
+    let _ = state.mark_startup_update_check_settled(generation, installed_version.as_deref());
     Ok(())
 }
 
 pub(crate) fn hide_to_tray(window: &tauri::Window) {
-    if let Err(error) = window.hide() {
-        crate::services::debug_log!("failed to hide the main window: {error}");
+    if let Err(_error) = window.hide() {
+        crate::services::debug_log!("failed to hide the main window: {_error}");
         return;
     }
-    if let Err(error) = window.emit(HIDDEN_EVENT, ()) {
-        crate::services::debug_log!("failed to announce the hidden main window: {error}");
+    if let Err(_error) = window.emit(HIDDEN_EVENT, ()) {
+        crate::services::debug_log!("failed to announce the hidden main window: {_error}");
     }
 }
 
@@ -477,13 +688,36 @@ pub(crate) fn handle_close_requested(window: &tauri::Window, api: &tauri::CloseR
         .is_busy();
     let preserve_window_state =
         window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false);
-    let window_state = window.state::<MainWindowState>();
+    let window_state = window.state::<MainWindowState>().inner().clone();
 
     match window_state.decide_close(stream_running, maintenance_busy, preserve_window_state) {
-        CloseDisposition::ExitApp | CloseDisposition::DestroyToTray => {}
-        CloseDisposition::HideToTray => {
+        CloseAction::ExitApp => {}
+        CloseAction::IgnoreAlreadyClosing => {
+            api.prevent_close();
+        }
+        CloseAction::HideToTray => {
             api.prevent_close();
             hide_to_tray(window);
+        }
+        CloseAction::DestroyToTray { generation } => {
+            // Hide immediately, capture the live WebView URL off the main thread so a rapid
+            // navigation right before close is never lost, then destroy the WebView.
+            api.prevent_close();
+            if let Err(_error) = window.hide() {
+                crate::services::debug_log!("failed to hide closing main window: {_error}");
+            }
+            let app = window.app_handle().clone();
+            let closing_window = window.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Some(webview) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    if let Ok(url) = webview.url() {
+                        let _ = window_state.record_closing_url(generation, &route_from_url(&url));
+                    }
+                }
+                if let Err(_error) = closing_window.destroy() {
+                    crate::services::debug_log!("failed to destroy closing main window: {_error}");
+                }
+            });
         }
     }
 }
@@ -551,9 +785,9 @@ pub(crate) fn configure_main_window(window: &tauri::WebviewWindow) -> tauri::Res
         let size_window = window.clone();
         window.on_window_event(move |event| {
             if matches!(event, tauri::WindowEvent::Resized(_)) {
-                if let Err(error) = enforce_minimum_size(&size_window) {
+                if let Err(_error) = enforce_minimum_size(&size_window) {
                     crate::services::debug_log!(
-                        "failed to enforce the Windows window minimum: {error}"
+                        "failed to enforce the Windows window minimum: {_error}"
                     );
                 }
             }
@@ -566,16 +800,16 @@ pub(crate) fn configure_main_window(window: &tauri::WebviewWindow) -> tauri::Res
 }
 
 fn present_existing_window(window: &tauri::WebviewWindow) {
-    if let Err(error) = window.show() {
-        crate::services::debug_log!("failed to show the main window: {error}");
+    if let Err(_error) = window.show() {
+        crate::services::debug_log!("failed to show the main window: {_error}");
     }
     if window.is_minimized().unwrap_or(false) {
-        if let Err(error) = window.unminimize() {
-            crate::services::debug_log!("failed to unminimize the main window: {error}");
+        if let Err(_error) = window.unminimize() {
+            crate::services::debug_log!("failed to unminimize the main window: {_error}");
         }
     }
-    if let Err(error) = window.set_focus() {
-        crate::services::debug_log!("failed to focus the main window: {error}");
+    if let Err(_error) = window.set_focus() {
+        crate::services::debug_log!("failed to focus the main window: {_error}");
     }
 }
 
@@ -607,9 +841,7 @@ fn recreate_main_window(
         .or_else(|| app.config().app.windows.first())
         .cloned()
     else {
-        crate::services::debug_log!(
-            "failed to recreate the main window: window config is unavailable"
-        );
+        eprintln!("failed to recreate the main window: window config is unavailable");
         state.finish_create(generation, false);
         return;
     };
@@ -628,9 +860,9 @@ fn recreate_main_window(
             .and_then(|builder| builder.initialization_script(&init_script).build());
         match built {
             Ok(window) => {
-                if let Err(error) = configure_main_window(&window) {
+                if let Err(_error) = configure_main_window(&window) {
                     crate::services::debug_log!(
-                        "failed to configure the recreated main window (gen {generation}): {error}"
+                        "failed to configure the recreated main window (gen {generation}): {_error}"
                     );
                 }
                 if state.finish_create(generation, true) {
@@ -642,12 +874,13 @@ fn recreate_main_window(
             }
             Err(error) => {
                 if let Some(&delay_ms) = RECREATE_RETRY_DELAYS_MS.get(attempt) {
+                    let _ = &error;
                     crate::services::debug_log!(
                         "recreating main window (gen {generation}, attempt {attempt}) failed: {error}; retrying in {delay_ms}ms"
                     );
                     std::thread::sleep(Duration::from_millis(delay_ms));
                 } else {
-                    crate::services::debug_log!(
+                    eprintln!(
                         "failed to recreate the main window (gen {generation}) after retries: {error}"
                     );
                     state.finish_create(generation, false);
@@ -723,13 +956,31 @@ mod tests {
     }
 
     #[test]
+    fn exit_app_closes_lease_admission_without_preventing_exit() {
+        let state = MainWindowState::default();
+        assert_eq!(
+            state.decide_close(false, false, false),
+            CloseAction::ExitApp
+        );
+        // Once ExitApp won, queued frontend leases must be rejected and exit must not be blocked.
+        assert!(state.acquire_frontend_lease(1, "doc-1").is_err());
+        assert!(!state.should_prevent_exit(None));
+        assert_eq!(state.plan_restore(), RestorePlan::None);
+    }
+
+    #[test]
     fn restore_during_closing_is_coalesced_and_triggered_on_destroyed() {
         let state = MainWindowState::default();
-        assert!(state.sync_route(1, 1, "/stream", None));
+        assert!(state.sync_route(1, "doc-1", 1, "/stream", None));
 
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
+        );
+        // Duplicate CloseRequested while already closing must not start a second teardown.
+        assert_eq!(
+            state.decide_close(true, false, false),
+            CloseAction::IgnoreAlreadyClosing
         );
         // Restore arriving before Destroyed must NOT focus the dying window or drop the wakeup.
         assert_eq!(state.plan_restore(), RestorePlan::None);
@@ -758,7 +1009,7 @@ mod tests {
 
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
         assert!(state.should_prevent_exit(None));
@@ -772,7 +1023,7 @@ mod tests {
         assert!(state.finish_create(2, true));
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 2 }
         );
         assert!(!state.should_prevent_exit(Some(0)));
         assert!(!state.should_prevent_exit(None));
@@ -787,7 +1038,7 @@ mod tests {
         let state = MainWindowState::default();
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
         assert!(state.should_prevent_exit(None));
@@ -798,7 +1049,7 @@ mod tests {
         assert!(state.finish_create(generation, true));
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 2 }
         );
         // Late/redundant finish_create must not erase the armed exit suppression.
         assert!(!state.finish_create(generation, true));
@@ -806,87 +1057,137 @@ mod tests {
     }
 
     #[test]
+    fn same_webview_reload_evicts_orphaned_ui_leases_while_keeping_native_ops() {
+        let state = MainWindowState::default();
+        assert!(state.begin_document(1, "doc-a"));
+        let lease_a = state.acquire_frontend_lease(1, "doc-a").unwrap();
+        let native_guard = state.acquire_native_operation();
+        assert_eq!(
+            state.decide_close(false, false, false),
+            CloseAction::HideToTray
+        );
+
+        // Reload boots doc-b in the same generation: doc-a's orphaned lease is evicted and
+        // stale IPC from doc-a is rejected, while native_guard continues to protect Rust work.
+        assert!(state.begin_document(1, "doc-b"));
+        assert!(!state.active_lease_ids().contains(&lease_a));
+        assert!(state.acquire_frontend_lease(1, "doc-a").is_err());
+        assert!(!state.sync_route(1, "doc-a", 99, "/about", None));
+        assert_eq!(
+            state.decide_close(false, false, false),
+            CloseAction::HideToTray
+        );
+
+        // Once native_guard finishes, normal close exits cleanly (not stuck hiding forever).
+        drop(native_guard);
+        assert_eq!(
+            state.decide_close(true, false, false),
+            CloseAction::DestroyToTray { generation: 1 }
+        );
+    }
+
+    #[test]
     fn leases_and_native_ops_prevent_close_and_ignore_stale_generations() {
         let state = MainWindowState::default();
-        assert!(state.acquire_frontend_lease(99).is_err());
+        assert!(state.acquire_frontend_lease(99, "doc-1").is_err());
 
-        let lease_a = state.acquire_frontend_lease(1).unwrap();
-        let lease_b = state.acquire_frontend_lease(1).unwrap();
+        let lease_a = state.acquire_frontend_lease(1, "doc-1").unwrap();
+        let lease_b = state.acquire_frontend_lease(1, "doc-1").unwrap();
         assert_ne!(lease_a, lease_b);
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::HideToTray
+            CloseAction::HideToTray
         );
 
         // Releasing lease_a out-of-order keeps lease_b intact.
         state.release_frontend_lease(lease_a);
-        assert_eq!(
-            state.active_lease_ids(),
-            std::collections::HashSet::from([lease_b])
-        );
+        assert_eq!(state.active_lease_ids(), HashSet::from([lease_b]));
         assert_eq!(
             state.decide_close(false, false, false),
-            CloseDisposition::HideToTray
+            CloseAction::HideToTray
         );
 
         state.release_frontend_lease(lease_b);
         let native_guard = state.acquire_native_operation();
         assert_eq!(
             state.decide_close(false, false, false),
-            CloseDisposition::HideToTray
+            CloseAction::HideToTray
         );
         drop(native_guard);
 
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
         );
         // Acquiring a lease after close started must fail so the caller aborts.
-        assert!(state.acquire_frontend_lease(1).is_err());
+        assert!(state.acquire_frontend_lease(1, "doc-1").is_err());
     }
 
     #[test]
-    fn route_sync_rejects_stale_generations_and_out_of_order_sequences() {
+    fn closing_accepts_late_matching_sync_and_authoritative_url_overrides_stale_route() {
         let state = MainWindowState::default();
-        assert!(state.sync_route(1, 2, "/history/run-7", Some("?hero=Mak&page=3")));
-        // Out-of-order seq 1 must be ignored.
-        assert!(!state.sync_route(1, 1, "/about", None));
-        // Wrong generation must be ignored.
-        assert!(!state.sync_route(2, 10, "/about", None));
+        assert!(state.sync_route(1, "doc-1", 1, "/history", None));
 
+        // User clicks /stream and closes immediately before async route sync arrives.
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
         );
+        // Authoritative live URL captured during Closing updates route to /stream.
+        assert!(state.record_closing_url(1, "/stream"));
+        // A delayed older route sync for /history cannot overwrite the authoritative /stream URL.
+        assert!(!state.sync_route(1, "doc-1", 2, "/history", Some("?hero=Mak")));
+        // A matching sync for /stream is accepted.
+        assert!(state.sync_route(1, "doc-1", 3, "/stream", None));
+
+        assert!(state.on_destroyed().is_none());
+        let RestorePlan::Create { launch, .. } = state.plan_restore() else {
+            panic!("expected create plan");
+        };
+        assert_eq!(launch.route, "/stream");
+        assert!(launch.stream_read_only_on_mount);
+        assert_eq!(launch.history_search, None);
+    }
+
+    #[test]
+    fn closing_retains_late_history_search_for_matching_detail_url() {
+        let state = MainWindowState::default();
+        assert!(state.sync_route(1, "doc-1", 1, "/history", None));
+        assert_eq!(
+            state.decide_close(true, false, false),
+            CloseAction::DestroyToTray { generation: 1 }
+        );
+        assert!(state.record_closing_url(1, "/history/run-7"));
+        assert!(state.sync_route(1, "doc-1", 2, "/history/run-7", Some("?hero=Mak&page=3")));
+
         assert!(state.on_destroyed().is_none());
         let RestorePlan::Create { launch, .. } = state.plan_restore() else {
             panic!("expected create plan");
         };
         assert_eq!(launch.route, "/history/run-7");
         assert_eq!(launch.history_search.as_deref(), Some("?hero=Mak&page=3"));
-        assert!(!launch.skip_startup_update_check);
-        assert!(!launch.stream_read_only_on_mount);
     }
 
     #[test]
-    fn startup_update_check_skip_tracks_only_settled_checks() {
+    fn startup_update_check_skip_and_installed_version_persist_across_recreate() {
         let state = MainWindowState::default();
-        assert!(!state.mark_startup_update_check_settled(99));
-        assert!(state.mark_startup_update_check_settled(1));
+        assert!(!state.mark_startup_update_check_settled(99, Some("7.0.0")));
+        assert!(state.mark_startup_update_check_settled(1, Some("7.0.0")));
 
         assert_eq!(
             state.decide_close(true, false, false),
-            CloseDisposition::DestroyToTray
+            CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
         let RestorePlan::Create { launch, .. } = state.plan_restore() else {
             panic!("expected create plan");
         };
         assert!(launch.skip_startup_update_check);
+        assert_eq!(launch.installed_update_version.as_deref(), Some("7.0.0"));
     }
 
     #[test]
-    fn sanitize_helpers_reject_unsafe_values() {
+    fn sanitize_and_url_helpers_reject_unsafe_values() {
         assert_eq!(sanitize_restore_route("/stream"), "/stream");
         assert_eq!(sanitize_restore_route("//evil.example/x"), "/");
         assert_eq!(sanitize_restore_route("https://evil.example/x"), "/");
@@ -897,18 +1198,23 @@ mod tests {
         );
         assert_eq!(sanitize_history_search(Some("")), None);
         assert_eq!(sanitize_history_search(Some("?a=1\n2")), None);
+        let url = tauri::Url::parse("http://tauri.localhost/history/run-9?tab=1#top").unwrap();
+        assert_eq!(route_from_url(&url), "/history/run-9?tab=1#top");
     }
 
     #[test]
-    fn recreation_init_script_is_valid_js_with_escaped_closing_tags() {
+    fn recreation_init_script_embeds_source_and_escapes_closing_tags() {
         let launch = RecreateLaunchState {
             route: "/history/\"run\"</script>".to_string(),
             history_search: Some("?hero=Mak&page=3".to_string()),
             skip_startup_update_check: true,
+            installed_update_version: Some("7.0.0".to_string()),
             stream_read_only_on_mount: false,
         };
         let script = recreation_init_script(3, &launch);
         assert!(!script.contains("</script>"));
-        assert!(script.contains("__bpp_tray_restore_consumed_3"));
+        assert!(!script.contains(INIT_SCRIPT_GEN_SENTINEL));
+        assert!(!script.contains(INIT_SCRIPT_STATE_SENTINEL));
+        assert!(script.contains(")(3, {"));
     }
 }

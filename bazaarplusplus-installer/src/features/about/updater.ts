@@ -10,6 +10,7 @@ import { isWindowsPlatform } from '../shared/platform';
 import {
   acquireMainWindowKeepMountedLease,
   currentWindowGeneration,
+  installedUpdateVersionOnBoot,
   shouldSkipStartupUpdateCheck
 } from '../shared/windowActivity';
 import {
@@ -43,7 +44,8 @@ export type UpdaterImpl = {
   /** Monotonic milliseconds; spaces download progress publishes. */
   now: () => number;
   acquireKeepMounted?: () => Promise<(() => void) | null>;
-  markStartupCheckSettled?: () => void;
+  markStartupCheckSettled?: (installedVersion?: string) => void;
+  installedUpdateVersion?: () => string | null;
 };
 
 export const tauriUpdaterImpl: UpdaterImpl = {
@@ -53,12 +55,16 @@ export const tauriUpdaterImpl: UpdaterImpl = {
   isWindows: isWindowsPlatform,
   now: () => performance.now(),
   acquireKeepMounted: acquireMainWindowKeepMountedLease,
-  markStartupCheckSettled: () => {
+  markStartupCheckSettled: (installedVersion) => {
     if (!hasTauriRuntime()) return;
     void commandClient
-      .markStartupUpdateCheckSettled(currentWindowGeneration())
+      .markStartupUpdateCheckSettled(
+        currentWindowGeneration(),
+        installedVersion ?? null
+      )
       .catch(() => undefined);
-  }
+  },
+  installedUpdateVersion: installedUpdateVersionOnBoot
 };
 
 /** Chunk events number in the thousands, so throttle them to avoid re-rendering the Shell. */
@@ -159,6 +165,10 @@ export function createUpdaterMachine(
   let checkInFlight = false;
   let leaseAcquiring = false;
   let activeLeaseRelease: (() => void) | null = null;
+  let installedVersionInSession: string | null = null;
+
+  const currentInstalledVersion = () =>
+    installedVersionInSession ?? impl.installedUpdateVersion?.() ?? null;
 
   const ensureKeepMounted = async (): Promise<boolean> => {
     if (activeLeaseRelease || !impl.acquireKeepMounted) return true;
@@ -266,6 +276,16 @@ export function createUpdaterMachine(
           notes: result.notes,
           mainlandDownloadUrl: result.mainlandDownloadUrl
         };
+        if (currentInstalledVersion() === result.version) {
+          void result.update.close().catch(() => undefined);
+          replaceHandle(null);
+          if (silent) {
+            impl.markStartupCheckSettled?.(result.version);
+          } else {
+            publishKnown('ready-to-restart');
+          }
+          return;
+        }
         replaceHandle(result.update);
         publishKnown('available');
         return;
@@ -344,6 +364,9 @@ export function createUpdaterMachine(
         }
       });
 
+      installedVersionInSession = knownUpdate.version;
+      impl.markStartupCheckSettled?.(knownUpdate.version);
+
       if (impl.isWindows()) {
         publishKnown('restarting');
         try {
@@ -387,6 +410,14 @@ export function createUpdaterMachine(
     if (busy()) return;
     if (snapshot.phase === 'available') {
       impl.markStartupCheckSettled?.();
+    } else if (
+      snapshot.phase === 'ready-to-restart' ||
+      (snapshot.phase === 'failed' &&
+        snapshot.problem.code === 'updater_restart_failed')
+    ) {
+      impl.markStartupCheckSettled?.(
+        installedVersionInSession ?? snapshot.version ?? undefined
+      );
     }
     releaseKeepMounted();
     replaceHandle(null);

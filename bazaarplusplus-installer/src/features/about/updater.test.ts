@@ -534,6 +534,44 @@ describe('createUpdaterMachine restart, dismissal, and guards', () => {
     available.machine.dismiss();
     expect(settledAvailable).toHaveBeenCalledOnce();
   });
+
+  it('records installed version on completion and does not re-offer the same version after Later or restart failure', async () => {
+    const settled = vi.fn();
+    const relaunch = vi.fn().mockRejectedValueOnce(new Error('spawn failed'));
+    const first = harness(
+      fakeImpl({
+        check: async () => fakeUpdate({ version: '7.2.0' }),
+        relaunch,
+        markStartupCheckSettled: settled
+      })
+    );
+    await first.machine.checkNow({ silent: true });
+    await first.machine.install();
+    expect(first.snapshot().phase).toBe('ready-to-restart');
+    expect(settled).toHaveBeenCalledWith('7.2.0');
+
+    // Also covers dismissing after restart failure ("Later").
+    await first.machine.restart();
+    expect(first.snapshot().phase).toBe('failed');
+    first.machine.dismiss();
+    expect(settled).toHaveBeenLastCalledWith('7.2.0');
+
+    // After tray destroy/recreate, the restored process remembers 7.2.0 is already installed.
+    const close = vi.fn(async () => undefined);
+    const restored = harness(
+      fakeImpl({
+        check: async () => fakeUpdate({ version: '7.2.0', close }),
+        installedUpdateVersion: () => '7.2.0'
+      })
+    );
+    await restored.machine.checkNow({ silent: true });
+    expect(restored.snapshot().phase).toBe('idle');
+    expect(close).toHaveBeenCalledTimes(1);
+
+    await restored.machine.checkNow();
+    expect(restored.snapshot().phase).toBe('ready-to-restart');
+    expect(restored.snapshot().version).toBe('7.2.0');
+  });
 });
 
 describe('claimStartupCheck', () => {
@@ -548,6 +586,7 @@ describe('claimStartupCheck', () => {
         route: '/',
         historySearch: null,
         skipStartupUpdateCheck: true,
+        installedUpdateVersion: null,
         streamReadOnlyOnMount: false
       },
       location: { pathname: '/', search: '', hash: '' },
