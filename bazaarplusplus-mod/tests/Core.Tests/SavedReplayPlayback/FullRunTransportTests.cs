@@ -37,10 +37,10 @@ public sealed partial class FullRunReplayTests
     [InlineData(SelectItem, "Encounter", FullRunReplayActionTag.Buy, "买", "BUY")]
     [InlineData(SelectItem, "Loot", FullRunReplayActionTag.Loot, "拾取", "LOOT")]
     [InlineData(SellCard, "Encounter", FullRunReplayActionTag.Sell, "卖", "SELL")]
-    [InlineData(MoveItem, "Encounter", FullRunReplayActionTag.Move, "移", "MOVE")]
+    [InlineData(MoveItem, "Encounter", FullRunReplayActionTag.Move, "移动", "MOVE")]
     [InlineData(CommitToPedestal, "Pedestal", FullRunReplayActionTag.Upgrade, "强化", "UPGRADE")]
     [InlineData(Reroll, "Encounter", FullRunReplayActionTag.Reroll, "刷新", "REROLL")]
-    [InlineData(SelectSkill, "Choice", FullRunReplayActionTag.Pick, "选择", "PICK")]
+    [InlineData(SelectSkill, "Choice", FullRunReplayActionTag.Skill, "技能", "SKILL")]
     public void StripUsesSemanticsWithoutWorldCoordinates(
         FullRunReplayStepKind kind,
         string state,
@@ -74,7 +74,29 @@ public sealed partial class FullRunReplayTests
             PvpBattle = new("x", 4, 3, "Ava", "Jules", "win", true),
         };
         var s = Navigation with { CurrentStep = combat };
-        Assert.Null(FullRunReplayHudText.StripBadge(s, s.TargetHint(false)));
+        var badge = FullRunReplayHudText.StripBadge(s, s.TargetHint(false));
+        Assert.Equal("PvP", badge?.Label);
+        Assert.Equal(
+            "vs Ava (Jules) · Win",
+            FullRunReplayHudText.WithoutBadge(FullRunReplayHudText.FormatPreview(s, false), badge)
+        );
+        Assert.Equal(
+            "对战 Ava (Jules) · 胜",
+            FullRunReplayHudText.WithoutBadge(FullRunReplayHudText.FormatPreview(s, true), badge)
+        );
+        var pve = Navigation with
+        {
+            UpcomingStep = Shop with { Kind = PveCombat, PveSummary = new(2, 5, "opponent", 74) },
+        };
+        var monster = FullRunReplayHudText.StripBadge(pve, null);
+        Assert.Equal("PvE", monster?.Label);
+        Assert.Equal(
+            "Loss · 3.7s",
+            FullRunReplayHudText.WithoutBadge(
+                FullRunReplayHudText.FormatPreview(pve, false),
+                monster
+            )
+        );
         Assert.Equal(
             "Sell: Dust",
             FullRunReplayHudText.FormatPreview(
@@ -179,15 +201,16 @@ public sealed partial class FullRunReplayTests
         }
     }
 
-    [Theory]
-    [InlineData(1, 1.09f)]
-    [InlineData(2, .54f)]
-    public void AutoWaitsForReadyAndNeverSkips(int speed, float before)
+    [Fact]
+    public void AutoWaitsForReadyAndNeverSkips()
     {
+        const float before = 1.09f;
         var auto = new FullRunReplayAutoPlayController();
         auto.Toggle();
-        if (speed == 2)
-            auto.ToggleSpeed();
+        Assert.True(auto.Playing);
+        auto.Toggle();
+        Assert.False(auto.Tick(Navigation, 5));
+        auto.Toggle();
         Assert.False(auto.Tick(Navigation, before));
         Assert.True(auto.Tick(Navigation, .011f));
         foreach (var phase in new[] { PlayingPve, PlayingPvp, Stepping })
@@ -288,38 +311,30 @@ public sealed partial class FullRunReplayTests
     }
 
     [Fact]
-    public void DrawerRevealsOnlyHiddenCellsAndPagesThree()
+    public void GridShowsTwelveWholeDaysAndScrollsOnlyAfterSixteen()
     {
-        var row = ReplayDayLayout.Measure(211, 53, 11);
-        Assert.Equal(372, row.Overflow);
-        Assert.False(row.CanLeft(0));
-        Assert.True(row.CanRight(0));
-        Assert.Equal(159, row.Page(0, 1));
-        Assert.Equal(372, row.Page(301, 1));
-        Assert.False(row.CanRight(372));
-        Assert.Equal(213, row.Page(372, -1));
-        Assert.Equal(0, row.Reveal(372, 0));
-        Assert.Equal(372, row.Reveal(0, 10));
-        Assert.Equal(54, row.Reveal(54, 3));
-        Assert.Equal(160, row.Reveal(54, 6));
-        var wide = ReplayDayLayout.Measure(726, 53, 11);
-        Assert.Equal(66, wide.Pitch);
-        Assert.False(wide.CanRight(0));
+        Assert.Equal(4, ReplayDayGrid.Columns);
+        Assert.Equal(3, new ReplayDayGrid(12).VisibleRows);
+        Assert.Equal(0, new ReplayDayGrid(16).FirstRow(15));
+        var grid = new ReplayDayGrid(21);
+        Assert.Equal(6, grid.Rows);
+        Assert.Equal(4, grid.VisibleRows);
+        Assert.Equal(2, grid.FirstRow(20));
     }
 
     [Fact]
-    public void ReplayDockUsesFullViewportBesideClockEvenWhenClockIsDisabled()
+    public void CollapsingDismissesGridAndResetRestoresCard()
     {
-        var measured = FullRunDock.Place(new(800, 17, 182, 48), 800, 12, 1600, 1);
-        Assert.Equal(new FullRunDock(899, 17, 620, 48, 1), measured);
-
-        var fallback = FullRunDock.Place(null, 960, 12, 1920, 1);
-        Assert.Equal(new FullRunDock(1078, 12, 620, 46, 1), fallback);
-        Assert.Equal(fallback, FullRunDock.Place(new(960, 12, 220, 46), 960, 12, 1920, 1));
-        Assert.Equal(
-            new FullRunDock(539, 7, 310, 23, .5f),
-            FullRunDock.Place(null, 480, 7, 960, .5f)
+        var transport = new FullRunReplayTransport(
+            new FullRunReplaySession(new Host()),
+            () => Task.CompletedTask
         );
+        transport.Drawer.Toggle(12);
+        transport.ToggleCard();
+        Assert.True(transport.Collapsed);
+        Assert.False(transport.Drawer.IsExpanded);
+        transport.Reset();
+        Assert.False(transport.Collapsed);
     }
 
     [Fact]

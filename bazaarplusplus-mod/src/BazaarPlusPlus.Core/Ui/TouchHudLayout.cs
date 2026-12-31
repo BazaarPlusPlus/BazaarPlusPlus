@@ -190,22 +190,15 @@ public static class TouchHudLayout
 
     public const float RowTimeWidthDp = 96f;
 
-    public const float FullRunPlaqueMaxWidthDp = 620f;
-
-    public const float FullRunPlaqueHeightDp = 48f;
-
-    // Three controls, step count and room for the progress track.
-    private const float FullRunPlaqueMinWidthDp = 390f;
-
     public static FullRunReplayHudLayout FullRunReplay(
         TouchMetrics metrics,
         TouchRect? gear,
         TouchRect? clock,
-        TouchRect? vault = null
+        TouchRect? vault = null,
+        float? contentHeight = null
     )
     {
         var safe = metrics.SafeArea;
-        var height = Math.Max(metrics.Dp(FullRunPlaqueHeightDp), metrics.MinTarget);
         var top = safe.Top + metrics.Dp(10);
         var gap = metrics.Dp(8);
 
@@ -233,73 +226,32 @@ public static class TouchHudLayout
             anchored = false;
         }
 
-        var gutter = metrics.Dp(4);
-        var minWidth = metrics.Dp(FullRunPlaqueMinWidthDp);
-        var bottom = safe.Bottom;
-        var right = safe.Right;
-        var band = 2 * height + 2 * gutter;
-        // A clock beside the vault does not reserve the vault's own footprint.
-        if (vault is { } bank && FitsBesideVault(metrics, bank) && bank.Bottom > bottom - band)
+        var margin = metrics.Dp(8);
+        var width = Math.Min(metrics.Dp(268), safe.Width - 2 * margin);
+        var anchor = safe.Top + safe.Height * .45f;
+        var floor = exitButton.Bottom + gap;
+        TouchRect Fit(float right, float w, float h, bool tab)
         {
-            if (bank.Left - safe.Left >= minWidth + 2 * gutter)
-                right = Math.Min(right, bank.Left);
-            else
-                bottom = bank.Top - gutter;
-        }
-
-        var width = Math.Min(metrics.Dp(FullRunPlaqueMaxWidthDp), right - safe.Left - 2 * gutter);
-        var left = Math.Min(safe.CenterX - width / 2, right - gutter - width);
-        if (clock is { } panel && panel.Bottom > bottom - band && panel.Top < bottom)
-        {
-            // The ordinary touch clock usually sits beside the vault at the far right.
-            var after = right - panel.Right - 2 * gutter;
-            var before = Math.Min(panel.Left, right) - safe.Left - 2 * gutter;
-            if (after >= minWidth - .01f)
+            var bottom = safe.Bottom - margin;
+            void Avoid(TouchRect panel)
             {
-                width = Math.Min(width, after);
-                left = panel.Right + gutter;
+                if (panel.Right > right - w && panel.Left < right && panel.Top > floor)
+                    bottom = Math.Min(bottom, panel.Top - gap);
             }
-            else if (before >= minWidth - .01f)
-            {
-                width = Math.Min(width, before);
-                left = Math.Min(panel.Left, right) - gutter - width;
-            }
-            else
-                bottom = panel.Top - gutter;
+            if (clock is { } panel)
+                Avoid(panel);
+            if (vault is { } bank && FitsBesideVault(metrics, bank))
+                Avoid(bank);
+            h = Math.Min(h, Math.Max(0, bottom - floor));
+            var y = Math.Clamp(anchor - (tab ? h / 2 : 0), floor, Math.Max(floor, bottom - h));
+            return new(right - w, y, w, h);
         }
-
-        var plaque = new TouchRect(left, bottom - height, width, height);
-        var drawer = new TouchRect(left, plaque.Top - gutter - height, width, height);
-        // Combat navigation, auto and speed use the same touch band as the open drawer.
-        return new FullRunReplayHudLayout(plaque, drawer, drawer, exitButton, anchored);
-    }
-
-    // Local to the plaque. Only the visuals are inset, never the button hit areas.
-    public static FullRunControls FullRunRow(TouchMetrics m, TouchRect plaque)
-    {
-        var pad = m.Dp(6);
-        var gap = m.Dp(4);
-        var height = plaque.Height;
-        var toggle = new TouchRect(
-            pad,
-            0,
-            Math.Clamp(plaque.Width * .21f, m.Dp(96), m.Dp(120)),
-            height
+        return new(
+            Fit(safe.Right - margin, width, contentHeight ?? metrics.Dp(224), false),
+            Fit(safe.Right, metrics.MinTarget, metrics.Dp(96), true),
+            exitButton,
+            anchored
         );
-        var nextWidth = Math.Clamp(plaque.Width * .19f, m.Dp(88), m.Dp(108));
-        var next = new TouchRect(plaque.Width - pad - nextWidth, 0, nextWidth, height);
-        var prevWidth = Math.Max(m.MinTarget, m.Dp(68));
-        var previous = new TouchRect(next.Left - gap - prevWidth, 0, prevWidth, height);
-        var left = new TouchRect(toggle.Right + gap, m.Dp(8), m.Dp(1), height - m.Dp(16));
-        var right = left with { Left = previous.Left - gap - left.Width };
-        var count = new TouchRect(right.Left - gap - m.Dp(54), 0, m.Dp(54), height);
-        var track = new TouchRect(
-            left.Right + gap,
-            (height - m.Dp(8)) / 2,
-            Math.Max(0, count.Left - left.Right - 2 * gap),
-            m.Dp(8)
-        );
-        return new(toggle, left, track, count, right, previous, next);
     }
 
     public static TouchLatencyLayout NetworkLatency(
@@ -458,13 +410,7 @@ public static class TouchHudLayout
     {
         var safe = metrics.SafeArea;
         var width = metrics.Dp(80) + 2 * metrics.MinTarget;
-        var left = Math.Max(
-            safe.Left + metrics.Dp(4),
-            Math.Min(
-                safe.CenterX - width / 2,
-                safe.Right - width - metrics.Dp(FullRunPlaqueMinWidthDp + 8)
-            )
-        );
+        var left = safe.CenterX - width / 2;
         var time = new TouchRect(
             left,
             safe.Bottom - metrics.MinTarget,
@@ -480,20 +426,9 @@ public static class TouchHudLayout
 
 public readonly record struct TouchWallClockAnchor(bool Visible, float Left, float CenterY);
 
-public readonly record struct FullRunControls(
-    TouchRect Toggle,
-    TouchRect LeftDivider,
-    TouchRect Progress,
-    TouchRect Count,
-    TouchRect RightDivider,
-    TouchRect Previous,
-    TouchRect Next
-);
-
 public readonly record struct FullRunReplayHudLayout(
-    TouchRect Plaque,
-    TouchRect Action,
-    TouchRect Drawer,
+    TouchRect Card,
+    TouchRect CollapsedTab,
     TouchRect ExitButton,
     bool ExitAnchoredToGear
 );

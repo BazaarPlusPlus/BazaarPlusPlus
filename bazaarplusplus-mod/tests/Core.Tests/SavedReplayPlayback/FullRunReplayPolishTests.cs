@@ -40,48 +40,31 @@ public sealed partial class FullRunReplayTests
         var original = Measure();
         using var guard = FullRunReplayGuard.Begin("right-dock");
         var clock = Measure();
-        var dock = FullRunDock.Place(clock, width, scale);
+        var dock = FullRunDock.Place(0, 0, width, height, 240);
         Assert.Equal(original.CenterX, clock.CenterX);
         Assert.Equal(original, clock);
         Assert.Equal(center, clock.CenterX);
         Assert.True(dock.Left > clock.Right);
         Assert.True(dock.Left + dock.Width < width);
-        Assert.Equal(FullRunDock.Gap * scale, dock.Left - clock.Right, .001f);
-        Assert.Equal(FullRunDock.ReplayWidth * scale, dock.Width, .001f);
-        Assert.Equal(clock.Height, dock.Height);
-        Assert.Equal(clock.Bottom, dock.Bottom);
-        CheckUpperRows(dock);
+        Assert.Equal(width - 16 * scale, dock.Left + dock.Width, .001f);
+        Assert.Equal(336 * scale, dock.Width, .001f);
+        Assert.Equal(height * .505f, dock.Bottom + dock.Height, .001f);
     }
 
-    [Theory]
-    [InlineData(580, 1)]
-    [InlineData(261, .5f)]
-    public void RightInsetShrinksTrackBeforeControls(float available, float expectedScale)
+    [Fact]
+    public void CardExpandsUpBetweenBottomMarginAndExitAndTabHugsRightEdge()
     {
-        var clock = new CombatStatusBarBounds(761, 31, 218, 46);
-        var right = clock.Right + 2 * FullRunDock.Gap + available;
-        var dock = FullRunDock.Place(clock, right, 1);
-        Assert.Equal(available, dock.Width);
-        Assert.Equal(expectedScale, dock.Scale);
-        Assert.True(dock.Left > clock.Right && dock.Left + dock.Width < right);
-        Assert.Equal(clock.Bottom, dock.Bottom);
-        CheckUpperRows(dock);
-        Assert.Equal(clock.Height, dock.Height);
-    }
-
-    private static void CheckUpperRows(FullRunDock dock)
-    {
-        var action = dock.Upper(false);
-        var drawer = dock.Upper(true);
-        foreach (var upper in new[] { action, drawer })
-        {
-            Assert.Equal(dock.Left, upper.Left);
-            Assert.Equal(dock.Left + dock.Width, upper.Left + upper.Width);
-            Assert.Equal(dock.Scale, upper.Scale);
-            Assert.Equal(dock.Bottom + dock.Height + 6 * dock.Scale, upper.Bottom, .001f);
-        }
-        Assert.Equal(30 * dock.Scale, action.Height);
-        Assert.Equal(40 * dock.Scale, drawer.Height);
+        var card = FullRunDock.Place(23, 37, 1920, 1080, 688);
+        Assert.Equal(new FullRunDock(1591, 49, 336, 688, 1), card);
+        var huge = FullRunDock.Place(23, 37, 1920, 1080, 1200);
+        Assert.Equal(997, huge.Bottom + huge.Height);
+        Assert.Equal(49, huge.Bottom);
+        var tab = FullRunDock.Place(23, 37, 1920, 1080, 688, true);
+        Assert.Equal(1943, tab.Left + tab.Width);
+        Assert.Equal(44, tab.Width);
+        Assert.Equal(112, tab.Height);
+        Assert.Equal(582.4f, tab.Bottom + 56, .001f);
+        Assert.Equal(280, FullRunDock.Place(0, 0, 1600, 900, 240).Width);
     }
 
     [Theory]
@@ -110,37 +93,43 @@ public sealed partial class FullRunReplayTests
     }
 
     [Theory]
-    [InlineData("Dooley (Bronze)", "Dooley", "Dooley (Bronze)")]
+    [InlineData("Dooley (Bronze)", "Dooley", "Dooley")]
+    [InlineData("Dooley（青铜）", "Dooley", "Dooley")]
+    [InlineData("Alice (Gold 2)", "Mak", "Alice (Mak)")]
+    [InlineData("Alice (gOLD IV)", "Mak", "Alice (Mak)")]
+    [InlineData("Bob（青铜3）", "Vanessa", "Bob (Vanessa)")]
+    [InlineData("Bob", "Vanessa", "Bob (Vanessa)")]
+    [InlineData("Alice (Gold Rush)", "Mak", "Alice (Gold Rush) (Mak)")]
     [InlineData("DOOLEY", "Dooley", "DOOLEY")]
-    [InlineData("Alice (Bronze)", "Dooley", "Alice (Bronze) (Dooley)")]
+    [InlineData("Alice (Bronze)", "Dooley", "Alice (Dooley)")]
     [InlineData("Alice (Dooley)", "Dooley", "Alice (Dooley)")]
     [InlineData("Maker", "Mak", "Maker (Mak)")]
     [InlineData("Alice", null, "Alice")]
-    public void PvpKeepsRankAndOnlyAddsMissingHeroNames(string name, string? hero, string expected)
+    public void PvpStripsRankAndOnlyAddsMissingHeroNames(string name, string? hero, string expected)
     {
         var step = FullRunReplayTimelineBuilder.Build(Run(), Inspect).Steps[7] with
         {
             PvpBattle = new("battle", 1, 6, name, hero, null, true),
         };
         Assert.Equal($"PvP: vs {expected}", step.FormatUpcomingAction(false));
-        Assert.Equal($"PvP：vs {expected}", step.FormatUpcomingAction(true));
+        Assert.Equal($"PvP：对战 {expected}", step.FormatUpcomingAction(true));
     }
 
     [Fact]
-    public void TheUpperRowSwitchesInPlaceAndRestoresTheActionOnCollapse()
+    public void DayGridClosesOnSelectionOrCombat()
     {
         var drawer = new FullRunReplayDrawerState();
-        Assert.True(drawer.ShowAction);
+        Assert.False(drawer.IsExpanded);
         Assert.True(drawer.Toggle(12));
-        Assert.False(drawer.ShowAction);
+        Assert.True(drawer.IsExpanded);
         Assert.False(drawer.Toggle(12));
-        Assert.True(drawer.ShowAction);
+        Assert.False(drawer.IsExpanded);
         drawer.Toggle(12);
         drawer.OnDaySelected();
-        Assert.True(drawer.ShowAction);
+        Assert.False(drawer.IsExpanded);
         drawer.Toggle(12);
         drawer.OnPhaseChanged(FullRunReplayPhase.PlayingPve);
-        Assert.True(drawer.ShowAction);
+        Assert.False(drawer.IsExpanded);
     }
 
     [Theory]
@@ -295,10 +284,10 @@ public sealed partial class FullRunReplayTests
 
     [Theory]
     [InlineData(SelectItem, "买", "BUY")]
-    [InlineData(SelectSkill, "选择", "PICK")]
-    [InlineData(SelectEncounter, "选择", "PICK")]
+    [InlineData(SelectSkill, "技能", "SKILL")]
+    [InlineData(SelectEncounter, "选", "PICK")]
     [InlineData(SellCard, "卖", "SELL")]
-    [InlineData(MoveItem, "移", "MOVE")]
+    [InlineData(MoveItem, "移动", "MOVE")]
     [InlineData(CommitToPedestal, "强化", "UPGRADE")]
     [InlineData(Reroll, "刷新", "REROLL")]
     public void TargetHintPreservesActionWithOrWithoutACard(

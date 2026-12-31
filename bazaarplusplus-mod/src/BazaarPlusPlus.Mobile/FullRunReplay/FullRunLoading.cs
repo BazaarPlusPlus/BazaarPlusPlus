@@ -25,7 +25,7 @@ internal sealed class FullRunLoading : IDisposable
             Vector2.zero,
             new(480, 68)
         );
-        FullRunUpperRow.Bronze(panel, 2);
+        FullRunReplayCard.Bronze(panel, 2);
         var label = UiKit
             .Rect("Status", panel, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero)
             .gameObject.AddComponent<TextMeshProUGUI>();

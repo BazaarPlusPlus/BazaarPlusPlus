@@ -10,6 +10,9 @@ public enum FullRunReplayActionTag
     Move,
     Upgrade,
     Pick,
+    Skill,
+    Pvp,
+    Pve,
     Reroll,
 }
 
@@ -25,6 +28,7 @@ public readonly record struct FullRunReplayTargetHint(
         Kind switch
         {
             SelectItem => FullRunReplayActionTag.Buy,
+            SelectSkill => FullRunReplayActionTag.Skill,
             SellCard => FullRunReplayActionTag.Sell,
             MoveItem => FullRunReplayActionTag.Move,
             CommitToPedestal => FullRunReplayActionTag.Upgrade,
@@ -50,12 +54,13 @@ public readonly record struct FullRunReplayTargetHint(
             },
             SelectItem => new(SelectItem, id, chinese ? "买" : "BUY"),
             SellCard => new(SellCard, id, chinese ? "卖" : "SELL"),
-            MoveItem => new(MoveItem, id, chinese ? "移" : "MOVE"),
+            MoveItem => new(MoveItem, id, chinese ? "移动" : "MOVE"),
             CommitToPedestal => new(CommitToPedestal, id, chinese ? "强化" : "UPGRADE"),
-            SelectEncounter or SelectSkill or PveCombat or PvpCombat => new(
+            SelectSkill => new(SelectSkill, id, chinese ? "技能" : "SKILL"),
+            SelectEncounter or PveCombat or PvpCombat => new(
                 step.Kind,
                 id,
-                chinese ? "选择" : "PICK"
+                chinese ? "选" : "PICK"
             ),
             _ => null,
         };

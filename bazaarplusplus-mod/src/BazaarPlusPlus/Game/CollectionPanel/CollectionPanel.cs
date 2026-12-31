@@ -581,7 +581,7 @@ internal sealed class CollectionPanel : MonoBehaviour
     private void DisposeUnityRuntime()
     {
         _inspection?.Close();
-        _viewState.Close();
+        _viewState.ResetForDispose();
         CancelPanelLoad();
         var virtualizer = _virtualizer;
         var overlay = _overlay;

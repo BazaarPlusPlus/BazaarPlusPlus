@@ -7,7 +7,6 @@ public sealed class FullRunReplayAutoPlayController
     internal bool StudyActive { get; set; }
     private float elapsed;
     public bool Playing { get; private set; }
-    public int Speed { get; private set; } = 1;
 
     public void Toggle()
     {
@@ -20,8 +19,6 @@ public sealed class FullRunReplayAutoPlayController
         Playing = false;
         elapsed = 0;
     }
-
-    public void ToggleSpeed() => Speed = 3 - Speed;
 
     public bool Tick(FullRunReplayHudSnapshot snapshot, float seconds)
     {
@@ -38,7 +35,7 @@ public sealed class FullRunReplayAutoPlayController
             return false;
         }
         elapsed += seconds;
-        if (elapsed < 1.1f / Speed)
+        if (elapsed < 1.1f)
             return false;
         elapsed = 0;
         return true;
@@ -72,28 +69,6 @@ public static class ReplayTrack
         total <= 1 ? 0 : Math.Clamp((float)index / (total - 1), 0, 1);
 }
 
-public readonly record struct ReplayDayLayout(float Viewport, float Pitch, int Count)
-{
-    public static ReplayDayLayout Measure(float width, float minimum, int count) =>
-        new(width, Math.Max(minimum, width / Math.Max(1, count)), count);
-
-    public float Overflow => Math.Max(0, Count * Pitch - Viewport);
-
-    public bool CanLeft(float offset) => offset > .5f;
-
-    public bool CanRight(float offset) => offset < Overflow - .5f;
-
-    public float Page(float offset, int direction) =>
-        Math.Clamp(offset + direction * 3 * Pitch, 0, Overflow);
-
-    public float Reveal(float offset, int index) =>
-        Math.Clamp(
-            Math.Min(index * Pitch, Math.Max(offset, (index + 1) * Pitch - Viewport)),
-            0,
-            Overflow
-        );
-}
-
 public enum ReplayBackAction
 {
     Pass,
@@ -108,6 +83,14 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
     public FullRunReplayStudyController Study =>
         study ??= new(() => session.Snapshot, session.StepAt, Auto);
     public FullRunReplayDrawerState Drawer { get; } = new();
+    public bool Collapsed { get; private set; }
+
+    public void ToggleCard()
+    {
+        Collapsed = !Collapsed;
+        Drawer.Collapse();
+    }
+
     public int? ScrubIndex { get; private set; }
     public FullRunReplayStep? Preview => ScrubIndex is int i ? session.StepAt(i) : null;
 
@@ -185,6 +168,7 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
 
     public void Reset()
     {
+        Collapsed = false;
         Study.Reset();
         Auto.Pause();
         Drawer.Collapse();
