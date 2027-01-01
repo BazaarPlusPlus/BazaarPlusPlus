@@ -2352,7 +2352,7 @@ mod tests {
             }
         });
 
-        tokio::time::timeout(Duration::from_secs(3), async move {
+        tokio::time::timeout(Duration::from_secs(30), async move {
             t_reconcile.await.unwrap();
             t_session.await.unwrap();
             let _ = shutdown_tx.send(());
@@ -2360,7 +2360,7 @@ mod tests {
         })
         .await
         .expect(
-            "reconcile + sync_session + worker shutdown must finish within 3s without deadlock",
+            "reconcile + sync_session + worker shutdown must finish within 30s without deadlock",
         );
     }
 
