@@ -327,6 +327,12 @@ internal sealed class DesktopComposition : IDisposable
         else
         {
             _settingsDockRegistry.Register(HistoryPanelHotkeyDockEntry.Create());
+            _settingsDockRegistry.Register(
+                new GhostPushSettingsDockEntry(
+                    HistoryPanelMount.GetGhostPushUiState,
+                    enabled => HistoryPanelMount.TryToggleGhostPush(enabled)
+                )
+            );
             _settingsDockRegistry.Register(UpgradePreviewActivationSettingsDockEntry.Create());
         }
         _settingsDockRegistry.Register(
