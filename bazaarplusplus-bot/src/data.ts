@@ -123,6 +123,66 @@ interface BundlePage {
   next_after: { stored_at_ms: number; bundle_id: string } | null;
 }
 
+const PROCESSING_TTL_MS = 5 * 60 * 1000;
+// Cover both the webhook signature window and the queue lifetime.
+const DONE_TTL_MS = 10 * 60 * 1000;
+
+export async function claimMessage(
+  db: D1Database,
+  messageId: string,
+  nowMs: number
+): Promise<boolean> {
+  const row = await db
+    .prepare(`
+      INSERT INTO seen_messages(message_id, state, expires_at_ms)
+      VALUES (?1, 'processing', ?2)
+      ON CONFLICT(message_id) DO UPDATE
+        SET state = 'processing', expires_at_ms = excluded.expires_at_ms
+        WHERE seen_messages.expires_at_ms <= ?3
+      RETURNING message_id
+    `)
+    .bind(messageId, nowMs + PROCESSING_TTL_MS, nowMs)
+    .first();
+  return row !== null;
+}
+
+export async function completeMessage(
+  db: D1Database,
+  messageId: string,
+  nowMs: number
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE seen_messages SET state = 'done', expires_at_ms = ?2 WHERE message_id = ?1"
+      )
+      .bind(messageId, nowMs + DONE_TTL_MS),
+    db
+      .prepare(`
+        DELETE FROM seen_messages
+        WHERE message_id IN (
+          SELECT message_id FROM seen_messages
+          WHERE expires_at_ms <= ?1
+          ORDER BY expires_at_ms ASC
+          LIMIT 50
+        )
+      `)
+      .bind(nowMs)
+  ]);
+}
+
+export async function releaseMessage(
+  db: D1Database,
+  messageId: string
+): Promise<void> {
+  await db
+    .prepare(
+      "DELETE FROM seen_messages WHERE message_id = ?1 AND state = 'processing'"
+    )
+    .bind(messageId)
+    .run();
+}
+
 export async function recordGroup(
   db: D1Database,
   groupOpenid: string,

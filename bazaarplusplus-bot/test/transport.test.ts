@@ -8,9 +8,22 @@ import {
   signature,
   validSignature
 } from '../src/qq';
-import { cardArt, Data } from '../src/data';
+import {
+  cardArt,
+  claimMessage,
+  completeMessage,
+  Data,
+  releaseMessage
+} from '../src/data';
 import consumer, { handleJob } from '../src/consumer';
 import type { Job } from '../src/env';
+import { openBrowser, render } from '../src/render';
+
+vi.mock('../src/render', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/render')>()),
+  openBrowser: vi.fn(async () => ({ close: vi.fn() })),
+  render: vi.fn(async () => new Uint8Array([21, 43]))
+}));
 const job: Job = {
   messageId: 'msg',
   groupId: 'group',
@@ -18,9 +31,10 @@ const job: Job = {
   content: '帮助',
   timestamp: Date.now()
 };
-afterEach(() => {
+afterEach(async () => {
   clearTokenCache();
   vi.restoreAllMocks();
+  await env.DB.prepare('DELETE FROM seen_messages').run();
 });
 test('matches QQ official challenge and signature vectors', () => {
   expect(signature('DG5g3B4j9X2KOErG', '1725442341Arq0D5A61EgUu4OxUvOp')).toBe(
@@ -154,7 +168,14 @@ test('help uses passive replies and a fixed sequence; expired jobs do no work', 
     msg_type: 0
   });
   const count = requests.length;
-  await handleJob({ ...job, timestamp: Date.now() - 300_000 }, env);
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const prepare = vi.spyOn(env.DB, 'prepare');
+  await handleJob(
+    { ...job, messageId: 'expired', timestamp: now - 280_000 },
+    env
+  );
+  expect(prepare).not.toHaveBeenCalled();
   expect(requests).toHaveLength(count);
 });
 
@@ -353,7 +374,10 @@ test('consumer persists discovered groups in D1 and ignores stale out-of-order u
   const t2 = t1 + 5_000;
   const t3 = t2 + 5_000;
 
-  await handleJob({ ...job, groupId: 'grp-4', timestamp: t2 }, env);
+  await handleJob(
+    { ...job, messageId: 'later', groupId: 'grp-4', timestamp: t2 },
+    env
+  );
   const afterAt = await env.DB.prepare(
     'SELECT group_openid, active, first_seen_at_ms, last_seen_at_ms FROM groups WHERE group_openid=?1'
   )
@@ -373,7 +397,10 @@ test('consumer persists discovered groups in D1 and ignores stale out-of-order u
 
   await handleJob({ kind: 'group_del', groupId: 'grp-4', timestamp: t3 }, env);
   // A stale earlier @mention retry must not flip a newer removal back to active.
-  await handleJob({ ...job, groupId: 'grp-4', timestamp: t1 }, env);
+  await handleJob(
+    { ...job, messageId: 'earlier', groupId: 'grp-4', timestamp: t1 },
+    env
+  );
   const afterDel = await env.DB.prepare(
     'SELECT active, first_seen_at_ms, last_seen_at_ms FROM groups WHERE group_openid=?1'
   )
@@ -586,3 +613,210 @@ test.each([502, 503])(
     await expect(result).rejects.toMatchObject({ code: 0, status });
   }
 );
+
+function seen(id: string) {
+  return env.DB.prepare(
+    'SELECT state, expires_at_ms FROM seen_messages WHERE message_id = ?1'
+  )
+    .bind(id)
+    .first<{ state: string; expires_at_ms: number }>();
+}
+
+test('a duplicate mention skips group discovery, rendering and all network calls', async () => {
+  const now = 1_798_742_513_621;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const mention = { ...job, content: '英雄 Vanessa', timestamp: now - 3700 };
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (url) => {
+      const path = url instanceof Request ? url.url : String(url);
+      if (path.includes('getAppAccessToken'))
+        return Response.json({ access_token: 'token' });
+      if (path.includes('zh-names'))
+        return Response.json({ heroes: { Vanessa: '瓦内莎' }, names: {} });
+      if (path.includes('heroes/latest'))
+        return Response.json({
+          window: { start: '2026-08-01', end: '2026-08-03' },
+          days: []
+        });
+      if (path.endsWith('/files')) return Response.json({ file_info: 'image' });
+      if (path.endsWith('/messages')) return Response.json({ id: 'sent' });
+      return new Response('', { status: 503 });
+    });
+  await handleJob(mention, env);
+  expect(openBrowser).toHaveBeenCalledOnce();
+  expect(vi.mocked(render).mock.calls[0][3]).toBeInstanceOf(AbortSignal);
+  expect(JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string)).toMatchObject(
+    { msg_type: 7, msg_id: 'msg' }
+  );
+  expect(await seen('msg')).toEqual({
+    state: 'done',
+    expires_at_ms: now + 600_000
+  });
+  await env.DB.prepare('DELETE FROM groups').run();
+  fetch.mockClear();
+  vi.mocked(openBrowser).mockClear();
+  vi.mocked(render).mockClear();
+  const log = vi.spyOn(console, 'log');
+  await handleJob(mention, env);
+  expect(log.mock.calls).toEqual([['{"event":"bot.duplicate_dropped"}']]);
+  expect(await env.DB.prepare('SELECT * FROM groups').first()).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(openBrowser).not.toHaveBeenCalled();
+  expect(render).not.toHaveBeenCalled();
+});
+
+test('queue retry reclaims a failed delivery and completes the same message', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ heroes: {}, names: {} }))
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ id: 'sent' }));
+  const message = { body: job, ack: vi.fn(), retry: vi.fn() };
+  const batch = { messages: [message] } as unknown as MessageBatch<Job>;
+  await consumer.queue(batch, env);
+  expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 5 });
+  expect(message.ack).not.toHaveBeenCalled();
+  expect(await seen('msg')).toBeNull();
+  await consumer.queue(batch, env);
+  expect(message.ack).toHaveBeenCalledOnce();
+  expect(message.retry).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch.mock.calls[3][0]).toBe(
+    'https://api.sgroup.qq.com/v2/groups/group/messages'
+  );
+  expect(JSON.parse(fetch.mock.calls[3][1]?.body as string)).toMatchObject({
+    msg_id: 'msg',
+    msg_type: 0
+  });
+  expect((await seen('msg'))?.state).toBe('done');
+});
+
+test('QQ 40054005 completes the claim without retrying', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ heroes: {}, names: {} }))
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockResolvedValueOnce(Response.json({ code: 40054005 }, { status: 400 }));
+  await handleJob(job, env);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect((await seen('msg'))?.state).toBe('done');
+});
+
+test('a query that runs past the reply deadline completes without sending', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(job.timestamp);
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async () => {
+      clock.mockReturnValue(job.timestamp + 290_000);
+      return Response.json({ heroes: {}, names: {} });
+    })
+    .mockRejectedValue(new Error('unexpected QQ request'));
+  await handleJob(job, env);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(await seen('msg')).toEqual({
+    state: 'done',
+    expires_at_ms: job.timestamp + 890_000
+  });
+});
+
+test('failed completion after a successful send leaves the claim in place', async () => {
+  const batch = vi
+    .spyOn(env.DB, 'batch')
+    .mockRejectedValueOnce(new Error('D1 unavailable'));
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ heroes: {}, names: {} }))
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockResolvedValueOnce(Response.json({ id: 'sent' }));
+  await handleJob(job, env);
+  expect(batch).toHaveBeenCalledOnce();
+  expect((await seen('msg'))?.state).toBe('processing');
+  await handleJob(job, env);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test('processing and completed claims can be reclaimed exactly at expiry', async () => {
+  const now = 1_794_287_359_123;
+  const claim = (at: number) => claimMessage(env.DB, 'lease', at);
+  expect(await Promise.all([claim(now), claim(now)])).toEqual(
+    expect.arrayContaining([true, false])
+  );
+  expect(await seen('lease')).toEqual({
+    state: 'processing',
+    expires_at_ms: now + 300_000
+  });
+  expect(await claim(now + 299_999)).toBe(false);
+  expect(await claim(now + 300_000)).toBe(true);
+  const sent = now + 301_452;
+  await completeMessage(env.DB, 'lease', sent);
+  await releaseMessage(env.DB, 'lease');
+  expect(await seen('lease')).toEqual({
+    state: 'done',
+    expires_at_ms: sent + 600_000
+  });
+  expect(await claim(sent + 599_999)).toBe(false);
+  expect(await claim(sent + 600_000)).toBe(true);
+  expect(await seen('lease')).toEqual({
+    state: 'processing',
+    expires_at_ms: sent + 900_000
+  });
+});
+
+test('completion prunes at most 50 expired messages, oldest first', async () => {
+  const now = 1_791_372_845_228;
+  await env.DB.batch(
+    Array.from({ length: 52 }, (_, i) =>
+      env.DB.prepare("INSERT INTO seen_messages VALUES (?1, 'done', ?2)").bind(
+        'row' + i,
+        now + 1 - i
+      )
+    )
+  );
+  await claimMessage(env.DB, 'fresh', now);
+  await completeMessage(env.DB, 'fresh', now);
+  const remaining = async () =>
+    (
+      await env.DB.prepare(
+        'SELECT message_id FROM seen_messages ORDER BY expires_at_ms'
+      ).raw()
+    ).flat();
+  expect(await remaining()).toEqual(['row1', 'row0', 'fresh']);
+  await claimMessage(env.DB, 'other', now);
+  await completeMessage(env.DB, 'other', now);
+  expect(await seen('row1')).toBeNull();
+  expect(await seen('row0')).not.toBeNull();
+});
+
+test('QQ cancels a streamed response one byte over 64 KiB and preserves the status', async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(65_534));
+      controller.enqueue(new TextEncoder().encode('界'));
+    },
+    cancel
+  });
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockResolvedValueOnce(new Response(body, { status: 502 }));
+  const result = new QQClient(env, new AbortController().signal).text(
+    job,
+    'hi'
+  );
+  await expect(result).rejects.toBeInstanceOf(QQError);
+  await expect(result).rejects.toMatchObject({ code: 0, status: 502 });
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+test('QQ accepts exactly 64 KiB of JSON', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      new Response('{"access_token":"token"}'.padEnd(65_536))
+    )
+    .mockResolvedValueOnce(new Response('{}'.padEnd(65_536)));
+  await expect(
+    new QQClient(env, new AbortController().signal).text(job, 'hi')
+  ).resolves.toBeUndefined();
+});
