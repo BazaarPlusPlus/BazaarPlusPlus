@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { jsonResponse, noContentResponse } from '../src/http/json';
 import worker from '../src/index';
 import { makeBundleFixture, uploadRequest } from './fixtures/bundle';
 
@@ -22,6 +23,26 @@ function collection(
     bindings
   );
 }
+
+test('JSON and empty responses preserve explicit header overrides', () => {
+  const init = {
+    requestId: 'custom-headers',
+    headers: { 'Referrer-Policy': 'same-origin', 'X-Trace': 'keep' }
+  };
+  for (const response of [jsonResponse({}, init), noContentResponse(init)]) {
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Referrer-Policy')).toBe('same-origin');
+    expect(response.headers.get('X-Trace')).toBe('keep');
+  }
+});
+
+test('GET /docs disallows framing, MIME sniffing and referrers', async () => {
+  const response = await worker.fetch(new Request(`${ORIGIN}/docs`), env);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+  expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+});
 
 test('GET /health reports liveness without dependency access', async () => {
   const response = await worker.fetch(

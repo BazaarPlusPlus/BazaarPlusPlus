@@ -12,6 +12,7 @@ using BazaarPlusPlus.Game.CollectionPanel.Ui;
 using BazaarPlusPlus.Game.Input;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Supporters;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.CardPreview;
 using BazaarPlusPlus.GameInterop.Cards;
 using BazaarPlusPlus.GameInterop.DayTiers;
@@ -232,6 +233,7 @@ internal sealed class CollectionPanel : MonoBehaviour
         }
         else
             facts = CollectionOpenFacts.OutOfRun(cachedCatalog, supporters);
+        _viewState.SetStamps(AtlasStampTracker.Stamps);
         var opened = _viewState.Open(facts);
         if (opened.HeroPreferenceFailure is { } heroPreferenceFailure)
             failures.Add(
@@ -420,6 +422,8 @@ internal sealed class CollectionPanel : MonoBehaviour
             return;
         }
 
+        if (_viewState.SetStamps(AtlasStampTracker.Stamps))
+            ApplyOutcome(_viewState.RefreshStamps());
         ApplyOutcome(_viewState.TickSearch(dt, isComposing: IsImeCompositionActive()));
 
         // Game tooltip typography registers asynchronously, so degraded startup chips need a refresh when it appears.
@@ -719,6 +723,8 @@ internal sealed class CollectionPanel : MonoBehaviour
 
         public void ToggleTier(CardTier tier) =>
             panel.ApplyOutcome(panel._viewState.ToggleTier(tier));
+
+        public void CycleStamps() => panel.ApplyOutcome(panel._viewState.CycleStamps());
 
         public void ToggleRunDayFilter() =>
             panel.ApplyOutcome(panel._viewState.ToggleRunDayFilter());

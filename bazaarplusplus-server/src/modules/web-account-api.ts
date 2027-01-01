@@ -63,7 +63,7 @@ function isAllowedOrigin(origin: string, requestUrl: URL): boolean {
     return (
       parsed.hostname === 'bazaarplusplus.com' ||
       parsed.hostname === 'www.bazaarplusplus.com' ||
-      parsed.hostname.endsWith('.workers.dev')
+      parsed.hostname === 'bazaarplusplus-site-preview.cauyxy.workers.dev'
     );
   }
   return (
@@ -942,6 +942,8 @@ async function handleGetRunPayload(
     status: 200,
     headers: {
       'Content-Type': RUN_CONTENT_TYPE,
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
       'Content-Length': String(row.run_length),
       'Cache-Control': RUN_DETAIL_CACHE_CONTROL,
       'X-Request-Id': requestId

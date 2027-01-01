@@ -11,6 +11,21 @@ public sealed class SettingDefaultsTests : IDisposable
     public void Dispose() => File.Delete(_path);
 
     [Fact]
+    public void AtlasStampTrackingIsOptInOnDesktop()
+    {
+        BppSettings Load() => new(IniSettingsStore.Open(_path), SettingsPlatform.Desktop);
+        Assert.Null(
+            new BppSettings(
+                IniSettingsStore.Open(_path),
+                SettingsPlatform.Mobile
+            ).EnableAtlasStampsConfig
+        );
+        Assert.False(Load().EnableAtlasStampsConfig!.Value);
+        Load().EnableAtlasStampsConfig!.Value = true;
+        Assert.True(Load().EnableAtlasStampsConfig!.Value);
+    }
+
+    [Fact]
     public void Explicit_choices_ignore_whitespace_and_empty_tokens()
     {
         File.WriteAllText(

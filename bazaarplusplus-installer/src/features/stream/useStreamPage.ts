@@ -4,6 +4,7 @@ import { commandClient } from '../../api/commandClient';
 import { hasTauriRuntime } from '../../api/runtime';
 import { useI18n } from '../../i18n/LocaleProvider';
 import {
+  awaitMainWindowBootState,
   observeWindowHidden,
   observeWindowResume
 } from '../shared/windowActivity';
@@ -61,12 +62,25 @@ export function useStreamPage() {
   );
 
   useEffect(() => {
-    void workflow.start();
+    let active = true;
+    if (hasTauriRuntime()) {
+      void awaitMainWindowBootState().then((boot) => {
+        if (!active) return;
+        // Fail safe to read-only status when boot state is unknown so an
+        // unavailable registration never restarts a tray-stopped service.
+        void workflow.start({
+          ensureOnStart: boot !== null && !boot.streamReadOnlyOnMount
+        });
+      });
+    } else {
+      void workflow.start({ ensureOnStart: true });
+    }
     // A window hidden to the tray keeps this page mounted; polling stops
     // until the window comes back.
     const stopObservingHidden = observeWindowHidden(() => workflow.pause());
     const stopObservingResume = observeWindowResume(() => workflow.resume());
     return () => {
+      active = false;
       stopObservingHidden();
       stopObservingResume();
       workflow.dispose();

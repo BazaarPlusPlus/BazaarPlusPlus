@@ -9,7 +9,8 @@ import { replyFor, handleJob } from '../src/consumer';
 import type { BundleRef } from '../src/model';
 import type { Browser } from '@cloudflare/puppeteer';
 import { openBrowser, render } from '../src/render';
-vi.mock('../src/render', () => ({
+vi.mock('../src/render', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/render')>()),
   openBrowser: vi.fn(async () => ({ close: vi.fn() })),
   render: vi.fn(async () => new Uint8Array([1, 2, 3]))
 }));
@@ -177,6 +178,11 @@ test('a failed image upload falls back to text with the same message ID and sequ
     env
   );
   expect(render).toHaveBeenCalledOnce();
+  expect(
+    await env.DB.prepare(
+      "SELECT state FROM seen_messages WHERE message_id='m'"
+    ).first('state')
+  ).toBe('done');
   expect(bodies).toEqual([
     expect.objectContaining({ msg_id: 'm', msg_seq: 1, msg_type: 0 })
   ]);
@@ -203,7 +209,7 @@ test('a query that fails after the browser started still closes it', async () =>
   });
   await handleJob(
     {
-      messageId: 'm',
+      messageId: 'query-failed',
       groupId: 'g',
       memberId: 'bound',
       content: '',

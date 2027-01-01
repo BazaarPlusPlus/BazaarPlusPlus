@@ -144,4 +144,35 @@ describe('legacy data workflow', () => {
       data: state(['BazaarPlusPlus'])
     });
   });
+
+  it('gates legacy root deletion behind keep-mounted lease acquisition', async () => {
+    const pendingLease = deferred<(() => void) | null>();
+    const release = vi.fn();
+    const acquireKeepMounted = vi
+      .fn<() => Promise<(() => void) | null>>()
+      .mockImplementationOnce(() => pendingLease.promise)
+      .mockResolvedValueOnce(release);
+    const port = commands();
+    const workflow = createLegacyDataWorkflow({
+      commands: port,
+      acquireKeepMounted
+    });
+    await workflow.load(GAME);
+
+    expect(workflow.requestDelete('BazaarPlusPlusV5')).toBe(true);
+    const first = workflow.confirmDelete();
+    await Promise.resolve();
+    expect(port.deleteLegacyRoot).not.toHaveBeenCalled();
+
+    pendingLease.resolve(null);
+    await expect(first).resolves.toBe(false);
+    expect(port.deleteLegacyRoot).not.toHaveBeenCalled();
+
+    await expect(workflow.confirmDelete()).resolves.toBe(true);
+    expect(port.deleteLegacyRoot).toHaveBeenCalledExactlyOnceWith(
+      GAME,
+      'BazaarPlusPlusV5'
+    );
+    expect(release).toHaveBeenCalledOnce();
+  });
 });

@@ -1,4 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import { hasTauriRuntime } from '../../api/runtime';
+import { acquireMainWindowKeepMountedLease } from './windowActivity';
 
 export type ConfirmedOperationOutcome<TProblem> =
   | { ok: true }
@@ -29,12 +31,16 @@ export interface ConfirmedOperationController<TTarget, TProblem> {
   ): Promise<boolean>;
 }
 
-export function createConfirmedOperationController<
-  TTarget,
-  TProblem
->(): ConfirmedOperationController<TTarget, TProblem> {
+export type ConfirmedOperationOptions = {
+  acquireKeepMounted?: () => Promise<(() => void) | null>;
+};
+
+export function createConfirmedOperationController<TTarget, TProblem>(
+  options: ConfirmedOperationOptions = {}
+): ConfirmedOperationController<TTarget, TProblem> {
   let state: ConfirmedOperationState<TTarget, TProblem> = null;
   const listeners = new Set<() => void>();
+  const acquireKeepMounted = options.acquireKeepMounted;
 
   const publish = (next: ConfirmedOperationState<TTarget, TProblem>) => {
     state = next;
@@ -62,14 +68,26 @@ export function createConfirmedOperationController<
     },
     run: async (execute, problemFromError) => {
       if (!state || state.phase === 'running') return false;
+      const previousState = state;
       const target = state.target;
       publish({ phase: 'running', target, problem: null });
+
+      let releaseKeepMounted: (() => void) | null = null;
+      if (acquireKeepMounted) {
+        releaseKeepMounted = await acquireKeepMounted();
+        if (!releaseKeepMounted) {
+          publish(previousState);
+          return false;
+        }
+      }
 
       let outcome: ConfirmedOperationOutcome<TProblem>;
       try {
         outcome = await execute(target);
       } catch (caught) {
         outcome = { ok: false, problem: problemFromError(caught) };
+      } finally {
+        releaseKeepMounted?.();
       }
 
       if (outcome.ok) {
@@ -85,7 +103,12 @@ export function createConfirmedOperationController<
 
 export function useConfirmedOperation<TTarget, TProblem>() {
   const controller = useMemo(
-    () => createConfirmedOperationController<TTarget, TProblem>(),
+    () =>
+      createConfirmedOperationController<TTarget, TProblem>({
+        acquireKeepMounted: hasTauriRuntime()
+          ? acquireMainWindowKeepMountedLease
+          : undefined
+      }),
     []
   );
   const state = useSyncExternalStore(
