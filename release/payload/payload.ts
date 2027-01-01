@@ -520,11 +520,43 @@ export function promotePayload({
 }
 
 function stageOptionalManagedFiles(
-  sourceDir: string,
-  platform: TauriBuildPlatform
+  stagedInstaller: string,
+  platform: TauriBuildPlatform,
+  productVersion: string,
+  stageRoot: string
 ): void {
-  const directory = process.env.BPP_OPTIONAL_MANAGED_DIR;
+  let directory = process.env.BPP_OPTIONAL_MANAGED_DIR?.trim();
+  const hook = process.env.BPP_OPTIONAL_MANAGED_HOOK?.trim();
+  if (directory && hook)
+    throw new Error(
+      'Set at most one of BPP_OPTIONAL_MANAGED_DIR and BPP_OPTIONAL_MANAGED_HOOK'
+    );
+
+  const sourceDir = payloadPaths(stagedInstaller, platform).source;
+  if (hook) {
+    if (
+      !path.isAbsolute(hook) ||
+      !fs.statSync(hook, { throwIfNoEntry: false })?.isFile()
+    )
+      throw new Error(
+        'Optional managed hook must be an absolute path to an existing file'
+      );
+
+    const snapshot = () =>
+      JSON.stringify(payloadOutput(stagedInstaller, platform));
+    const before = snapshot();
+    directory = path.join(stageRoot, 'optional-managed');
+    fs.mkdirSync(directory);
+    const args = [sourceDir, platform, productVersion, directory];
+    if (/\.(?:[cm]?js|ts)$/.test(hook))
+      execFileSync(process.execPath, [hook, ...args], { stdio: 'inherit' });
+    else execFileSync(hook, args, { stdio: 'inherit' });
+    if (snapshot() !== before)
+      throw new Error('Optional managed hook changed staged files');
+  }
+
   if (!directory) return;
+  let copied = false;
   for (const entry of platformInventory(platform)) {
     if (entry.producer !== 'managed' || !entry.optional) continue;
     const file = path.join(directory, path.posix.basename(entry.path));
@@ -532,7 +564,12 @@ function stageOptionalManagedFiles(
     const destination = path.join(sourceDir, entry.path);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(file, destination);
+    copied = true;
   }
+  if (hook && !copied)
+    throw new Error(
+      'Optional managed hook produced no matching optional managed files'
+    );
 }
 
 function copySeedPayload(
@@ -681,7 +718,12 @@ function preparePayloadUnlocked({
     )
       throw new Error('Release inputs changed while building the Payload');
     verifyNative({ rootDir: stagedInstaller, platforms: [platform] });
-    stageOptionalManagedFiles(staged.source, platform);
+    stageOptionalManagedFiles(
+      stagedInstaller,
+      platform,
+      productVersion,
+      stageRoot
+    );
     writeManagedPayloadManifest({
       sourceDir: staged.source,
       platform,
