@@ -13,6 +13,8 @@
 
 Webhook 只验签、处理 QQ 验证挑战、将消息放入 Queue 并 ACK。consumer 确定是图片命令后立即启动 Browser Run，与数据处理并行。它下载这个账号的候选 Bundle，逐份校验 SHA-256、流式解压 Run，跳过事件正文与录像，结算截图只校验不绘制，计算后渲染 JPEG。图片生成或上传失败时发送文字。每次回复记录一条 `bot.timing` 日志，含各步骤耗时和 Bundle 数。所有回复携带原始消息 ID 和固定序号；QQ 的重复消息错误视为已处理。超过被动回复时限的任务直接丢弃。
 
+consumer 先在 D1 的 `seen_messages` 表按 QQ 消息 ID 去重。处理中占用 5 分钟，完成后再去重 10 分钟，发送失败时释放记录供队列重试。每次完成最多清理 50 条过期记录。部署新版 consumer 前先应用 `0003_seen_messages.sql`。
+
 默认统计北京时间今天和前两天，可选今天或含今天的七天。候选 Bundle 按上传时间选到处理开始，最终按 Run 结束时间过滤，因此支持前一天结束、当天上传的对局。异常客户端时钟不作修正。仅统计已上传、英雄与最终段位可识别的完成局；统计语义以 analyzer 的 `docs/specs/consumer-data-contract.md` 为准。战绩图每局一行：左边是胜负和英雄，右边是最终阵容，新局在上，最多画 `ROWS` 局。图片固定宽 720 px，按十格排布。超过 60 份上传时仅解码最新 60 份，并在战报注明。超过 10 页时提示缩短查询时间。缺失数据保留为空；无法解码的 Bundle 在图中标注为不完整统计。
 
 D1 存 Binding 与已见群组 `groups`（由 `GROUP_ADD_ROBOT`、`GROUP_DEL_ROBOT` 与 `GROUP_AT_MESSAGE_CREATE` 自动维护，供 `just bot::groups` 查询新群 `group_openid`）。服务端按游戏名查找账号时使用近 7 天上传的 Bundle 中的合格 Ghost 投影。机器人按名字查战绩时还会匹配已保存的绑定名。按名字找不到账号时，可以显式绑定 `account:游戏账号ID`，但该账号必须有近期 Bundle。仍无法区分同名账号时，请用 `account:游戏账号ID` 指定账号。带空格的名字可直接输入，名字外层的双引号会被去掉。
