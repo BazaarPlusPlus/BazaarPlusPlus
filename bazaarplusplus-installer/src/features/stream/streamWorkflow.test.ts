@@ -367,3 +367,19 @@ it('applies the saved overlay version without changing the OBS URL', async () =>
     runningStatus().overlay_url
   );
 });
+
+it('starts read-only without calling ensureStreamSession when restored from tray', async () => {
+  const ensureStreamSession = vi.fn().mockResolvedValue(runningStatus());
+  const getStreamStatus = vi.fn().mockResolvedValue(idleStreamStatus);
+  const { workflow, scheduler } = setup({
+    ensureStreamSession,
+    getStreamStatus
+  });
+
+  await workflow.start({ ensureOnStart: false });
+
+  expect(ensureStreamSession).not.toHaveBeenCalled();
+  expect(getStreamStatus).toHaveBeenCalledOnce();
+  expect(workflow.getSnapshot().service.status?.running).toBe(false);
+  expect(scheduler.intervals.size).toBe(1);
+});

@@ -14,6 +14,7 @@ import {
 import { AppRoutes } from './App';
 import { commandClient } from './api/commandClient';
 import { SemanticProblemError } from './api/problems';
+import { resetMainWindowBootStateForTest } from './features/shared/windowActivity';
 import { LocaleProvider } from './i18n/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from './i18n/messages';
 import * as fixtures from './test-fixtures/shell/fixtures';
@@ -36,7 +37,6 @@ vi.mock('./api/commandClient', async () => {
   const { nativeCommands } = await import('./api/nativeCommands');
   return { commandClient: createPreviewCommands(nativeCommands) };
 });
-vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }));
 // Every case is a fresh app launch, so the once-per-process startup check is
 // always claimable.
 vi.mock('./features/about/updater', async (importOriginal) => ({
@@ -284,6 +284,7 @@ afterEach(async () => {
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   host.runtime = false;
   host.windows = false;
+  resetMainWindowBootStateForTest();
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -323,12 +324,13 @@ describe('shell DOM snapshots', () => {
       );
       seed?.(commandClient);
       if (update) {
-        const { check } = await import('@tauri-apps/plugin-updater');
-        vi.mocked(check).mockResolvedValue({
-          ...fixtures.availableUpdate,
-          downloadAndInstall: vi.fn(),
-          close: vi.fn()
-        } as unknown as Awaited<ReturnType<typeof check>>);
+        vi.spyOn(commandClient, 'checkAppUpdate').mockResolvedValue({
+          handleId: 1,
+          version: fixtures.availableUpdate.version,
+          body: fixtures.availableUpdate.body,
+          rawJson: JSON.stringify(fixtures.availableUpdate.rawJson),
+          alreadyInstalled: false
+        });
       }
 
       await act(async () =>
