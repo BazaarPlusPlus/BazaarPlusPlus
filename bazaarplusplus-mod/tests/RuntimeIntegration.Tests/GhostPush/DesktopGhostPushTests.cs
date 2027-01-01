@@ -308,8 +308,103 @@ public sealed class DesktopGhostPushTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 2, GhostPushUiState.Enabling)]
+    [InlineData(false, 3, GhostPushUiState.Disabling)]
+    public async Task Bridge_LateToggleResponseOnlyAffectsRequestingAccount(
+        bool enable,
+        int stateCode,
+        GhostPushUiState transition
+    )
+    {
+        var root = Directory.CreateTempSubdirectory("bpp-late-toggle-");
+        try
+        {
+            WriteScratchUtf8(
+                Path.Combine(root.FullName, "bridge.json"),
+                """{"port":18425,"token":"test-bridge-token","pid":1234}"""
+            );
+            var response = new TaskCompletionSource<HttpResponseMessage>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            var started = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            using var client = new HttpClient(
+                new AsyncDynamicHttpHandler(request =>
+                {
+                    if (request.RequestUri!.AbsolutePath == "/v1/ghost-push/session")
+                        return Task.FromResult(
+                            new HttpResponseMessage(HttpStatusCode.OK)
+                            {
+                                Content = new StringContent("""{"accepted":true,"ui_state":7}"""),
+                            }
+                        );
+                    started.SetResult();
+                    return response.Task;
+                })
+            );
+            using var bridge = new DesktopGhostPushBridge(root.FullName, client);
+            await bridge.SyncSessionAsync(
+                new DesktopGhostSessionSnapshot(DesktopGhostSessionKind.SignedIn, "4103", "token"),
+                CancellationToken.None
+            );
+            var toggle = bridge.SetEnabledAsync(enable, false, "4103", CancellationToken.None);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(4));
+
+            // The driver confirms a different account before the tray responds.
+            const string currentAccount = "8279";
+            Assert.Equal(GhostPushUiState.Disabled, bridge.ReadUiState(currentAccount));
+            response.SetResult(
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($$"""{"accepted":true,"ui_state":{{stateCode}}}"""),
+                }
+            );
+
+            Assert.True(await toggle);
+            Assert.Equal(transition, bridge.ReadUiState("4103"));
+            Assert.Equal(GhostPushUiState.Disabled, bridge.ReadUiState(currentAccount));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
-    public async Task Driver_AutoSyncs_RequiresThreePollsForSignOut_AbortsStaleTapReplacedMidDownload_AndLaunchesNewerTap()
+    public async Task Bridge_MalformedUiHintStillHonorsPendingAccountOptOutOffline()
+    {
+        var root = Directory.CreateTempSubdirectory("bpp-offline-marker-");
+        try
+        {
+            WriteScratchUtf8(Path.Combine(root.FullName, "ui-state.json"), "{");
+            WriteScratchUtf8(
+                Path.Combine(root.FullName, "disable-1790380800000-abc.pending"),
+                """{"opt_out_account_id":"3751"}"""
+            );
+            using var bridge = new DesktopGhostPushBridge(root.FullName);
+            await bridge.SyncSessionAsync(
+                new DesktopGhostSessionSnapshot(DesktopGhostSessionKind.SignedIn, "3751", "token"),
+                CancellationToken.None
+            );
+
+            Assert.Equal(GhostPushUiState.TrayOfflineDisabled, bridge.ReadUiState("3751"));
+            Assert.Equal(GhostPushUiState.TrayOfflineEnabled, bridge.ReadUiState("6832"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, (byte)22)]
+    [InlineData(true, (byte)11)]
+    public async Task Driver_LaunchesLatestTapOnce_AcksRetaps_AndRequiresThreePollsForSignOut(
+        bool retapSameLocator,
+        byte expectedMarker
+    )
     {
         const string localAccount = "1001";
         const string challengerAccount = "2002";
@@ -495,29 +590,45 @@ public sealed class DesktopGhostPushTests
             driver.Tick(2.0f);
             await t1DownloadEntered.Task;
 
-            // Host writes T2 while T1 download is in flight (cached Tap is still T1 until VerifyTapStillCurrentAsync runs!).
+            // Re-taps reach the driver during the download. A different locator arrives at verification.
             var tap2 = new DesktopGhostTap(
                 "tap_desk_2",
-                locator2,
+                retapSameLocator ? locator1 : locator2,
                 localAccount,
                 DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds(),
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             );
             fakeBridge.HostLiveTap = tap2;
+            if (retapSameLocator)
+            {
+                driver.Tick(2.6f);
+                Assert.Equal(tap2, fakeBridge.CachedTap);
+                Assert.Empty(fakeBridge.AckedTapIds);
+            }
             t1DownloadRelease.TrySetResult(true);
+            await WaitUntilAsync(() => !driver.IsProcessingDeepLink);
 
-            // T1 MUST abort at commit without launching battle 1, refresh cache to T2, and launch battle 2 on subsequent ticks!
-            var simTime = 2.6f;
+            var simTime = 3.2f;
             await WaitUntilAsync(() =>
             {
                 driver.Tick(simTime);
                 simTime += 0.6f;
-                return replayRuntime.LaunchedBattleIds.Count == 1
-                    && fakeBridge.AckedTapIds.Contains("tap_desk_2");
+                return replayRuntime.LaunchedBattleIds.Count > 0 && !driver.IsProcessingDeepLink;
             });
 
             Assert.Single(replayRuntime.LaunchedBattleIds);
-            Assert.Equal([22], replayRuntime.LaunchedMarkerBytes);
+            Assert.Equal([expectedMarker], replayRuntime.LaunchedMarkerBytes);
+            Assert.Equal(["tap_desk_2"], fakeBridge.AckedTapIds);
+            Assert.Null(fakeBridge.HostLiveTap);
+
+            // The duplicate-launch window suppresses replay, but the tray still needs an ack.
+            fakeBridge.SetBothCachedAndHostTap(tap2 with { TapId = "tap_desk_3" });
+            driver.Tick(simTime);
+            driver.Tick(simTime + 0.6f);
+            Assert.Equal(["tap_desk_2", "tap_desk_3"], fakeBridge.AckedTapIds);
+            Assert.Null(fakeBridge.HostLiveTap);
+            Assert.Single(replayRuntime.LaunchedBattleIds);
+            simTime += 1.2f;
             Assert.Equal(replayRuntime.LaunchedBattleIds[0], importedIds[0]);
             Assert.Equal(1, closedPanels);
             Assert.Single(importedIds);

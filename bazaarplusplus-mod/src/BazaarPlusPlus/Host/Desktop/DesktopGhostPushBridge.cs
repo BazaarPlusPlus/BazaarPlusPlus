@@ -168,6 +168,8 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
                 && !string.Equals(trimmedCurrent, _cachedAccountId, StringComparison.Ordinal)
                 && _cachedUiState
                     is GhostPushUiState.Enabled
+                        or GhostPushUiState.Enabling
+                        or GhostPushUiState.Disabling
                         or GhostPushUiState.ConflictOtherDevice
                         or GhostPushUiState.PermissionDenied
             )
@@ -576,7 +578,14 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
                     }
                 }
             }
+        }
+        catch (JsonException)
+        {
+            // A malformed tray hint must not hide pending account opt-outs.
+        }
 
+        try
+        {
             if (Directory.Exists(_ghostPushDirectory))
             {
                 foreach (var path in Directory.EnumerateFiles(_ghostPushDirectory))

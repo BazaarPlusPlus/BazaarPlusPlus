@@ -372,10 +372,13 @@ internal sealed class DesktopGhostPushDriver : IDisposable
             return;
         }
 
-        var deadline = ComputeTapDeadline(tap);
+        // The controller deduplicates by locator, but each tray tap has its own ID and deadline.
+        if (_activeTapId != null)
+            _deepLinkController.ClearPending();
         _activeTapId = tap.TapId;
         _activeTapLocator = tap.Locator;
-        _deepLinkController.EnqueueLocator(tap.Locator, deadline);
+        if (!_deepLinkController.EnqueueLocator(tap.Locator, ComputeTapDeadline(tap)))
+            QueueAckIfMatches(tap.TapId, tap.Locator);
     }
 
     private static DateTimeOffset? ComputeTapDeadline(DesktopGhostTap tap)
