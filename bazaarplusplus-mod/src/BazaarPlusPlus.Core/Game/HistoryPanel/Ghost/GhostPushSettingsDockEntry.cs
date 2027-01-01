@@ -16,7 +16,11 @@ public sealed class GhostPushSettingsDockEntry(
         BppSettingsDockDefinition.Toggle(
             "GhostPushNotifications",
             language => Label(readState()).Resolve(language, L.CurrentMode),
-            read: () => readState() is GhostPushUiState.Enabled or GhostPushUiState.Enabling,
+            read: () =>
+                readState()
+                    is GhostPushUiState.Enabled
+                        or GhostPushUiState.Enabling
+                        or GhostPushUiState.TrayOfflineEnabled,
             write: onToggle,
             isInteractable: () =>
                 readState()
@@ -25,6 +29,7 @@ public sealed class GhostPushSettingsDockEntry(
                         or GhostPushUiState.Disabling
                         or GhostPushUiState.SignInRequired
                         or GhostPushUiState.Unavailable
+                        or GhostPushUiState.TrayOfflineDisabled
                     ),
             isVisible: _ => readState() != GhostPushUiState.Unavailable
         );
@@ -56,6 +61,16 @@ public sealed class GhostPushSettingsDockEntry(
                 "Ghost Battle Push (Sign in to enable)",
                 "幽灵战报推送（请先登录游戏）",
                 "幽靈戰報推播（請先登入遊戲）"
+            ),
+            GhostPushUiState.TrayOfflineEnabled => new(
+                "Ghost Battle Push (Tray offline — toggle off to pause)",
+                "幽灵战报推送（托盘未运行，关闭后不再自动开启）",
+                "幽靈戰報推播（系統列未執行，關閉後不再自動開啟）"
+            ),
+            GhostPushUiState.TrayOfflineDisabled => new(
+                "Ghost Battle Push (Off — start installer tray to enable)",
+                "幽灵战报推送（已关闭，启动安装器托盘后可开启）",
+                "幽靈戰報推播（已關閉，啟動安裝器系統列後可開啟）"
             ),
             _ => new("Ghost Battle Push", "幽灵战报推送", "幽靈戰報推播"),
         };
