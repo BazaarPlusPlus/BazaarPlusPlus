@@ -28,7 +28,7 @@ fn focus_or_launch_with(
     launcher: impl FnOnce(&Path) -> anyhow::Result<()>,
     game_path: &Path,
 ) -> anyhow::Result<()> {
-    if probe.is_running(game_path).unwrap_or(false) {
+    if probe.is_running(game_path)? {
         // When the selected installation is already running, attempt foreground activation
         // and never spawn a duplicate game/launcher process even if OS foreground-stealing is restricted.
         let _ = focuser(game_path);
@@ -141,6 +141,18 @@ mod tests {
 
         assert_eq!(focused.load(Ordering::SeqCst), 1);
         assert_eq!(launched.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn process_inspection_error_prevents_focus_and_duplicate_launch() {
+        let err = focus_or_launch_with(
+            &|_: &Path| anyhow::bail!("OpenProcess access denied"),
+            |_| panic!("unknown process state must not trigger focus"),
+            |_| panic!("unknown process state must not trigger launch"),
+            Path::new("/Games/TheBazaar"),
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "OpenProcess access denied");
     }
 
     #[test]

@@ -84,9 +84,15 @@ pub struct StoredGhostPushState {
     pub quota_used: u32,
     #[serde(default)]
     pub game_path: Option<String>,
+    #[serde(default)]
+    pub locale: Option<String>,
 }
 
 impl StoredGhostPushState {
+    pub fn notification_locale(&self) -> &str {
+        self.locale.as_deref().unwrap_or("zh-Hans")
+    }
+
     pub fn is_opted_out(&self, account_id: &str) -> bool {
         self.opt_out_accounts.iter().any(|item| item == account_id)
     }
@@ -168,9 +174,9 @@ impl StoredGhostPushState {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Serialize)]
 struct DisableMarkerPayload {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     opt_out_account_id: Option<String>,
 }
 
@@ -625,11 +631,8 @@ impl GhostPushStore {
         !paths.is_empty() || has_unreadable
     }
 
-    /// Scans external/offline disable markers currently present on disk (`disable.pending`
-    /// and `disable-*.pending`). Readable markers (JSON or legacy plain-text) are returned in
-    /// `claimed`; any directory enumeration, entry metadata, or file read error other than
-    /// `NotFound` sets `has_unreadable = true` and excludes the file from `claimed` so it is never
-    /// deleted or ignored before its opt-out payload can be read.
+    /// Claim only readable, recognized markers. Any malformed payload or scan error
+    /// (except a missing file) pauses delivery and leaves the marker for recovery.
     pub fn read_pending_disables(&self) -> PendingDisableScan {
         let _guard = self
             .file_lock
@@ -639,11 +642,26 @@ impl GhostPushStore {
         let mut claimed = Vec::with_capacity(paths.len());
         for path in paths {
             let opt_out = match fs::read(&path) {
-                Ok(bytes) => serde_json::from_slice::<DisableMarkerPayload>(&bytes)
-                    .ok()
-                    .and_then(|parsed| parsed.opt_out_account_id)
-                    .map(|id| id.trim().to_owned())
-                    .filter(|id| !id.is_empty()),
+                Ok(bytes) if matches!(bytes.trim_ascii(), b"" | b"1") => None,
+                Ok(bytes) => {
+                    // Both writers use {} for sign-out. A malformed account opt-out must
+                    // never be acknowledged as a sign-out and removed.
+                    let Ok(serde_json::Value::Object(marker)) = serde_json::from_slice(&bytes)
+                    else {
+                        has_unreadable = true;
+                        continue;
+                    };
+                    match marker.get("opt_out_account_id") {
+                        None if marker.is_empty() => None,
+                        Some(serde_json::Value::String(id)) if !id.trim().is_empty() => {
+                            Some(id.trim().to_owned())
+                        }
+                        _ => {
+                            has_unreadable = true;
+                            continue;
+                        }
+                    }
+                }
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(_) => {
                     has_unreadable = true;
@@ -876,6 +894,54 @@ mod tests {
         sealed[mid] ^= 0xff;
         assert!(cipher.open(&sealed).is_err());
         assert!(cipher.open(&[]).is_err());
+    }
+
+    #[test]
+    fn older_grants_default_to_simplified_chinese() {
+        let state: StoredGhostPushState =
+            serde_json::from_str(r#"{"status":"active","account_id":"701"}"#).unwrap();
+        assert_eq!(state.notification_locale(), "zh-Hans");
+    }
+
+    #[test]
+    fn malformed_disable_markers_survive_cleanup_while_legacy_sign_out_is_claimed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        );
+        let legacy = dir.path().join("disable.pending");
+        let damaged = dir.path().join("disable-account-a.pending");
+        for bytes in [b"".as_slice(), b"1\n", b"{}"] {
+            fs::write(&legacy, bytes).unwrap();
+            let scan = store.read_pending_disables();
+            assert!(!scan.has_unreadable);
+            assert_eq!(scan.claimed.len(), 1);
+            assert_eq!(scan.claimed[0].opt_out_account_id, None);
+        }
+        for text in [
+            r#"{"opt_out_account_id":"acct-A"#,
+            r#"{"opt_out_account_id":43}"#,
+            r#"{"opt_out_account_id":null}"#,
+            "[]",
+            r#"{"opt_out_account_id":"  "}"#,
+            r#"{"unexpected":"acct-A"}"#,
+            "garbage",
+        ] {
+            fs::write(&damaged, text).unwrap();
+            let scan = store.read_pending_disables();
+            assert!(scan.has_unreadable);
+            assert!(scan.claimed.iter().all(|marker| marker.path != damaged));
+            store.remove_claimed_disables(&scan.claimed).unwrap();
+            assert_eq!(fs::read_to_string(&damaged).unwrap(), text);
+        }
+        fs::write(&damaged, r#"{"opt_out_account_id":"acct-A"}"#).unwrap();
+        let scan = store.read_pending_disables();
+        assert!(!scan.has_unreadable);
+        assert_eq!(
+            scan.claimed[0].opt_out_account_id.as_deref(),
+            Some("acct-A")
+        );
     }
 
     #[test]

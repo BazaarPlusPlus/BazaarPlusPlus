@@ -85,7 +85,6 @@ struct CoordinatorInner {
     active_tap: Option<TapRecord>,
     live_session: Option<DesktopSessionSnapshot>,
     observed_authority: ObservedAccountAuthority,
-    locale: String,
     permission_denied_account: Option<String>,
     auto_backoff_until_ms: i64,
     auto_backoff_account: Option<String>,
@@ -96,6 +95,17 @@ struct CoordinatorInner {
 }
 
 impl CoordinatorInner {
+    fn authorizes_poll(&self, account: &str, generation: &str, expected_seq: u64) -> bool {
+        !self.state_unreadable
+            && !self.disable_marker_unreadable
+            && self.disable_signal_seq == expected_seq
+            && self.state.status == StoredGrantStatus::Active
+            && self.state.account_id.as_deref() == Some(account)
+            && self.state.generation.as_deref() == Some(generation)
+            && !self.state.is_opted_out(account)
+            && !self.conflicts_with_observed_authority(account)
+    }
+
     fn conflicts_with_observed_authority(&self, grant_account: &str) -> bool {
         match &self.observed_authority {
             ObservedAccountAuthority::Unknown => false,
@@ -165,7 +175,6 @@ impl GhostPushCoordinator {
                 active_tap,
                 live_session: None,
                 observed_authority: ObservedAccountAuthority::Unknown,
-                locale: "zh-Hans".to_owned(),
                 permission_denied_account: None,
                 auto_backoff_until_ms: 0,
                 auto_backoff_account: None,
@@ -241,6 +250,10 @@ impl GhostPushCoordinator {
         }
         if recovered.game_path.is_none() && guard.state.game_path.is_some() {
             recovered.game_path = guard.state.game_path.clone();
+            dirty = true;
+        }
+        if guard.state.locale.is_some() && guard.state.locale != recovered.locale {
+            recovered.locale.clone_from(&guard.state.locale);
             dirty = true;
         }
         guard.state = recovered;
@@ -351,6 +364,16 @@ impl GhostPushCoordinator {
         }
 
         if !scan.claimed.is_empty() {
+            // An offline sign-out supersedes the retained SDK token. Internal grant cleanup
+            // during an account switch must keep the new session.
+            if scan
+                .claimed
+                .iter()
+                .any(|marker| marker.opt_out_account_id.is_none())
+            {
+                guard.live_session = None;
+                guard.observed_authority = ObservedAccountAuthority::SignedOut;
+            }
             if !readable {
                 for marker in &scan.claimed {
                     let _ = self
@@ -385,8 +408,7 @@ impl GhostPushCoordinator {
     }
 
     /// Enforces consistency between `guard.live_session` / `guard.observed_authority` and
-    /// `guard.state`, called both when a new session snapshot arrives and when `credentials.enc`
-    /// recovers from an unreadable state.
+    /// `guard.state` on session changes, credential recovery and background worker ticks.
     fn reconcile_live_session_locked(
         &self,
         guard: &mut CoordinatorInner,
@@ -542,7 +564,7 @@ impl GhostPushCoordinator {
                     guard.state_save_pending = self.store.save_state(&guard.state).is_err();
                 }
 
-                if guard.disable_marker_unreadable {
+                if guard.disable_marker_unreadable || guard.state.is_opted_out(&account_id) {
                     return (true, wake);
                 }
 
@@ -571,7 +593,6 @@ impl GhostPushCoordinator {
                         wake = true;
                     }
                 } else if snapshot.upload_eligible
-                    && !guard.state.is_opted_out(&account_id)
                     && !backed_off
                     && guard.desired_register.is_none()
                     && !already_registering_same
@@ -759,13 +780,17 @@ impl GhostPushCoordinator {
     ) -> (bool, i32, Option<TapRecord>) {
         let now = self.now_ms();
         let mut guard = self.inner.lock().expect("coordinator lock poisoned");
+        let mut preferences_changed = false;
         if let Some(locale) = snapshot
             .locale
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            guard.locale = locale.to_owned();
+            if guard.state.locale.as_deref() != Some(locale) {
+                guard.state.locale = Some(locale.to_owned());
+                preferences_changed = true;
+            }
         }
         if let Some(raw_path) = snapshot
             .game_path
@@ -777,10 +802,11 @@ impl GhostPushCoordinator {
                 && guard.state.game_path.as_deref() != Some(raw_path)
             {
                 guard.state.game_path = Some(raw_path.to_owned());
-                if !guard.state_unreadable {
-                    guard.state_save_pending = self.store.save_state(&guard.state).is_err();
-                }
+                preferences_changed = true;
             }
+        }
+        if preferences_changed && !guard.state_unreadable {
+            guard.state_save_pending = self.store.save_state(&guard.state).is_err();
         }
 
         match snapshot.kind {
@@ -938,6 +964,9 @@ impl GhostPushCoordinator {
                 if guard.state_unreadable {
                     return;
                 }
+                // A live session can outlast registration backoff or enter the renewal
+                // window without another snapshot from the game.
+                self.reconcile_live_session_locked(&mut guard, self.now_ms());
             }
             self.flush_pending_revokes_under_gate().await;
             self.drive_desired_register_under_gate().await;
@@ -1258,7 +1287,7 @@ impl GhostPushCoordinator {
 
         for _page in 0..MAX_DRAIN_PAGES_PER_TICK {
             let now = self.now_ms();
-            let (account_id, poll_token, cursor, generation, locale, expected_seq) = {
+            let (account_id, poll_token, cursor, generation, expected_seq) = {
                 let mut guard = self.inner.lock().expect("coordinator lock poisoned");
                 self.absorb_external_disable_locked(&mut guard);
                 if guard.state_unreadable
@@ -1284,14 +1313,7 @@ impl GhostPushCoordinator {
                 if guard.conflicts_with_observed_authority(&acct) {
                     return;
                 }
-                (
-                    acct,
-                    tok,
-                    cur,
-                    gen,
-                    guard.locale.clone(),
-                    guard.disable_signal_seq,
-                )
+                (acct, tok, cur, gen, guard.disable_signal_seq)
             };
 
             let outcome = self.transport.poll(&poll_token, &cursor).await;
@@ -1331,94 +1353,55 @@ impl GhostPushCoordinator {
                     let quota_allows = {
                         let mut guard = self.inner.lock().expect("coordinator lock poisoned");
                         self.absorb_external_disable_locked(&mut guard);
-                        if guard.state_unreadable
-                            || guard.disable_marker_unreadable
-                            || guard.disable_signal_seq != expected_seq
-                            || guard.state.status != StoredGrantStatus::Active
-                            || guard.state.account_id.as_deref() != Some(account_id.as_str())
-                            || guard.state.generation.as_deref() != Some(generation.as_str())
-                            || guard.conflicts_with_observed_authority(&account_id)
-                        {
+                        if !guard.authorizes_poll(&account_id, &generation, expected_seq) {
                             return;
                         }
                         guard.state.quota_used_for(&account_id, &today) < DAILY_NOTIFICATION_QUOTA
                     };
 
                     let mut posted = false;
-                    if let Some(item) = should_notify_item {
-                        if quota_allows {
-                            let notifier_for_perm = Arc::clone(&self.notifier);
-                            let perm = tokio::task::spawn_blocking(move || {
-                                notifier_for_perm.permission_state()
-                            })
-                            .await
-                            .unwrap_or(GhostPermissionState::NotDetermined);
-                            if perm != GhostPermissionState::Authorized {
-                                // Do NOT advance cursor or consume quota when OS notifications are blocked.
-                                return;
-                            }
-
-                            // Re-verify active grant, live session, and external disable markers
-                            // right after the blocking permission check BEFORE posting to OS!
+                    if let Some(item) = should_notify_item.filter(|_| quota_allows) {
+                        let coord = Arc::clone(self);
+                        let account = account_id.clone();
+                        let grant = generation.clone();
+                        let delivery = tokio::task::spawn_blocking(move || {
+                            if coord.notifier.permission_state() != GhostPermissionState::Authorized
                             {
-                                let mut guard =
-                                    self.inner.lock().expect("coordinator lock poisoned");
-                                self.absorb_external_disable_locked(&mut guard);
-                                let session_conflicts =
-                                    guard.live_session.as_ref().is_some_and(|s| {
-                                        s.kind == SessionKind::SignedOut
-                                            || (s.kind == SessionKind::SignedIn
-                                                && s.account_id.as_deref()
-                                                    != Some(account_id.as_str()))
-                                    });
-                                if guard.state_unreadable
-                                    || guard.disable_marker_unreadable
-                                    || guard.disable_signal_seq != expected_seq
-                                    || guard.state.status != StoredGrantStatus::Active
-                                    || guard.state.account_id.as_deref()
-                                        != Some(account_id.as_str())
-                                    || guard.state.generation.as_deref()
-                                        != Some(generation.as_str())
-                                    || session_conflicts
-                                    || guard.conflicts_with_observed_authority(&account_id)
-                                {
-                                    return;
-                                }
+                                return false;
                             }
-
-                            let coord = Arc::clone(self);
-                            let on_click = Arc::new(move |click: GhostNotificationClick| {
-                                coord.handle_notification_click(click);
-                            });
+                            // Serialize the final admission and OS submission with toggles and
+                            // account changes. Permission checks above can block without the lock.
+                            let mut guard = coord.inner.lock().expect("coordinator lock poisoned");
+                            coord.absorb_external_disable_locked(&mut guard);
+                            let now = coord.now_ms();
+                            if !guard.authorizes_poll(&account, &grant, expected_seq)
+                                || guard.state.expires_at_ms <= now
+                                || item.expires_at_ms <= now
+                            {
+                                return false;
+                            }
                             let payload = GhostNotificationPayload {
-                                locator: item.id.clone(),
-                                account_id: account_id.clone(),
+                                locator: item.id,
+                                account_id: account,
                                 expires_at_ms: item.expires_at_ms,
-                                locale,
+                                locale: guard.state.notification_locale().to_owned(),
                             };
-                            let notifier = Arc::clone(&self.notifier);
-                            let post_res = tokio::task::spawn_blocking(move || {
-                                notifier.post_notification(&payload, on_click)
-                            })
-                            .await;
-                            if !matches!(post_res, Ok(Ok(()))) {
-                                // Never advance cursor or consume quota on notification post failure.
-                                return;
-                            }
-                            posted = true;
+                            let click_coord = Arc::clone(&coord);
+                            let on_click =
+                                Arc::new(move |click| click_coord.handle_notification_click(click));
+                            coord.notifier.post_notification(&payload, on_click).is_ok()
+                        })
+                        .await;
+                        if !matches!(delivery, Ok(true)) {
+                            // Failed or cancelled delivery leaves both cursor and quota untouched.
+                            return;
                         }
+                        posted = true;
                     }
 
                     let mut guard = self.inner.lock().expect("coordinator lock poisoned");
                     self.absorb_external_disable_locked(&mut guard);
-                    if guard.state_unreadable
-                        || guard.disable_marker_unreadable
-                        || guard.disable_signal_seq != expected_seq
-                        || guard.state.status != StoredGrantStatus::Active
-                        || guard.state.account_id.as_deref() != Some(account_id.as_str())
-                        || guard.state.generation.as_deref() != Some(generation.as_str())
-                        || guard.conflicts_with_observed_authority(&account_id)
-                    {
+                    if !guard.authorizes_poll(&account_id, &generation, expected_seq) {
                         return;
                     }
                     if posted {
@@ -1503,6 +1486,7 @@ mod tests {
         fail_post: AtomicBool,
         posted: Mutex<Vec<PostedNotification>>,
         block_permission_gate: Mutex<Option<Arc<BlockingGate>>>,
+        block_post_gate: Mutex<Option<Arc<BlockingGate>>>,
     }
 
     impl FakeNotifier {
@@ -1512,6 +1496,7 @@ mod tests {
                 fail_post: AtomicBool::new(false),
                 posted: Mutex::new(Vec::new()),
                 block_permission_gate: Mutex::new(None),
+                block_post_gate: Mutex::new(None),
             }
         }
     }
@@ -1534,6 +1519,9 @@ mod tests {
             payload: &GhostNotificationPayload,
             on_click: NotificationClickCallback,
         ) -> anyhow::Result<()> {
+            if let Some(gate) = self.block_post_gate.lock().unwrap().take() {
+                gate.enter_and_wait();
+            }
             if self.fail_post.load(Ordering::SeqCst) {
                 anyhow::bail!("simulated notification delivery failure");
             }
@@ -1724,6 +1712,217 @@ mod tests {
             game_path: Some("/Games/TheBazaar".to_owned()),
             locale: Some("zh-Hans".to_owned()),
         }
+    }
+
+    fn pending_notification() -> PollInboxOutcome {
+        PollInboxOutcome::Ok(PollInboxSuccess {
+            latest: Some(PollInboxItem {
+                id: "K".repeat(22),
+                seq: 37,
+                created_at_ms: 1_799_999_960_000,
+                expires_at_ms: 1_800_000_900_000,
+            }),
+            next_cursor: "p1.37.next".to_owned(),
+            has_more: false,
+        })
+    }
+
+    #[tokio::test]
+    async fn restart_without_game_uses_last_accepted_locale_even_after_locale_only_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        ));
+        let transport = Arc::new(FakeTransport::new());
+        let notifier = Arc::new(FakeNotifier::new());
+        let start = || {
+            GhostPushCoordinator::new(
+                store.clone(),
+                transport.clone(),
+                notifier.clone(),
+                Arc::new(FakeLauncher::default()),
+                Arc::new(|_| true),
+                Arc::new(|| 1_800_000_000_000),
+            )
+            .unwrap()
+        };
+
+        for locale in ["en", "zh-Hant", "zh-Hans"] {
+            let coord = start();
+            let mut session = signed_in("acct-L", true);
+            session.locale = Some(locale.into());
+            assert!(coord.sync_session(session.clone()).0);
+            coord.reconcile().await;
+            session.locale = Some("  ".into());
+            assert!(coord.sync_session(session).0);
+            drop(coord);
+
+            transport.push_poll(pending_notification());
+            start().poll_once().await;
+            let (payload, _) = notifier.posted.lock().unwrap().pop().unwrap();
+            assert_eq!(payload.locale, locale);
+        }
+        assert_eq!(transport.register_calls.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn worker_retries_then_renews_without_new_snapshots_and_forgets_signed_out_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        ));
+        let transport = Arc::new(FakeTransport::new());
+        let now = Arc::new(AtomicI64::new(1_800_000_000_000));
+        let clock = now.clone();
+        let coord = GhostPushCoordinator::new(
+            store.clone(),
+            transport.clone(),
+            Arc::new(FakeNotifier::new()),
+            Arc::new(FakeLauncher::default()),
+            Arc::new(|_| true),
+            Arc::new(move || clock.load(Ordering::SeqCst)),
+        )
+        .unwrap();
+        transport.push_register(RegisterPollGrantOutcome::TransientError("503".into()));
+        coord.sync_session(signed_in("acct-R", true));
+        coord.reconcile().await;
+        now.store(1_800_000_059_999, Ordering::SeqCst);
+        coord.reconcile().await;
+        assert_eq!(transport.register_calls.lock().unwrap().len(), 1);
+
+        now.store(1_800_000_060_000, Ordering::SeqCst);
+        coord.reconcile().await;
+        assert_eq!(transport.register_calls.lock().unwrap().len(), 2);
+        let generation = store.load_state().unwrap().generation.unwrap();
+        now.store(1_800_000_000_000 + 8 * 86_400_000, Ordering::SeqCst);
+        coord.reconcile().await;
+        {
+            let calls = transport.register_calls.lock().unwrap();
+            assert_eq!(calls.len(), 3);
+            assert_eq!(
+                calls[2].expected_generation.as_deref(),
+                Some(generation.as_str())
+            );
+            assert!(!calls[2].replace);
+        }
+
+        store.mark_pending_disable(None).unwrap();
+        coord.reconcile().await;
+        coord.reconcile().await;
+        assert!(!store.has_pending_disable());
+        assert_eq!(transport.register_calls.lock().unwrap().len(), 3);
+        assert_eq!(coord.read_ui_state(None), UI_STATE_SIGN_IN_REQUIRED);
+        assert_eq!(store.load_state().unwrap().status, StoredGrantStatus::None);
+
+        coord.sync_session(signed_in("acct-S", true));
+        coord.reconcile().await;
+        assert_eq!(
+            transport.register_calls.lock().unwrap()[3].claim.account_id,
+            "acct-S"
+        );
+    }
+
+    #[tokio::test]
+    async fn truncated_opt_out_during_permission_check_blocks_delivery_until_repaired() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        ));
+        let transport = Arc::new(FakeTransport::new());
+        let notifier = Arc::new(FakeNotifier::new());
+        let coord = GhostPushCoordinator::new(
+            store.clone(),
+            transport.clone(),
+            notifier.clone(),
+            Arc::new(FakeLauncher::default()),
+            Arc::new(|_| true),
+            Arc::new(|| 1_800_000_000_000),
+        )
+        .unwrap();
+        coord.sync_session(signed_in("acct-D", true));
+        coord.reconcile().await;
+        let before = store.load_state().unwrap();
+        let permission = BlockingGate::new();
+        *notifier.block_permission_gate.lock().unwrap() = Some(permission.clone());
+        transport.push_poll(pending_notification());
+        let worker = coord.clone();
+        let poll = tokio::spawn(async move { worker.poll_once().await });
+        permission.entered.notified().await;
+        let marker = dir.path().join("disable-37.pending");
+        std::fs::write(&marker, r#"{"opt_out_account_id":"acct-D"#).unwrap();
+        permission.release();
+        poll.await.unwrap();
+        assert!(notifier.posted.lock().unwrap().is_empty());
+        assert!(marker.exists());
+        assert_eq!(store.load_state().unwrap(), before);
+
+        std::fs::write(&marker, r#"{"opt_out_account_id":"acct-D"}"#).unwrap();
+        coord.reconcile().await;
+        assert!(!marker.exists());
+        assert!(store.load_state().unwrap().is_opted_out("acct-D"));
+        assert_eq!(transport.register_calls.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn account_switch_cancels_pending_delivery_and_waits_for_admitted_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        ));
+        let transport = Arc::new(FakeTransport::new());
+        let notifier = Arc::new(FakeNotifier::new());
+        let coord = GhostPushCoordinator::new(
+            store,
+            transport.clone(),
+            notifier.clone(),
+            Arc::new(FakeLauncher::default()),
+            Arc::new(|_| true),
+            Arc::new(|| 1_800_000_000_000),
+        )
+        .unwrap();
+        coord.sync_session(signed_in("acct-A", true));
+        coord.reconcile().await;
+
+        let permission = BlockingGate::new();
+        *notifier.block_permission_gate.lock().unwrap() = Some(permission.clone());
+        transport.push_poll(pending_notification());
+        let worker = coord.clone();
+        let poll = tokio::spawn(async move { worker.poll_once().await });
+        permission.entered.notified().await;
+        coord.sync_session(signed_in("acct-B", true));
+        permission.release();
+        poll.await.unwrap();
+        assert!(notifier.posted.lock().unwrap().is_empty());
+        coord.reconcile().await;
+
+        // The other ordering: a switch may not complete while the OS is accepting B's post.
+        let posting = BlockingGate::new();
+        *notifier.block_post_gate.lock().unwrap() = Some(posting.clone());
+        transport.push_poll(pending_notification());
+        let worker = coord.clone();
+        let poll = tokio::spawn(async move { worker.poll_once().await });
+        posting.entered.notified().await;
+        let (started, ready) = oneshot::channel();
+        let mut switch = tokio::task::spawn_blocking(move || {
+            started.send(()).unwrap();
+            coord.sync_session(signed_in("acct-C", true))
+        });
+        ready.await.unwrap();
+        let early = tokio::time::timeout(Duration::from_millis(150), &mut switch).await;
+        posting.release();
+        assert!(
+            early.is_err(),
+            "account changed before OS submission finished"
+        );
+        assert!(switch.await.unwrap().0);
+        poll.await.unwrap();
+        let posted = notifier.posted.lock().unwrap();
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0].0.account_id, "acct-B");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

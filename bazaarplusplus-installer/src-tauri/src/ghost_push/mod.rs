@@ -152,8 +152,14 @@ impl GhostPushRuntime {
         if let Some(join) = worker_join {
             let _ = join.await;
         }
-        if let Some(join) = http_join {
-            let _ = join.await;
+        if let Some(mut join) = http_join {
+            // A client may leave an authenticated POST body unfinished indefinitely.
+            if tokio::time::timeout(Duration::from_secs(3), &mut join)
+                .await
+                .is_err()
+            {
+                join.abort();
+            }
         }
     }
 }
@@ -197,4 +203,32 @@ fn system_unix_ms() -> i64 {
 
 pub fn clear_bridge_file_best_effort() {
     let _ = std::fs::remove_file(ghost_push_dir().join("bridge.json"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stop_aborts_bridge_that_never_finishes_graceful_shutdown() {
+        let runtime = GhostPushRuntime::default();
+        let (shutdown, stopping) = oneshot::channel();
+        let (mut disconnected, client) = oneshot::channel::<()>();
+        let server = tauri::async_runtime::spawn(async move {
+            stopping.await.unwrap();
+            let _ = client.await;
+        });
+        {
+            let mut inner = runtime.inner.lock().unwrap();
+            inner.http_shutdown = Some(shutdown);
+            inner.http_join = Some(server);
+        }
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            runtime.stop().await;
+            disconnected.closed().await;
+        })
+        .await
+        .expect("Quit must abort a stuck bridge task");
+    }
 }
