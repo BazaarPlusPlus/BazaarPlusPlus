@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +12,50 @@ import {
 import { runFixtureGit } from '../../scripts/test-support/git-fixture.ts';
 import { artifactFixture } from '../test-support/artifact-fixture.ts';
 
+import { payloadPaths } from '../payload/payload.ts';
+import { platformInventory } from '../payload/payload-inventory.ts';
+import { WORKSPACE_ROOT } from '../product.ts';
+
 const windowsFixture = () => artifactFixture('windows');
 const macosFixture = () => artifactFixture('macos');
 
 const cleanGit = { commit: 'a'.repeat(40), dirty: false };
+
+test.each(['macos', 'windows'] as const)(
+  'Git ignores staged %s build outputs including optional files',
+  (platform) => {
+    const producers = [
+      'managed',
+      'history-contract',
+      'managed-manifest',
+      'updater'
+    ];
+    const root = payloadPaths('bazaarplusplus-installer', platform)
+      .source.split(path.sep)
+      .join('/');
+    // SQLite dependencies are managed entries already tracked as seeds.
+    const tracked = new Set(
+      execFileSync('git', ['ls-files', '-z', '--', root], {
+        cwd: WORKSPACE_ROOT,
+        encoding: 'utf8'
+      }).split('\0')
+    );
+    const paths = platformInventory(platform)
+      .filter((entry) => producers.includes(entry.producer))
+      .filter(
+        (entry) =>
+          entry.ownership !== 'dependency' ||
+          !tracked.has(`${root}/${entry.path}`)
+      )
+      .map((entry) => `${root}/${entry.path}`);
+    const ignored = execFileSync('git', ['check-ignore', '-z', '--stdin'], {
+      cwd: WORKSPACE_ROOT,
+      input: paths.join('\0') + '\0',
+      encoding: 'utf8'
+    });
+    expect(ignored.split('\0').filter(Boolean)).toEqual(paths);
+  }
+);
 
 test('successful build records exact artifacts, hashes, signature, and provenance', () => {
   const fixture = windowsFixture();
