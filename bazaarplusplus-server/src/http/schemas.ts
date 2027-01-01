@@ -524,10 +524,7 @@ export const PushRevokeRequest = z
   .xor([DevicePushRevokeRequest, LegacyGameClaim, SdkGameClaim])
   .meta({ id: 'PushRevokeRequest' });
 
-const ghostPollSlot = z.enum(['android', 'desktop']).meta({
-  description:
-    'Platform poll slot (`android` when omitted so existing Android clients coexist with a `desktop` tray installation)'
-});
+const ghostPollSlot = z.enum(['android', 'desktop']).optional();
 
 const pushPollRegistrationFields = {
   installation_id: installationId,
@@ -535,7 +532,9 @@ const pushPollRegistrationFields = {
     description:
       'Lowercase hex SHA-256 of the device-held revoke secret used with `DELETE /push/poll/register`'
   }),
-  slot: ghostPollSlot.optional(),
+  slot: ghostPollSlot.meta({
+    description: 'Poll slot to register. Defaults to `android` when omitted.'
+  }),
   replace: z.boolean().optional().meta({
     description:
       'When true, replaces another active poll installation bound to this account and slot and rotates `generation`'
@@ -600,17 +599,22 @@ const DevicePushPollRevokeRequest = z
   })
   .meta({ id: 'DevicePushPollRevokeRequest' });
 
+const revokePollSlot = ghostPollSlot.meta({
+  description:
+    'Poll slot to revoke. Omitting this field revokes all poll slots for the account.'
+});
+
 const LegacyPushPollRevokeRequest = z
   .strictObject({
     ...LegacyGameClaim.shape,
-    slot: ghostPollSlot.optional()
+    slot: revokePollSlot
   })
   .meta({ id: 'LegacyPushPollRevokeRequest' });
 
 const SdkPushPollRevokeRequest = z
   .strictObject({
     ...SdkGameClaim.shape,
-    slot: ghostPollSlot.optional()
+    slot: revokePollSlot
   })
   .meta({ id: 'SdkPushPollRevokeRequest' });
 

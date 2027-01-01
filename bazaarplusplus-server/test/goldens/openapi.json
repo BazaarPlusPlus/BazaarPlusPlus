@@ -4032,12 +4032,12 @@
             "description": "Lowercase hex SHA-256 of the device-held revoke secret used with `DELETE /push/poll/register`"
           },
           "slot": {
+            "description": "Poll slot to register. Defaults to `android` when omitted.",
             "type": "string",
             "enum": [
               "android",
               "desktop"
-            ],
-            "description": "Platform poll slot (`android` when omitted so existing Android clients coexist with a `desktop` tray installation)"
+            ]
           },
           "replace": {
             "description": "When true, replaces another active poll installation bound to this account and slot and rotates `generation`",
@@ -4102,12 +4102,12 @@
             "description": "Lowercase hex SHA-256 of the device-held revoke secret used with `DELETE /push/poll/register`"
           },
           "slot": {
+            "description": "Poll slot to register. Defaults to `android` when omitted.",
             "type": "string",
             "enum": [
               "android",
               "desktop"
-            ],
-            "description": "Platform poll slot (`android` when omitted so existing Android clients coexist with a `desktop` tray installation)"
+            ]
           },
           "replace": {
             "description": "When true, replaces another active poll installation bound to this account and slot and rotates `generation`",
@@ -4200,12 +4200,12 @@
             "pattern": "^[^\\r\\n\\t]{1,64}$"
           },
           "slot": {
+            "description": "Poll slot to revoke. Omitting this field revokes all poll slots for the account.",
             "type": "string",
             "enum": [
               "android",
               "desktop"
-            ],
-            "description": "Platform poll slot (`android` when omitted so existing Android clients coexist with a `desktop` tray installation)"
+            ]
           }
         },
         "required": [
@@ -4247,12 +4247,12 @@
             "pattern": "^[^\\r\\n\\t]{1,64}$"
           },
           "slot": {
+            "description": "Poll slot to revoke. Omitting this field revokes all poll slots for the account.",
             "type": "string",
             "enum": [
               "android",
               "desktop"
-            ],
-            "description": "Platform poll slot (`android` when omitted so existing Android clients coexist with a `desktop` tray installation)"
+            ]
           }
         },
         "required": [
