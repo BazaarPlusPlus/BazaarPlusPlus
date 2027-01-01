@@ -72,6 +72,8 @@ function writeLock(
   );
 }
 function fixture() {
+  vi.stubEnv('BPP_OPTIONAL_MANAGED_DIR', undefined);
+  vi.stubEnv('BPP_OPTIONAL_MANAGED_HOOK', undefined);
   const workspaceRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'bpp-payload-flow-')
   );
@@ -146,6 +148,21 @@ function stage(
   );
 }
 
+function writeOptionalHook(workspaceRoot: string, body: string) {
+  const hook = path.join(workspaceRoot, 'optional hook.ts');
+  write(
+    hook,
+    `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const [source, platform, version, output] = process.argv.slice(2);
+    const dll = path.join(source, 'BepInEx/plugins/BazaarPlusPlus.dll');
+    ${body}
+  `
+  );
+  return hook;
+}
+
 test.each([
   ['macos', 'libBppAttest.dylib', 'BppAttest.dll'],
   ['windows', 'BppAttest.dll', 'libBppAttest.dylib']
@@ -157,7 +174,7 @@ test.each([
     fs.rmSync(path.join(sourceDir, 'untouched'), { force: true });
     const directory = path.join(data.workspaceRoot, 'optional');
     const plugin = `BepInEx/plugins/${name}`;
-    const bytes = `contents of ${name}`;
+    const bytes = `new:${platform}:5.5.0`;
     const build = (input: string | undefined) => {
       vi.stubEnv('BPP_OPTIONAL_MANAGED_DIR', input);
       preparePayload({
@@ -182,6 +199,15 @@ test.each([
         sign: () => 'signature'
       });
       const entries = readZipEntries(fs.readFileSync(outputPath));
+      expect(manifest.files.map((file) => file.path)).not.toContain(
+        `BepInEx/plugins/${other}`
+      );
+      expect(entries.map((entry) => entry.name)).not.toContain(
+        `files/BepInEx/plugins/${other}`
+      );
+      expect(
+        fs.existsSync(path.join(sourceDir, 'BepInEx/plugins', other))
+      ).toBe(false);
       return {
         digest: manifest.nonManagedPayloadDigest,
         record: manifest.files.find((file) => file.path === plugin),
@@ -198,9 +224,6 @@ test.each([
     write(path.join(directory, other), 'other platform');
     const supplied = build(directory);
     expect(fs.readFileSync(path.join(sourceDir, plugin), 'utf8')).toBe(bytes);
-    expect(fs.existsSync(path.join(sourceDir, 'BepInEx/plugins', other))).toBe(
-      false
-    );
     expect(supplied.record).toEqual({
       path: plugin,
       size: Buffer.byteLength(bytes),
@@ -209,6 +232,101 @@ test.each([
     expect(supplied.zipped).toEqual(Buffer.from(bytes));
     expect(supplied.digest).toBe(baseline.digest);
     expect(build('')).toEqual(baseline);
+
+    const invocation = path.join(data.workspaceRoot, 'invocation.txt');
+    const hook = writeOptionalHook(
+      data.workspaceRoot,
+      `
+      fs.writeFileSync(${JSON.stringify(invocation)}, output, { flag: 'wx' });
+      const bytes = [fs.readFileSync(dll, 'utf8'), platform, version].join(':');
+      fs.writeFileSync(path.join(output, '${name}'), bytes);
+      fs.writeFileSync(path.join(output, '${other}'), 'other platform');
+    `
+    );
+    vi.stubEnv('BPP_OPTIONAL_MANAGED_HOOK', ` ${hook} `);
+    expect(build('  ')).toEqual(supplied);
+    expect(fs.readFileSync(path.join(sourceDir, plugin), 'utf8')).toBe(bytes);
+    const output = fs.readFileSync(invocation, 'utf8');
+    expect(fs.existsSync(output)).toBe(false);
+    expect(fs.existsSync(path.join(sourceDir, path.basename(output)))).toBe(
+      false
+    );
+  }
+);
+
+test.each([
+  [
+    'conflicting inputs',
+    'Set at most one of BPP_OPTIONAL_MANAGED_DIR and BPP_OPTIONAL_MANAGED_HOOK'
+  ],
+  ['relative path', 'absolute path'],
+  ['missing file', 'existing file'],
+  ['directory path', 'existing file']
+])('rejects optional managed hook with %s', (scenario, message) => {
+  const data = fixture();
+  let hook = writeOptionalHook(
+    data.workspaceRoot,
+    "fs.writeFileSync(path.join(output, 'BppAttest.dll'), 'new')"
+  );
+  if (scenario === 'conflicting inputs')
+    vi.stubEnv('BPP_OPTIONAL_MANAGED_DIR', data.workspaceRoot);
+  if (scenario === 'relative path') hook = path.relative(process.cwd(), hook);
+  if (scenario === 'missing file') fs.unlinkSync(hook);
+  if (scenario === 'directory path') hook = data.workspaceRoot;
+  vi.stubEnv('BPP_OPTIONAL_MANAGED_HOOK', hook);
+  expect(() =>
+    preparePayload({
+      ...data,
+      produce: ({ rootDir, platform }) => stage(rootDir, platform, 'new')
+    })
+  ).toThrow(message);
+});
+
+test.each([
+  [
+    'exits unsuccessfully',
+    "fs.writeFileSync(path.join(output, 'BppAttest.dll'), 'partial'); process.exit(17);",
+    /Command failed/
+  ],
+  [
+    'changes staged files',
+    "fs.writeFileSync(dll, 'bad'); fs.writeFileSync(path.join(output, 'BppAttest.dll'), 'new');",
+    /changed staged files/
+  ],
+  [
+    'produces only other files',
+    "fs.writeFileSync(path.join(output, 'libBppAttest.dylib'), 'other');",
+    /no matching optional managed files/
+  ]
+] as const)(
+  'retains the previous Payload when the optional managed hook %s',
+  (_, body, message) => {
+    const data = fixture();
+    vi.stubEnv(
+      'BPP_OPTIONAL_MANAGED_HOOK',
+      writeOptionalHook(data.workspaceRoot, body)
+    );
+    expect(() =>
+      preparePayload({
+        ...data,
+        produce: ({ rootDir, platform }) => stage(rootDir, platform, 'new')
+      })
+    ).toThrow(message);
+    const { source, archive } = payloadPaths(data.rootDir, data.platform);
+    expect(
+      fs.readFileSync(
+        path.join(source, 'BepInEx/plugins/BazaarPlusPlus.dll'),
+        'utf8'
+      )
+    ).toBe('old');
+    expect(fs.readFileSync(path.join(archive, 'old.txt'), 'utf8')).toBe(
+      'old archive'
+    );
+    expect(
+      fs
+        .readdirSync(path.join(data.rootDir, 'src-tauri/target'))
+        .filter((name) => name.startsWith('payload-stage-'))
+    ).toEqual([]);
   }
 );
 
