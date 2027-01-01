@@ -59,6 +59,24 @@ public sealed class SettingsSectionRulesTests
         "（已在其他设备开启，开启将切换至本机）",
         "（已在其他裝置開啟，開啟將切換至本機）"
     )]
+    [InlineData(
+        GhostPushUiState.TrayOfflineEnabled,
+        true,
+        true,
+        true,
+        " (Tray offline — toggle off to pause)",
+        "（托盘未运行，关闭后不再自动开启）",
+        "（系統列未執行，關閉後不再自動開啟）"
+    )]
+    [InlineData(
+        GhostPushUiState.TrayOfflineDisabled,
+        true,
+        false,
+        false,
+        " (Off — start installer tray to enable)",
+        "（已关闭，启动安装器托盘后可开启）",
+        "（已關閉，啟動安裝器系統列後可開啟）"
+    )]
     public void GhostPushRow(
         GhostPushUiState state,
         bool visible,
