@@ -387,7 +387,7 @@ function stageHostBuild(
       continue;
     if (omit.includes(entry.path)) continue;
     const bytes = entry.path.endsWith('.version')
-      ? `${version(workspaceRoot)}.prod\n`
+      ? `${version(workspaceRoot)}\n`
       : entry.producer === 'history-contract'
         ? fs.readFileSync(
             path.join(
@@ -472,6 +472,25 @@ test('prepare stages exactly the mod-built MelonLoader entries and seals them', 
   );
   expect(() => verifyAndroidPayload(f.workspaceRoot)).toThrow(
     /output changed since preparation/
+  );
+});
+
+test('prepare rejects a legacy Android release suffix', async () => {
+  const f = fixture();
+  const current = version(f.workspaceRoot);
+  await expect(
+    prepareAndroidPayload({
+      ...f.options,
+      produce: ({ payloadRoot }) => {
+        stageHostBuild(f.workspaceRoot, payloadRoot);
+        write(
+          path.join(payloadRoot, 'MelonLoader/Mods/BazaarPlusPlus.version'),
+          `${current}.prod\n`
+        );
+      }
+    })
+  ).rejects.toThrow(
+    `Android Payload version mismatch: expected ${current}, found ${current}.prod`
   );
 });
 

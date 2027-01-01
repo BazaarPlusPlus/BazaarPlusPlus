@@ -16,7 +16,7 @@
     },
     "bazaarplusplus-installer": {
       "name": "bppinstaller",
-      "version": "6.9.4",
+      "version": "6.9.5",
       "dependencies": {
         "@bazaarplusplus/ui": "workspace:*",
         "@bpp/runs": "workspace:*",

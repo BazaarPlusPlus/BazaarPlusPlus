@@ -507,9 +507,9 @@ function validateAndroidPayload(
     'BazaarPlusPlus.version'
   );
   const stagedVersion = fs.readFileSync(versionFile, 'utf8').trim();
-  if (stagedVersion !== `${productVersion}.prod`)
+  if (stagedVersion !== productVersion)
     throw new Error(
-      `Android Payload version mismatch: expected ${productVersion}.prod, found ${stagedVersion}. Run bun release/cli.ts prepare --platform android.`
+      `Android Payload version mismatch: expected ${productVersion}, found ${stagedVersion}. Run bun release/cli.ts prepare --platform android.`
     );
   return files;
 }

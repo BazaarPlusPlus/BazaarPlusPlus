@@ -223,9 +223,9 @@ function assertStagedModVersion(
     'BazaarPlusPlus.version'
   );
   const content = fs.readFileSync(versionPath, 'utf8');
-  if (content.trim() !== `${productVersion}.prod`) {
+  if (content.trim() !== productVersion) {
     throw new Error(
-      `Payload product version mismatch: expected ${productVersion}.prod, found ${content.trim()}. Run bun release/cli.ts prepare for this platform.`
+      `Payload product version mismatch: expected ${productVersion}, found ${content.trim()}. Run bun release/cli.ts prepare for this platform.`
     );
   }
 }
