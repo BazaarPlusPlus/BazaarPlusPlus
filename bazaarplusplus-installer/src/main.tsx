@@ -4,6 +4,10 @@ import App from './App';
 import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 import { scheduleNotoSansScLoad } from './features/shared/notoSansSc';
 import { isWindowsPlatform } from './features/shared/platform';
+import {
+  registerMainWindowDocument,
+  restoreTrayRoute
+} from './features/shared/windowActivity';
 import { hasTauriRuntime } from './api/runtime';
 import { LocaleProvider } from './i18n/LocaleProvider';
 import './styles/index.css';
@@ -15,6 +19,8 @@ document.documentElement.dataset.bppPlatform = windows ? 'windows' : 'macos';
 if (!windows && hasTauriRuntime()) {
   document.documentElement.dataset.bppTitlebar = 'overlay';
 }
+restoreTrayRoute();
+void registerMainWindowDocument();
 
 function BootMarker() {
   useLayoutEffect(() => {

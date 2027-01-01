@@ -145,6 +145,7 @@ export interface InstallWorkflow {
 
 interface InstallWorkflowPorts {
   commands: InstallCommandPort;
+  acquireKeepMounted?: () => Promise<(() => void) | null>;
 }
 
 type ResourcePhase =
@@ -166,10 +167,7 @@ interface MutableState {
 
 class DefaultInstallWorkflow implements InstallWorkflow {
   private readonly listeners = new Set<() => void>();
-  private readonly confirmation = createConfirmedOperationController<
-    InstallConfirmationTarget,
-    InstallProblem
-  >();
+  private readonly confirmation;
   private state: MutableState = initialState();
   private snapshot: InstallPageSnapshot;
   private started = false;
@@ -195,6 +193,12 @@ class DefaultInstallWorkflow implements InstallWorkflow {
 
   constructor(ports: InstallWorkflowPorts) {
     this.ports = ports;
+    this.confirmation = createConfirmedOperationController<
+      InstallConfirmationTarget,
+      InstallProblem
+    >({
+      acquireKeepMounted: ports.acquireKeepMounted
+    });
     this.snapshot = this.deriveSnapshot();
     this.confirmation.subscribe(() => {
       this.publish();

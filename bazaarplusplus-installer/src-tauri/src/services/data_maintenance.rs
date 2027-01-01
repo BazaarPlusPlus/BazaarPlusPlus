@@ -56,6 +56,11 @@ impl DataMaintenanceLock {
         self.generation(data_root).load(Ordering::SeqCst)
     }
 
+    /// True while an operation holds the data maintenance gate.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.gate.try_lock().is_err()
+    }
+
     fn generation(&self, data_root: &Path) -> Arc<AtomicU64> {
         // The directory itself can disappear during Reset. Its parent is stable.
         let key = data_root
@@ -189,5 +194,35 @@ mod tests {
         assert_eq!(reset.await.unwrap(), Ok(true));
         let _ = cleanup.await.unwrap();
         assert_eq!(resolved.try_recv(), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn is_busy_tracks_whether_the_gate_is_held() {
+        let lock = DataMaintenanceLock::default();
+        assert!(!lock.is_busy());
+
+        let (entered_tx, entered) = mpsc::channel::<()>();
+        let (release_tx, release) = mpsc::channel::<()>();
+        let task = tokio::spawn({
+            let lock = lock.clone();
+            async move {
+                lock.run_blocking(move || {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                })
+                .await
+                .unwrap();
+            }
+        });
+
+        tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .expect("blocking task acquired the gate");
+        assert!(lock.is_busy());
+
+        release_tx.send(()).unwrap();
+        task.await.unwrap();
+        assert!(!lock.is_busy());
     }
 }
