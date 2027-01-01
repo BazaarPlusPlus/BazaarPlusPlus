@@ -8,12 +8,17 @@ import { fromBase64Url, toBase64Url } from './account-crypto';
 import { verifyApple } from './apple-app-attest';
 
 const encoder = new TextEncoder();
-const keySchema = z.object({
-  public_key: z.string(),
-  platform: z.string().min(1),
-  version: z.string().min(1),
-  revoked: z.boolean().optional()
-});
+const keySchema = z
+  .object({
+    public_key: z.string(),
+    platform: z.string().min(1),
+    version: z.string(),
+    version_match: z.enum(['exact', 'at_least']).optional(),
+    revoked: z.boolean().optional()
+  })
+  .refine(
+    (entry) => entry.version_match === 'at_least' || entry.version.length > 0
+  );
 type Proof = z.infer<typeof ClientAttestation>;
 export type Attested = {
   verified: true;
@@ -76,6 +81,20 @@ function decode(text: string, length?: number) {
   return bytes;
 }
 
+const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+function matchesVersion(version: unknown, entry: z.infer<typeof keySchema>) {
+  if (entry.version_match !== 'at_least') return version === entry.version;
+  if (typeof version !== 'string') return false;
+  const actual = releaseVersion.exec(version);
+  const minimum = releaseVersion.exec(entry.version);
+  if (!actual || !minimum) return false;
+  for (let i = 1; i <= 3; i++) {
+    if (actual[i] !== minimum[i]) return BigInt(actual[i]) > BigInt(minimum[i]);
+  }
+  return true;
+}
+
 async function verifyEd25519(
   env: Env,
   proof: Extract<Proof, { provider: 'ed25519' }>,
@@ -115,7 +134,7 @@ async function verifyEd25519(
     payload.nonce !== nonce ||
     payload.account_id !== account ||
     payload.platform !== entry.platform ||
-    payload.version !== entry.version ||
+    !matchesVersion(payload.version, entry) ||
     payload.verdict !== 'clean' ||
     !Number.isSafeInteger(payload.issued_at_ms) ||
     Math.abs(now - payload.issued_at_ms) > 300000 ||
