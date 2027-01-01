@@ -16,9 +16,9 @@ function capture() {
   const screenshot = vi.fn().mockResolvedValue(new Uint8Array([1]));
   const page = {
     setDefaultTimeout: vi.fn(),
-    setViewport: vi.fn(),
-    setJavaScriptEnabled: vi.fn(),
-    setContent: vi.fn(),
+    setViewport: vi.fn().mockResolvedValue(undefined),
+    setJavaScriptEnabled: vi.fn().mockResolvedValue(undefined),
+    setContent: vi.fn().mockResolvedValue(undefined),
     evaluate: vi.fn().mockResolvedValue(undefined),
     $: vi.fn().mockResolvedValue({ screenshot }),
     close: vi.fn().mockRejectedValue(new Error('close failed'))
@@ -160,6 +160,23 @@ test.each(['launch', 'close'])(
     expect(vi.getTimerCount()).toBe(0);
   }
 );
+
+test('cleanup closes a browser that arrives after the deadline and handles late rejection', async () => {
+  vi.useFakeTimers();
+  let launchDone!: (browser: Browser) => void;
+  const browser = new Promise<Browser>((resolve) => {
+    launchDone = resolve;
+  });
+  const close = vi.fn().mockRejectedValue(new Error('late close failed'));
+  const cleanup = closeBrowser(browser);
+  await vi.advanceTimersByTimeAsync(5000);
+  await cleanup;
+  expect(close).not.toHaveBeenCalled();
+  launchDone({ close } as unknown as Browser);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 test('a hung newPage rejects at 10 seconds', async () => {
   vi.useFakeTimers();

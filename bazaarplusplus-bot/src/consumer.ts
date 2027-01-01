@@ -264,8 +264,6 @@ function isGroupMembershipJob(job: Job): job is GroupMembershipJob {
   return job.kind === 'group_add' || job.kind === 'group_del';
 }
 export async function handleJob(job: Job, env: Env): Promise<void> {
-  const remaining = job.timestamp + 280_000 - Date.now();
-  if (remaining <= 0) return;
   if (isGroupMembershipJob(job)) {
     await recordGroup(
       env.DB,
@@ -275,6 +273,8 @@ export async function handleJob(job: Job, env: Env): Promise<void> {
     );
     return;
   }
+  const remaining = job.timestamp + 280_000 - Date.now();
+  if (remaining <= 0) return;
   if (!(await claimMessage(env.DB, job.messageId, Date.now()))) {
     console.log(JSON.stringify({ event: 'bot.duplicate_dropped' }));
     return;

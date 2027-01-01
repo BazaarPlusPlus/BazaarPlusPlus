@@ -358,6 +358,33 @@ test('webhook enqueues group membership events and parses Unix seconds as number
   });
 });
 
+test('delayed membership updates still apply after the passive reply cutoff', async () => {
+  const now = Date.now();
+  const groupId = 'delayed-membership';
+  const membership = () =>
+    env.DB.prepare(
+      'SELECT active, last_seen_at_ms FROM groups WHERE group_openid = ?1'
+    )
+      .bind(groupId)
+      .first();
+  await handleJob(
+    { kind: 'group_add', groupId, timestamp: now - 317_401 },
+    env
+  );
+  expect(await membership()).toEqual({
+    active: 1,
+    last_seen_at_ms: now - 317_401
+  });
+  await handleJob(
+    { kind: 'group_del', groupId, timestamp: now - 285_209 },
+    env
+  );
+  expect(await membership()).toEqual({
+    active: 0,
+    last_seen_at_ms: now - 285_209
+  });
+});
+
 test('consumer persists discovered groups in D1 and ignores stale out-of-order updates', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const path = url instanceof Request ? url.url : String(url);
@@ -789,6 +816,35 @@ test('completion prunes at most 50 expired messages, oldest first', async () => 
   expect(await seen('row0')).not.toBeNull();
 });
 
+test('QQ cancels an advertised oversized response before reading any bytes', async () => {
+  const cancel = vi.fn();
+  const pull = vi.fn(
+    (controller: ReadableStreamDefaultController<Uint8Array>) => {
+      controller.enqueue(new TextEncoder().encode('{}'));
+      controller.close();
+    }
+  );
+  const body = new ReadableStream<Uint8Array>(
+    { pull, cancel },
+    { highWaterMark: 0 }
+  );
+  const response = new Response(body, {
+    status: 206,
+    headers: { 'Content-Length': '65537' }
+  });
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ access_token: 'token' }))
+    .mockResolvedValueOnce(response);
+  const result = new QQClient(env, new AbortController().signal).text(
+    job,
+    'hi'
+  );
+  await expect(result).rejects.toBeInstanceOf(QQError);
+  await expect(result).rejects.toMatchObject({ code: 0, status: 206 });
+  expect(pull).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 test('QQ cancels a streamed response one byte over 64 KiB and preserves the status', async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({
@@ -808,15 +864,20 @@ test('QQ cancels a streamed response one byte over 64 KiB and preserves the stat
   await expect(result).rejects.toBeInstanceOf(QQError);
   await expect(result).rejects.toMatchObject({ code: 0, status: 502 });
   expect(cancel).toHaveBeenCalledOnce();
+  expect(body.locked).toBe(false);
 });
 
 test('QQ accepts exactly 64 KiB of JSON', async () => {
+  const reply = new Response('{}'.padEnd(65_536), {
+    headers: { 'Content-Length': '65536' }
+  });
   vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(
       new Response('{"access_token":"token"}'.padEnd(65_536))
     )
-    .mockResolvedValueOnce(new Response('{}'.padEnd(65_536)));
+    .mockResolvedValueOnce(reply);
   await expect(
     new QQClient(env, new AbortController().signal).text(job, 'hi')
   ).resolves.toBeUndefined();
+  expect(reply.body?.locked).toBe(false);
 });

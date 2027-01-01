@@ -24,7 +24,9 @@ async function bounded<T>(
     signal?.addEventListener('abort', abort);
   });
   try {
-    return await Promise.race([start(), deadline]);
+    const task = start();
+    task.catch(() => {});
+    return await Promise.race([task, deadline]);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort!);
@@ -50,7 +52,10 @@ export async function closeBrowser(
   browser: Promise<Browser>,
   timeoutMs = BROWSER_CLOSE_TIMEOUT_MS
 ): Promise<void> {
-  await bounded(async () => (await browser).close(), timeoutMs).catch(() => {});
+  // Keep cleanup attached even when the caller stops waiting for launch.
+  const closing = browser.then((b) => b.close());
+  closing.catch(() => {});
+  await bounded(() => closing, timeoutMs).catch(() => {});
 }
 
 export async function render(

@@ -61,19 +61,27 @@ export function clearTokenCache() {
 const MAX_QQ_RESPONSE_BYTES = 65_536;
 async function readBody(response: Response): Promise<Record<string, unknown>> {
   if (!response.body) throw new QQError(0, response.status);
+  if (Number(response.headers.get('Content-Length')) > MAX_QQ_RESPONSE_BYTES) {
+    await response.body.cancel().catch(() => {});
+    throw new QQError(0, response.status);
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > MAX_QQ_RESPONSE_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new QQError(0, response.status);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_QQ_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new QQError(0, response.status);
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } finally {
+    reader.releaseLock();
   }
   try {
     return JSON.parse(text + decoder.decode()) ?? {};
