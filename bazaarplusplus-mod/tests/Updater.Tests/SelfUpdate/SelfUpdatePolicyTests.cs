@@ -31,6 +31,7 @@ public sealed class SelfUpdatePolicyTests
 
     [Theory]
     [InlineData("3.3.0.preview")]
+    [InlineData("3.3.0")]
     [InlineData("3.3.0.prod")]
     [InlineData("3.3.0.t20260604.120000.dev")]
     [InlineData("4.0.0.preview")]
@@ -52,16 +53,18 @@ public sealed class SelfUpdatePolicyTests
         );
     }
 
-    [Fact]
-    public void A_matching_release_is_staged_or_reported_staged()
+    [Theory]
+    [InlineData("3.2.9.prod")]
+    [InlineData("3.2.9")]
+    public void A_matching_release_is_staged_or_reported_staged(string current)
     {
         Assert.Equal(
             SelfUpdateDecision.Stage,
-            SelfUpdatePolicy.Decide(Running(), "3.3.0", Release(), staged: false)
+            SelfUpdatePolicy.Decide(Running(current), "3.3.0", Release(), staged: false)
         );
         Assert.Equal(
             SelfUpdateDecision.Staged,
-            SelfUpdatePolicy.Decide(Running(), "3.3.0", Release(), staged: true)
+            SelfUpdatePolicy.Decide(Running(current), "3.3.0", Release(), staged: true)
         );
     }
 

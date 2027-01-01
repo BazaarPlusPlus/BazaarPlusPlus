@@ -1,3 +1,4 @@
+using System.Reflection;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.TestSupport;
@@ -128,20 +129,108 @@ public sealed class MonoIntegrityTests
             nameof(Harmony_audits_every_patch_kind_and_deduplicates)
         )!;
         Patch Make(string id) => new(method, 0, id, 400, [], [], false);
-        var info = new HarmonyLib.Patches([Make("a")], [Make("b")], [Make("c")], [Make("d")], []);
+        var info = new HarmonyLib.Patches(
+            [Make("a")],
+            [Make("b")],
+            [Make("c")],
+            [Make("d")],
+            [Make("e")]
+        );
         Assert.Equal(
-            new[] { "a", "b", "c", "d" },
+            new[] { "a", "b", "c", "d", "e" },
             HarmonyOwnerAudit.Collect([info, null, info]).Order()
         );
-        Assert.True(
-            MonoIntegrity.IsPreloaderFix(
-                "harmony-auto-12-BepInEx.Preloader-BepInEx.Preloader.RuntimeFixes.ConsoleSetOutFix"
-            )
+        Assert.Empty(HarmonyOwnerAudit.Collect([info], _ => true));
+    }
+
+    private const string WindowsOwner = "harmony-auto-71be671c-39b4-4ab5-ac98-b10eaf7ef275";
+    private const string ConsoleFix = "BepInEx.Preloader.RuntimeFixes.ConsoleSetOutFix";
+    private const string UnityFix = "BepInEx.Preloader.RuntimeFixes.UnityPatches";
+
+    private static Patch PreloaderPatch(string owner, string type)
+    {
+        var path = typeof(MonoIntegrityTests)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a => a.Key == "BppPayloadRoot")
+            .Value!;
+        var platform = owner == WindowsOwner ? "windows" : "macos";
+        var assembly = Assembly.LoadFile(
+            Path.GetFullPath(Path.Combine(path, platform, "BepInEx/core/BepInEx.Preloader.dll"))
         );
-        Assert.False(
-            MonoIntegrity.IsPreloaderFix(
-                "harmony-auto-2-BepInEx.Preloader-BepInEx.Preloader.RuntimeFixes.Other"
+        var method = assembly
+            .GetType(type, true)!
+            .GetMethods(
+                BindingFlags.Static
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly
             )
+            .First();
+        return new(method, 0, owner, 400, [], [], false);
+    }
+
+    [Theory]
+    [InlineData("harmony-auto-101-BepInEx.Preloader-" + ConsoleFix, ConsoleFix)]
+    [InlineData("harmony-auto-102-BepInEx.Preloader-" + UnityFix, UnityFix)]
+    [InlineData(WindowsOwner, ConsoleFix)]
+    [InlineData(WindowsOwner, UnityFix)]
+    public void Auto_owners_accept_preloader_methods_on_both_platforms(string owner, string type)
+    {
+        Assert.True(MonoIntegrity.IsPreloaderFix(PreloaderPatch(owner, type)));
+        Assert.True(MonoIntegrity.IsPreloaderType("BepInEx.Preloader", type + "+Nested"));
+        Assert.False(MonoIntegrity.IsPreloaderType("Other", type));
+        Assert.False(MonoIntegrity.IsPreloaderType("BepInEx.Preloader", type + "Other"));
+    }
+
+    [Fact]
+    public void Only_auto_owners_with_a_known_declaring_type_are_exempt()
+    {
+        Assert.False(MonoIntegrity.IsPreloaderFix(PreloaderPatch("other", UnityFix)));
+        Assert.False(MonoIntegrity.IsPreloaderType(null, null));
+        Assert.False(MonoIntegrity.IsPreloaderType("BepInEx.Preloader", null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_foreign_patch_disqualifies_the_entire_owner(bool mixed)
+    {
+        var method = typeof(MonoIntegrityTests).GetMethod(
+            nameof(A_foreign_patch_disqualifies_the_entire_owner)
+        )!;
+        var foreign = new Patch(method, 0, WindowsOwner, 400, [], [], false);
+        var info = new HarmonyLib.Patches(
+            mixed ? [PreloaderPatch(WindowsOwner, ConsoleFix)] : [],
+            [],
+            [],
+            [],
+            [foreign]
+        );
+        AssertForeign(HarmonyOwnerAudit.Collect([info], MonoIntegrity.IsPreloaderFix));
+    }
+
+    [Fact]
+    public void An_unaccounted_owner_is_foreign() =>
+        AssertForeign(
+            HarmonyOwnerAudit.ReportedOwners([WindowsOwner], [], MonoIntegrity.IsPreloaderFix)
+        );
+
+    private static void AssertForeign(IEnumerable<string> owners)
+    {
+        var probe = MonoIntegrity.Desktop() with
+        {
+            Plugins = () => [],
+            UnexpectedFiles = () => [],
+            Owners = () => owners,
+            IsDevBuild = () => false,
+            VerifyPayload = () => new([]),
+        };
+        Assert.Equal(
+            new EnvironmentIntegrityFinding(
+                EnvironmentIntegrityReasonCode.ForeignHarmonyOwner,
+                WindowsOwner
+            ),
+            Assert.Single(new EnvironmentIntegrityMonitor(probe).StartupReport.Findings)
         );
     }
 

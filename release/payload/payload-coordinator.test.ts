@@ -134,10 +134,7 @@ function stage(
     if (name.includes('/Contents/MacOS/'))
       fs.chmodSync(path.join(source, name), 0o755);
   }
-  write(
-    path.join(source, 'BepInEx/plugins/BazaarPlusPlus.version'),
-    '5.5.0.prod'
-  );
+  write(path.join(source, 'BepInEx/plugins/BazaarPlusPlus.version'), '5.5.0');
   write(
     path.join(source, 'BepInEx/plugins/BazaarPlusPlus.history-database.json'),
     JSON.stringify({
