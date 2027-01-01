@@ -8,6 +8,7 @@ export const OFFICIAL_ACCOUNT_SUMMARY_URL =
   'https://enter.playthebazaar.com/api/Accounts/me/summary';
 export const OFFICIAL_SDK_ACCOUNT_URL = 'https://api.playthebazaar.com/account';
 
+export const OFFICIAL_API_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const OFFICIAL_API_TIMEOUT_MS = 10_000;
 const LEGACY_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -179,6 +180,7 @@ function parseSdkAccountId(rawJson: string, parsedId: unknown): string | null {
 type VerificationFailure =
   | 'timeout_or_network'
   | 'unexpected_status'
+  | 'response_too_large'
   | 'body_read_failed'
   | 'invalid_json'
   | 'invalid_payload'
@@ -190,14 +192,16 @@ function failureLogger(provider: GameAuthProvider) {
   return (
     reason: VerificationFailure,
     status?: number,
-    identity?: { has_id: boolean; has_username: boolean }
+    details?:
+      | { has_id: boolean; has_username: boolean }
+      | { max_bytes: number; content_length?: number }
   ) => {
     logEvent('game_api.verify_failed', {
       auth_provider: provider,
       reason,
       upstream_status: status,
       duration_ms: Math.max(0, Date.now() - start),
-      ...identity
+      ...details
     });
   };
 }
@@ -240,10 +244,9 @@ async function fetchOfficialJsonText(
     );
   }
 
+  let raw: string | null;
   try {
-    const raw = await readBoundedText(response, 64 * 1024);
-    if (raw === null) throw new Error('Oversized game API response');
-    return raw;
+    raw = await readBoundedText(response, OFFICIAL_API_MAX_RESPONSE_BYTES);
   } catch {
     logFailure('body_read_failed', response.status);
     throw apiError(
@@ -251,6 +254,18 @@ async function fetchOfficialJsonText(
       'Official game API returned an invalid response'
     );
   }
+  if (raw !== null) return raw;
+
+  const header = response.headers.get('Content-Length');
+  const length = header !== null && /^\d+$/.test(header) ? Number(header) : NaN;
+  logFailure('response_too_large', response.status, {
+    max_bytes: OFFICIAL_API_MAX_RESPONSE_BYTES,
+    ...(Number.isSafeInteger(length) ? { content_length: length } : {})
+  });
+  throw apiError(
+    'game_api_unavailable',
+    'Official game API returned an invalid response'
+  );
 }
 
 function parseJsonObjectText(

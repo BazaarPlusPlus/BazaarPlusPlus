@@ -18,7 +18,7 @@ describe.each(['sdk', 'legacy'] as const)('%s verification', (authProvider) => {
     response: Response | Error,
     reason: string,
     upstreamStatus?: number,
-    flags?: { has_id: boolean; has_username: boolean }
+    details?: Record<string, boolean | number>
   ) {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.stubGlobal('fetch', async () => {
@@ -48,7 +48,7 @@ describe.each(['sdk', 'legacy'] as const)('%s verification', (authProvider) => {
         ? {}
         : { upstream_status: upstreamStatus }),
       duration_ms: expect.any(Number),
-      ...flags
+      ...details
     });
     expect(Number.isInteger(event.duration_ms)).toBe(true);
     expect(event.duration_ms).toBeGreaterThanOrEqual(0);
@@ -77,9 +77,64 @@ describe.each(['sdk', 'legacy'] as const)('%s verification', (authProvider) => {
     );
   });
 
-  test('oversized response', async () => {
+  test('accepts a large account and keeps only the exact identity', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const inventory = 'x'.repeat(192 * 1024);
+    const legacyId = '50c0ba51-fd9b-436b-9c48-8b67fd35221c';
+    const response =
+      authProvider === 'sdk'
+        ? new Response(
+            `{"inventory":"${inventory}","id":${id},"player":{"profile":{"username":"${username}"}}}`
+          )
+        : Response.json({ inventory, id: legacyId, userName: username });
+    vi.stubGlobal('fetch', async () => response);
+    await expect(
+      verifyOfficialGameAccount({
+        authProvider,
+        gameToken,
+        platform: 'steam',
+        flavor: 'live'
+      })
+    ).resolves.toStrictEqual({
+      id: authProvider === 'sdk' ? id : legacyId,
+      userName: username
+    });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [undefined, {}],
+    ['2097153', { content_length: 2097153 }],
+    ['2097153.0', {}],
+    ['9007199254740992', {}],
+    ['sensitive-header', {}]
+  ] as const)(
+    'oversized stream with Content-Length %s',
+    async (header, expected) => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body.padEnd(2097152)));
+          controller.enqueue(new Uint8Array([33]));
+          controller.close();
+        }
+      });
+      const response = new Response(stream, { headers });
+      if (header !== undefined) response.headers.set('Content-Length', header);
+      await checkFailure(response, 'response_too_large', 200, {
+        max_bytes: 2097152,
+        ...expected
+      });
+    }
+  );
+
+  test('broken stream omits exception details', async () => {
+    const stream = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error(gameToken + body));
+      }
+    });
     await checkFailure(
-      new Response(body.repeat(2000)),
+      new Response(stream, { headers }),
       'body_read_failed',
       200
     );
