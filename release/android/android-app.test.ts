@@ -294,6 +294,7 @@ test('the Payload Inventory names the APK paths of what staging writes', () => {
     loader: { tag: 'v0.0.0-test', sha256: 'a'.repeat(64) },
     updaterDll: write(tempDir('updater'), 'BazaarPlusPlus.Updater.dll', 'u'),
     nativeLibs: {
+      'libBppAttest.so': write(tempDir('native'), 'libBppAttest.so', 'a'),
       'libe_sqlite3.so': write(tempDir('native'), 'libe_sqlite3.so', 's')
     },
     outDir

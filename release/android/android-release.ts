@@ -952,16 +952,81 @@ function apkEntries(apk: string): Set<string> {
 }
 
 // Read back the runtime digest from the signed APK so the fragment matches the distributed App.
+function stageOptionalAndroidNativeLibs(
+  workspaceRoot: string,
+  version: ProductVersion,
+  nativeLibs: Record<string, string>
+): Record<string, string> {
+  let directory = process.env.BPP_OPTIONAL_ANDROID_NATIVE_DIR?.trim();
+  const hook = process.env.BPP_OPTIONAL_ANDROID_NATIVE_HOOK?.trim();
+  if (directory && hook)
+    throw new Error(
+      'Set at most one of BPP_OPTIONAL_ANDROID_NATIVE_DIR and BPP_OPTIONAL_ANDROID_NATIVE_HOOK'
+    );
+  if (hook) {
+    if (
+      !path.isAbsolute(hook) ||
+      !fs.statSync(hook, { throwIfNoEntry: false })?.isFile()
+    )
+      throw new Error(
+        'Optional Android native hook must be an absolute path to an existing file'
+      );
+
+    const publisher = adaptationPaths(workspaceRoot, 'publisher').payload;
+    const play = adaptationPaths(workspaceRoot, 'play').payload;
+    const snapshot = () =>
+      JSON.stringify([payloadOutput(publisher), payloadOutput(play)]);
+    const before = snapshot();
+    directory = path.join(androidPaths(workspaceRoot).work, 'optional-native');
+    fs.mkdirSync(directory, { recursive: true });
+    const args = [publisher, play, version, directory];
+    if (/\.(?:[cm]?js|ts)$/.test(hook))
+      execFileSync(process.execPath, [hook, ...args], { stdio: 'inherit' });
+    else execFileSync(hook, args, { stdio: 'inherit' });
+    if (snapshot() !== before)
+      throw new Error('Optional Android native hook changed staged files');
+  }
+
+  const staged: Record<string, string> = {};
+  if (!directory) return staged;
+  for (const entry of platformInventory(PLATFORM)) {
+    if (
+      entry.producer !== 'android-app' ||
+      !entry.optional ||
+      !/^lib\/arm64-v8a\/[^/]+\.so$/.test(entry.path)
+    )
+      continue;
+    const name = path.posix.basename(entry.path);
+    const file = path.join(directory, name);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    if (name === 'libmain.so' || Object.hasOwn(nativeLibs, name))
+      throw new Error(`Optional Android native library conflicts with ${name}`);
+    staged[name] = file;
+  }
+  if (hook && !Object.keys(staged).length)
+    throw new Error(
+      'Optional Android native hook produced no matching optional native libraries'
+    );
+  return staged;
+}
+
 function assertAppRuntime(
   apk: string,
   facts: RuntimeFacts,
-  carried: AndroidCarriedRelease
+  carried: AndroidCarriedRelease,
+  expectedOptionalNativeLibs: Record<string, string> = {}
 ): void {
   const entries = apkEntries(apk);
   const missing = platformInventory(PLATFORM)
     .filter(
       (entry) =>
-        entry.producer === 'android-app' && /^(lib|assets)\//.test(entry.path)
+        entry.producer === 'android-app' &&
+        /^(lib|assets)\//.test(entry.path) &&
+        (!entry.optional ||
+          Object.hasOwn(
+            expectedOptionalNativeLibs,
+            path.posix.basename(entry.path)
+          ))
     )
     .map((entry) => entry.path)
     .filter((name) => !entries.has(name));
@@ -1181,11 +1246,17 @@ async function buildUnlocked({
   );
   const entry = lockedInteropEntry(workspaceRoot, 'publisher');
   const nativeDir = path.join(paths.work, 'native');
+  const nativeLibs = await resolveNativeLibs({ entry, into: nativeDir });
+  const optionalNativeLibs = stageOptionalAndroidNativeLibs(
+    workspaceRoot,
+    version,
+    nativeLibs
+  );
   const facts = stageAndroidAppRuntime({
     loaderPath: records.publisher.loaderPath,
     loader: entry.loader,
     updaterDll: stagedUpdater(publisherPayload),
-    nativeLibs: await resolveNativeLibs({ entry, into: nativeDir }),
+    nativeLibs: { ...nativeLibs, ...optionalNativeLibs },
     nonManagedPayloadDigest,
     outDir: paths.runtime
   });
@@ -1261,7 +1332,7 @@ async function buildUnlocked({
     throw new Error(
       `The Android App is signed by ${signerSha256}, not the release key ${releaseSignerSha256} (docs/adr/0009-android-release-key.md); check the staged keystore`
     );
-  assertAppRuntime(appPath, facts, carried);
+  assertAppRuntime(appPath, facts, carried, optionalNativeLibs);
   log(`Signed ${path.basename(appPath)}`);
   fs.rmSync(paths.work, { recursive: true, force: true });
 
