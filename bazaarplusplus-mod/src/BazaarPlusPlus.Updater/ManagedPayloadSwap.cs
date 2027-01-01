@@ -162,6 +162,13 @@ internal sealed class ManagedPayloadSwap
                     Target(file.Path)
                 );
             }
+            var installedSignaturePath = _host.InstalledManifestPath + ".minisig";
+            MoveAside(journal, installedSignaturePath);
+            journal.Append("placed", installedSignaturePath);
+            File.Copy(
+                Path.Combine(stagedDirectory, ManagedPayloadManifest.SignatureFileName),
+                Target(installedSignaturePath)
+            );
             MoveAside(journal, _host.InstalledManifestPath);
             journal.Append("placed", _host.InstalledManifestPath);
             File.Copy(
