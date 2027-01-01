@@ -189,8 +189,9 @@ fn quit_app(app: &tauri::AppHandle) {
         .mark_quitting();
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
-        let _ = runtime.stop().await;
+        let stream_runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
+        let ghost_runtime = app_handle.state::<crate::ghost_push::GhostPushRuntime>();
+        let _ = tokio::join!(stream_runtime.stop(), ghost_runtime.stop());
         app_handle.exit(0);
     });
 }

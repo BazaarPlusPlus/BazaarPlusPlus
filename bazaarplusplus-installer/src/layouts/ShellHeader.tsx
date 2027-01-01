@@ -200,7 +200,7 @@ function WindowsWindowControlsContent() {
   const [isMaximized, setIsMaximized] = useState(false);
   const closeLabel = streamRunning
     ? t(historyRoute ? 'hideToTray' : 'hideToTrayWhileStreaming')
-    : t('closeWindow');
+    : t('hideToTray');
   const maximizeLabel = isMaximized ? t('restoreWindow') : t('maximizeWindow');
 
   useEffect(() => {
