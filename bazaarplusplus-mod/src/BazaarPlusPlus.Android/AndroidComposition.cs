@@ -53,6 +53,7 @@ internal sealed class AndroidComposition
 
     private readonly CoreComposition _core;
     private readonly ReplayPayloadMaintenanceService _replayMaintenance;
+    private readonly OptionalAndroidAttestationSigner _attestationSigner = new();
     private readonly ModApiSession _historySession;
     private readonly IRemoteEmbeddedCatalog<TenWinBuildCorpus> _buildCatalog;
     private readonly TouchLiveBuildData _liveBuild;
@@ -197,7 +198,8 @@ internal sealed class AndroidComposition
             BppPluginVersion.Current,
             ReleaseManifestEndpoints.AndroidPlatformKey,
             "OnlineClient",
-            TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds)
+            TimeSpan.FromSeconds(ModApiUploadDefaults.RequestTimeoutSeconds),
+            attestationSigner: _attestationSigner
         );
         if (historySession == null)
         {
@@ -279,7 +281,8 @@ internal sealed class AndroidComposition
                 UploadAuthSnapshot.Create(
                     AndroidHistoryPorts.ProfileAccountId(),
                     AndroidHistoryPorts.ReadGameAuthSnapshot()
-                )
+                ),
+            attestationSigner: _attestationSigner
         );
     }
 

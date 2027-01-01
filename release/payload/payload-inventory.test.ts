@@ -206,6 +206,15 @@ test.each<[string, PayloadHost, string, PayloadOwnership, PayloadProducer]>([
   }
 );
 
+test('optional Android libraries still need an approved install path', () => {
+  const inventory = structuredClone(readInventory());
+  const library = inventory.files.find(
+    (entry) => entry.path === 'lib/arm64-v8a/libBppAttest.so'
+  )!;
+  library.path = 'lib/arm64-v8a/libil2cpp.so';
+  expect(() => validateInventory(inventory)).toThrow(/approved install roots/);
+});
+
 test.each([
   ['an unknown host', { host: 'mono' }],
   ['a missing host', { host: undefined }],

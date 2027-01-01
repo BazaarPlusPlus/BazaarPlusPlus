@@ -120,6 +120,8 @@ const hostRoots: Record<PayloadHost, PayloadHostRoots> = {
           return bootstrapPaths.has(entry.path);
         if (/^MelonLoader\/(Mods|UserLibs)\/[^/]+$/.test(entry.path))
           return true;
+        if (entry.path === 'lib/arm64-v8a/libBppAttest.so')
+          return entry.ownership === 'private' && entry.optional === true;
         if (entry.ownership === 'dependency')
           return /^lib\/arm64-v8a\/[^/]+\.so$/.test(entry.path);
         return (

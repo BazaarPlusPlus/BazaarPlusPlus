@@ -7,6 +7,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   expect,
   test,
   vi
@@ -83,8 +84,15 @@ const UPDATER_SHA256 = sha(
 // loaded machine that exceeds the 5 s default.
 vi.setConfig({ testTimeout: 30_000 });
 
+const nativeDirEnv = 'BPP_OPTIONAL_ANDROID_NATIVE_DIR';
+const nativeHookEnv = 'BPP_OPTIONAL_ANDROID_NATIVE_HOOK';
 const roots: string[] = [];
+beforeEach(() => {
+  vi.stubEnv(nativeDirEnv, undefined);
+  vi.stubEnv(nativeHookEnv, undefined);
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
@@ -902,6 +910,152 @@ test('upload refuses a build from another commit or a dirty checkout', async () 
     upload(f, store, { gitState: () => ({ commit: COMMIT, dirty: true }) })
   ).rejects.toThrow(/dirty/);
   expect(store.writes).toEqual([]);
+});
+
+const optionalLib = 'libBppAttest.so';
+const optionalEntry = `lib/arm64-v8a/${optionalLib}`;
+
+function nativeHook(f: Fixture, body: string): string {
+  return write(
+    path.join(f.tools, 'native hook.mjs'),
+    `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const [publisher, play, version, output] = process.argv.slice(2);
+    ${body}
+  `
+  );
+}
+
+test.each(['directory', 'hook'])(
+  'optional Android native %s stages only declared libraries without changing the digest',
+  async (mode) => {
+    const f = fixture();
+    const baseline = await buildAndroidRelease(f.options);
+    const apkEntries = (name: string) =>
+      readZipEntries(
+        fs.readFileSync(path.join(androidPaths(f.workspaceRoot).root, name))
+      );
+    expect(
+      apkEntries(baseline.app.path).map((entry) => entry.name)
+    ).not.toContain(optionalEntry);
+    if (mode === 'directory') {
+      write(path.join(f.tools, optionalLib), 'optional bytes');
+      write(path.join(f.tools, 'other.so'), 'ignored');
+      vi.stubEnv(nativeDirEnv, ` ${f.tools} `);
+    } else {
+      const hook = nativeHook(
+        f,
+        `
+      import assert from 'node:assert/strict';
+      assert.equal(publisher, ${JSON.stringify(adaptationPaths(f.workspaceRoot, 'publisher').payload)});
+      assert.equal(play, ${JSON.stringify(adaptationPaths(f.workspaceRoot, 'play').payload)});
+      assert.equal(version, ${JSON.stringify(version(f.workspaceRoot))});
+      fs.writeFileSync(path.join(output, 'libBppAttest.so'), 'optional bytes', {flag: 'wx'});
+      fs.writeFileSync(path.join(output, 'other.so'), 'ignored');
+    `
+      );
+      vi.stubEnv(nativeHookEnv, ` ${hook} `);
+    }
+    const manifest = await buildAndroidRelease(f.options);
+    expect(manifest.nonManagedPayloadDigest).toBe(
+      baseline.nonManagedPayloadDigest
+    );
+    const entries = apkEntries(manifest.app.path);
+    expect(
+      entries.find((entry) => entry.name === optionalEntry)?.data.toString()
+    ).toBe('optional bytes');
+    expect(entries.map((entry) => entry.name)).not.toContain(
+      'lib/arm64-v8a/other.so'
+    );
+  }
+);
+
+test.each([
+  ['conflicting inputs', /Set at most one/],
+  ['relative', /absolute path/],
+  ['missing', /existing file/],
+  ['directory', /existing file/]
+] as const)(
+  'optional Android native hook rejects %s',
+  async (scenario, message) => {
+    const f = fixture();
+    if (scenario === 'conflicting inputs') vi.stubEnv(nativeDirEnv, f.tools);
+    vi.stubEnv(
+      nativeHookEnv,
+      scenario === 'relative'
+        ? 'hook.js'
+        : scenario === 'missing'
+          ? path.join(f.tools, 'missing')
+          : f.tools
+    );
+    await expect(buildAndroidRelease(f.options)).rejects.toThrow(message);
+  }
+);
+
+test.each(['publisher', 'play'])(
+  'optional Android native hook cannot change %s files',
+  async (source) => {
+    const f = fixture();
+    vi.stubEnv(
+      nativeHookEnv,
+      nativeHook(
+        f,
+        `
+    fs.writeFileSync(path.join(${source}, 'MelonLoader/Mods/BazaarPlusPlus.version'), 'changed');
+    fs.writeFileSync(path.join(output, 'libBppAttest.so'), 'optional');
+  `
+      )
+    );
+    await expect(buildAndroidRelease(f.options)).rejects.toThrow(
+      /hook changed staged files/
+    );
+  }
+);
+
+test('optional Android native hook must produce a declared library', async () => {
+  const f = fixture();
+  vi.stubEnv(
+    nativeHookEnv,
+    nativeHook(f, "fs.writeFileSync(path.join(output, 'other.so'), 'ignored');")
+  );
+  await expect(buildAndroidRelease(f.options)).rejects.toThrow(
+    /no matching optional native libraries/
+  );
+});
+
+test('optional Android native hook propagates a nonzero exit', async () => {
+  const f = fixture();
+  vi.stubEnv(nativeHookEnv, script(path.join(f.tools, 'fail-hook'), 'exit 17'));
+  await expect(buildAndroidRelease(f.options)).rejects.toMatchObject({
+    status: 17
+  });
+});
+
+test('optional Android native library cannot replace a locked library', async () => {
+  const f = fixture();
+  write(path.join(f.tools, optionalLib), 'optional');
+  vi.stubEnv(nativeDirEnv, f.tools);
+  await expect(
+    buildAndroidRelease({
+      ...f.options,
+      resolveNativeLibs: async () => ({ [optionalLib]: 'locked' })
+    })
+  ).rejects.toThrow(/conflicts with libBppAttest/);
+});
+
+test('optional Android native library must reach the signed APK when staged', async () => {
+  const f = fixture();
+  write(path.join(f.tools, optionalLib), 'optional');
+  vi.stubEnv(nativeDirEnv, f.tools);
+  await expect(
+    buildAndroidRelease({
+      ...f.options,
+      assemble: fakeGradle(f.gradleCalls, (entries) =>
+        entries.filter((entry) => entry.name !== optionalEntry)
+      )
+    })
+  ).rejects.toThrow('lacks lib/arm64-v8a/libBppAttest.so');
 });
 
 test('a native library change alone is a new non-managed payload, so installed Apps need the new App', async () => {
