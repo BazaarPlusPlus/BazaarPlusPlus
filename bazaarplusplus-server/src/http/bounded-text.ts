@@ -10,17 +10,18 @@ export async function readBoundedText(
   }
   if (!body) return '';
   const reader = body.getReader();
-  const bytes = new Uint8Array(limit);
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  let text = '';
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return new TextDecoder().decode(bytes.subarray(0, length));
+      if (done) return text + decoder.decode();
       if (length + value.byteLength > limit) {
         await reader.cancel().catch(() => undefined);
         return null;
       }
-      bytes.set(value, length);
+      text += decoder.decode(value, { stream: true });
       length += value.byteLength;
     }
   } finally {

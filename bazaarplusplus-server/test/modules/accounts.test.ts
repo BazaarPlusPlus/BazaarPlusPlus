@@ -2810,10 +2810,10 @@ describe('email challenge and session boundaries', () => {
   });
 });
 
-function oversizedStream() {
+function oversizedStream(chunkBytes = 8192) {
   const cancel = vi.fn();
   const pull = vi.fn((controller: ReadableByteStreamController) => {
-    controller.enqueue(new Uint8Array(8192));
+    controller.enqueue(new Uint8Array(chunkBytes));
     if (pull.mock.calls.length === 13) controller.close();
   });
   return {
@@ -2874,7 +2874,7 @@ test('cancels rejected and oversized Tempo responses', async () => {
     await register(harness, 'response-limit@example.com')
   );
   for (const status of [403, 503, 200]) {
-    const { body, cancel, pull } = oversizedStream();
+    const { body, cancel, pull } = oversizedStream(256 * 1024);
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(body, { status })
     );
