@@ -302,16 +302,27 @@ async function settle() {
 }
 
 /** Omit volatile generated markup so dependency and version bumps do not rewrite every snapshot. */
-function normalize(html: string): string {
+function normalize(html: string, version = __FRONTEND_VERSION__): string {
+  const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const versionPattern = new RegExp(
+    `(?<![0-9.])${escapedVersion}(?![0-9.])`,
+    'g'
+  );
   return html
     .replace(/«r[0-9a-z]+»|_r_[0-9a-z]+_|:r[0-9a-z]+:/g, '«id»')
     .replace(
       /(<svg\b[^>]*\bclass="lucide [^"]*"[^>]*>)[\s\S]*?<\/svg>/g,
       '$1</svg>'
     )
-    .replaceAll(__FRONTEND_VERSION__, '«version»')
+    .replace(versionPattern, '«version»')
     .replaceAll('><', '>\n<');
 }
+
+it('normalizes version labels without changing the loopback address', () => {
+  expect(normalize('v7.0.0 <span>7.0.0</span> 127.0.0.1', '7.0.0')).toBe(
+    'v«version» <span>«version»</span> 127.0.0.1'
+  );
+});
 
 describe('shell DOM snapshots', () => {
   it.each(cases)(
