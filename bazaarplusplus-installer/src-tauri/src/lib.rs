@@ -1,6 +1,7 @@
 mod card_catalog;
 mod commands;
 mod config;
+mod ghost_push;
 mod headless;
 pub use headless::run as run_headless;
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub fn run() {
             crate::services::selected_game_installation::SelectedGameInstallationState::default(),
         )
         .manage(crate::stream::runtime::StreamRuntime::default())
+        .manage(crate::ghost_push::GhostPushRuntime::default())
         .manage(crate::services::history::CleanupPlans::new(
             maintenance.clone(),
         ))
@@ -111,29 +113,36 @@ pub fn run() {
                 let runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
                 let _ = runtime.ensure(app_handle.clone()).await;
             });
+            let ghost_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let runtime = ghost_handle.state::<crate::ghost_push::GhostPushRuntime>();
+                if let Err(error) = runtime.ensure().await {
+                    eprintln!("failed to start desktop ghost push runtime: {error:#}");
+                }
+            });
             Ok(())
         })
-        // Keep the process alive on window close while OBS still needs the overlay HTTP server.
+        // Keep the resident tray process alive for Ghost Battle notifications and the OBS overlay HTTP server.
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
             }
 
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let runtime = window.state::<crate::stream::runtime::StreamRuntime>();
-                if runtime.snapshot().running {
-                    api.prevent_close();
-                    crate::main_window::hide_to_tray(window);
-                }
+                api.prevent_close();
+                crate::main_window::hide_to_tray(window);
             }
         })
         .invoke_handler(command_builder.invoke_handler())
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|_app_handle, _event| {
+    app.run(|_app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            crate::ghost_push::clear_bridge_file_best_effort();
+        }
         #[cfg(target_os = "macos")]
-        if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+        if matches!(event, tauri::RunEvent::Reopen { .. }) {
             crate::main_window::restore(_app_handle);
         }
     });

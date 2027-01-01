@@ -13,6 +13,58 @@ pub(crate) fn process_is_running(target: &str) -> anyhow::Result<bool> {
         .any(|process| image_name_matches(&process.image_name, target)))
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn find_game_pids(target: &std::path::Path) -> anyhow::Result<Vec<u32>> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::path::PathBuf;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let target = match target.canonicalize() {
+        Ok(path) => path,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err.into()),
+    };
+    let name = target
+        .file_name()
+        .context("Game executable name is missing")?
+        .to_string_lossy();
+    let mut pids = Vec::new();
+    for process in running_processes()?
+        .into_iter()
+        .filter(|p| image_name_matches(&p.image_name, &name))
+    {
+        // SAFETY: successful calls return an owned handle, closed by OwnedHandle.
+        let query =
+            match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process.id) } {
+                Ok(handle) => OwnedHandle(handle),
+                Err(err) if err.code() == ERROR_INVALID_PARAMETER.to_hresult() => continue,
+                Err(err) => return Err(err.into()),
+            };
+        let mut buffer = vec![0u16; 32768];
+        let mut size = buffer.len() as u32;
+        // SAFETY: size specifies the writable buffer capacity in UTF-16 units.
+        unsafe {
+            QueryFullProcessImageNameW(
+                query.0,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut size,
+            )
+        }?;
+        let image = PathBuf::from(OsString::from_wide(&buffer[..size as usize]));
+        if image.canonicalize()? == target {
+            pids.push(process.id);
+        }
+    }
+    Ok(pids)
+}
+
 /// Identify the selected copy while a query handle keeps the process ID alive.
 #[cfg(target_os = "windows")]
 pub(crate) fn inspect_game(target: &std::path::Path, terminate: bool) -> anyhow::Result<bool> {

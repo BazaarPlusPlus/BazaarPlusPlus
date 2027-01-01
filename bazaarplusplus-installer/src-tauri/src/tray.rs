@@ -187,8 +187,9 @@ fn should_show_main_window_for_tray_event(event: &TrayIconEvent) -> bool {
 fn quit_app(app: &tauri::AppHandle) {
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
-        let _ = runtime.stop().await;
+        let stream_runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
+        let ghost_runtime = app_handle.state::<crate::ghost_push::GhostPushRuntime>();
+        let _ = tokio::join!(stream_runtime.stop(), ghost_runtime.stop());
         app_handle.exit(0);
     });
 }

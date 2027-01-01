@@ -163,3 +163,9 @@ pub fn overlay_settings_path() -> PathBuf {
         .join(INSTALLER_STATE_DIRECTORY)
         .join(OVERLAY_SETTINGS_FILE_NAME)
 }
+
+pub fn ghost_push_dir() -> PathBuf {
+    overlay_settings_base_dir()
+        .join(INSTALLER_STATE_DIRECTORY)
+        .join("ghost-push")
+}
