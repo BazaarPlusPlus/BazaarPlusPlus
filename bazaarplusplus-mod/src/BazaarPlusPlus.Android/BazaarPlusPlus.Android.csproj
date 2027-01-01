@@ -189,7 +189,7 @@
   >
     <WriteLinesToFile
       File="$(TargetDir)BazaarPlusPlus.version"
-      Lines="$(Version).prod"
+      Lines="$(Version)"
       Overwrite="true"
     />
     <ItemGroup>
