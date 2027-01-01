@@ -31,6 +31,7 @@ test.each([
   ['50 1 * * *', 'daily-report.yml', { send: 'report' }]
 ])('%s dispatches %s', async (cron, workflow, inputs) => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
   const fetchSpy = vi
     .spyOn(globalThis, 'fetch')
     .mockResolvedValue(new Response(null, { status: 204 }));
@@ -42,10 +43,29 @@ test.each([
   expect(url).toBe(`${WORKFLOWS}/${workflow}/dispatches`);
   const headers = new Headers(init?.headers);
   expect(init?.method).toBe('POST');
+  expect(init?.redirect).toBe('manual');
+  expect(timeout).toHaveBeenCalledWith(15_000);
+  expect(init?.signal).toBe(timeout.mock.results[0].value);
   expect(headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
   expect(headers.get('user-agent')).toBeTruthy();
   expect(JSON.parse(init?.body as string)).toEqual({ ref: 'master', inputs });
 });
+
+test.each([200, 302, 503])(
+  'cancels the unused response body on HTTP %i',
+  async (status) => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const cancel = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new ReadableStream({ cancel }), { status })
+    );
+    const dispatch = runCron('0 1 * * *', { GITHUB_DISPATCH_TOKEN: TOKEN });
+    if (status === 200) await dispatch;
+    else await expect(dispatch).rejects.toThrow(String(status));
+    expect(cancel).toHaveBeenCalledOnce();
+  }
+);
 
 test('a rejected dispatch fails the invocation without logging the token', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
