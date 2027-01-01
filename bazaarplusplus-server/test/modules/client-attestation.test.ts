@@ -193,6 +193,70 @@ async function signed(changes: Record<string, unknown> = {}) {
     }
   };
 }
+async function verifyVersion(
+  version: unknown,
+  policy: Record<string, unknown>
+) {
+  const { proof, entry } = await signed({ version });
+  return verifyClientAttestation(
+    {
+      ...bindings,
+      ATTEST_PUBLIC_KEYS: JSON.stringify({
+        release: { ...entry, version: '6.9.5', ...policy }
+      })
+    },
+    proof,
+    account
+  );
+}
+
+const invalidVersion = { verified: false, reason: 'payload_invalid' };
+
+test.each([undefined, 'exact'])(
+  'version_match %s rejects newer releases',
+  async (version_match) => {
+    expect(await verifyVersion('6.9.6', { version_match })).toEqual(
+      invalidVersion
+    );
+  }
+);
+
+test.each(['6.9.5', '6.9.6', '6.10.0', '7.0.0'])(
+  'at_least accepts %s',
+  async (version) => {
+    expect(
+      await verifyVersion(version, { version_match: 'at_least' })
+    ).toMatchObject({ verified: true });
+  }
+);
+
+test.each(['6.9.4', '6.8.99', '5.99.99', 695])(
+  'at_least rejects invalid or older payload %s',
+  async (version) => {
+    expect(await verifyVersion(version, { version_match: 'at_least' })).toEqual(
+      invalidVersion
+    );
+  }
+);
+
+test.each(['6.9.5.prod', '06.9.5', '6.9', '6.9.5-rc1', ''])(
+  'at_least rejects malformed version "%s" on either side',
+  async (version) => {
+    expect(await verifyVersion(version, { version_match: 'at_least' })).toEqual(
+      invalidVersion
+    );
+    expect(
+      await verifyVersion('7.0.0', { version_match: 'at_least', version })
+    ).toEqual(invalidVersion);
+  }
+);
+
+test('revocation takes precedence over at_least', async () => {
+  expect(
+    await verifyVersion('6.9.6', { version_match: 'at_least', revoked: true })
+  ).toEqual({ verified: false, reason: 'key_revoked' });
+});
+
 test('Ed25519 roundtrip binds the signed session and consumes the challenge once', async () => {
   const { proof, config } = await signed();
   const response = await session(proof, config);

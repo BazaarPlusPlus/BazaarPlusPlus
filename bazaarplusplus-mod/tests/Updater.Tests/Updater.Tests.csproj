@@ -70,6 +70,14 @@
       Include="../../src/BazaarPlusPlus.Core/Infrastructure/SelfUpdate/*.cs"
       Link="Core/SelfUpdate/%(Filename)%(Extension)"
     />
+    <Compile
+      Include="../../src/BazaarPlusPlus.Core/Infrastructure/Integrity/EnvironmentIntegrity.cs"
+      Link="Core/Integrity/EnvironmentIntegrity.cs"
+    />
+    <Compile
+      Include="../../src/BazaarPlusPlus.Core/Infrastructure/Integrity/ManagedPayloadIntegrityVerifier.cs"
+      Link="Core/Integrity/ManagedPayloadIntegrityVerifier.cs"
+    />
     <None
       Include="../../../release/fixtures/managed-payload/cdc-vectors.json"
       Link="fixtures/managed-payload/cdc-vectors.json"
