@@ -25,6 +25,8 @@ BazaarPlusPlus.Storage.dll
 BazaarPlusPlus.history-database.json
 BazaarPlusPlus.managed-manifest.txt
 BazaarPlusPlus.Updater.dll
+libBppAttest.dylib
+BppAttest.dll
 
 # Machine-local provenance receipts and generated archive checksums.
 /src-tauri/resources/BepInExSource/*/payload-build.json
