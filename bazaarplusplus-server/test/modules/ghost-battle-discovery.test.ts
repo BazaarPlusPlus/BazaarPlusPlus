@@ -642,28 +642,26 @@ describe('GET /ghost-battles', () => {
     }
   });
 
-  test('required auth mode rejects unauthenticated callers before query parsing or D1 access', async () => {
-    let dbTouched = false;
-    const response = await worker.fetch(
-      new Request(
-        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?unknown=1'
-      ),
-      testEnv({
-        GHOST_AUTH_MODE: 'required',
-        DB: {
-          prepare() {
-            dbTouched = true;
-            throw new Error('DB must not be touched');
-          }
-        } as unknown as D1Database
-      })
-    );
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({
-      error: { code: 'unauthorized', retryable: false }
-    });
-    expect(dbTouched).toBe(false);
-  });
+  test.each([
+    ['required', 'unknown=1'],
+    [undefined, 'player_account_id=ghost-no-session']
+  ])(
+    'auth mode %s rejects unauthenticated callers before query parsing or D1 access',
+    async (mode, query) => {
+      const prepare = vi.spyOn(env.DB, 'prepare');
+      const response = await worker.fetch(
+        new Request(
+          `https://mod-api-v6.bazaarplusplus.com/ghost-battles?${query}`
+        ),
+        testEnv({ GHOST_AUTH_MODE: mode })
+      );
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({
+        error: { code: 'unauthorized', retryable: false }
+      });
+      expect(prepare).not.toHaveBeenCalled();
+    }
+  );
 
   test('invalid GHOST_AUTH_MODE fails closed with internal_error', async () => {
     const errorLog = vi

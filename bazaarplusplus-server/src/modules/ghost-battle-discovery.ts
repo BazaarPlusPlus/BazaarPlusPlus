@@ -57,8 +57,8 @@ type GhostAuthMode = 'optional' | 'required';
 
 function resolveGhostAuthMode(env: Env): GhostAuthMode {
   const mode = env.GHOST_AUTH_MODE;
-  if (mode === undefined || mode === 'optional') return 'optional';
-  if (mode === 'required') return 'required';
+  if (mode === undefined || mode === 'required') return 'required';
+  if (mode === 'optional') return 'optional';
   throw apiError('internal_error', 'Ghost auth mode configuration is invalid');
 }
 
