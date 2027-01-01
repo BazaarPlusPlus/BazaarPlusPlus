@@ -94,7 +94,7 @@ internal sealed class TouchHud : IDisposable
             screen,
             deferFirstLayout: _screenFill?.CanvasChangedThisFrame == true
         );
-        _networkLatency?.Tick(panelOpen, avoid, wallClock, screen.Key);
+        _networkLatency?.Tick(panelOpen, avoid, wallClock, screen);
         AfterTick?.Invoke(this);
     }
 

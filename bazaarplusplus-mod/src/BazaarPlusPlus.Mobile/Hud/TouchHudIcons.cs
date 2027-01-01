@@ -27,6 +27,12 @@ internal sealed class TouchHudIcons : IDisposable
 
     public Sprite SignalLit3 { get; }
 
+    public Sprite SignalErrorHalo { get; }
+
+    public Sprite SignalErrorTrack { get; }
+
+    public Sprite SignalErrorMark { get; }
+
     public Sprite PopoverGround { get; }
 
     public Sprite PopoverEdge { get; }
@@ -52,6 +58,9 @@ internal sealed class TouchHudIcons : IDisposable
             SignalLit1 = Load("NetworkLatency.signal-lit-1.png");
             SignalLit2 = Load("NetworkLatency.signal-lit-2.png");
             SignalLit3 = Load("NetworkLatency.signal-lit-3.png");
+            SignalErrorHalo = Load("NetworkLatency.signal-error-halo.png");
+            SignalErrorTrack = Load("NetworkLatency.signal-error-track.png");
+            SignalErrorMark = Load("NetworkLatency.signal-error-mark.png");
             PopoverGround = Load("DesktopKit.ground.png", KitBorderPixels);
             PopoverEdge = Load("DesktopKit.edge.png", KitBorderPixels);
         }

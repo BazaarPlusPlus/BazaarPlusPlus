@@ -12,54 +12,47 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
 {
     private readonly Func<bool> _enabled;
     private readonly NetworkLatencyPingScheduler _scheduler;
-    private readonly Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> _readAnchor;
+    private readonly Func<string, TouchShortcutAnchor?> _readAnchor;
     private readonly Func<TouchHudIcons> _readIcons;
 
     private GameObject? _root;
     private RectTransform? _hitRect;
     private RectTransform? _visualRect;
     private CanvasGroup? _visualGroup;
+    private Image? _signalHalo;
     private Image? _signalTrack;
     private Image? _signalLit;
 
     private RectTransform? _popoverRoot;
+    private RectTransform? _headerIconRect;
     private Image? _headerTrack;
     private Image? _headerLit;
+    private RectTransform? _titleRect;
     private TextMeshProUGUI? _headerTitle;
+    private RectTransform? _tipRect;
     private TextMeshProUGUI? _tipLabel;
     private RectTransform? _dividerRect;
     private RectTransform? _pingRowRoot;
+    private RectTransform? _pingLabelRect;
     private TextMeshProUGUI? _pingLabel;
     private TextMeshProUGUI? _pingNum;
     private TextMeshProUGUI? _pingUnit;
     private RectTransform? _nodeRowRoot;
+    private RectTransform? _nodeLabelRect;
     private TextMeshProUGUI? _nodeLabel;
     private TextMeshProUGUI? _nodeCity;
     private TextMeshProUGUI? _nodeCode;
 
-    private readonly record struct LayoutKey(
-        string Screen,
-        bool InRun,
-        int ShortcutCount,
-        int GearLeft,
-        int GearTop,
-        int GearWidth,
-        int GearHeight,
-        int CurrencyLeft,
-        int WallClockState,
-        int WallClockLeft,
-        int WallClockCenterY,
-        int AvoidLeft,
-        int AvoidTop,
-        int AvoidWidth,
-        int AvoidHeight
-    );
-
-    private LayoutKey? _layoutKey;
+    private TouchLatencyBadgeLayoutKey? _layoutKey;
     private TouchLatencyLayout _layout;
+    private TouchRect _gear;
+    private TouchShortcutBounds _placedShortcuts;
+    private TouchRect? _avoid;
     private TouchMetrics _metrics;
     private bool _shown;
     private bool _popoverOpen;
+    private bool _popoverFits = true;
+    private int _headerFallbackCount = -1;
     private float _popoverAutoHideAt;
 
     private float? _cachedCurrencyLeft;
@@ -68,7 +61,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
 
     public TouchNetworkLatencyBadge(
         Func<bool> enabled,
-        Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> readAnchor,
+        Func<string, TouchShortcutAnchor?> readAnchor,
         Func<TouchHudIcons> readIcons
     )
     {
@@ -85,7 +78,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         bool panelOpen,
         TouchRect? avoid = null,
         TouchWallClockAnchor? sharedWallClock = null,
-        string? sharedScreenKey = null
+        TouchScreenSnapshot? sharedScreen = null
     )
     {
         var enabled = _enabled();
@@ -96,7 +89,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         }
 
         var fullRunReplay = FullRunReplayGuard.IsActive;
-        var screen = sharedScreenKey ?? TouchScreen.Key();
+        var screen = sharedScreen?.Key ?? TouchScreen.Key();
         var anchor = !fullRunReplay ? _readAnchor(screen) : null;
         var anchorAvailable = anchor != null;
 
@@ -136,13 +129,28 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             wallClock = sharedWallClock;
         }
 
-        var key = BuildLayoutKey(screen, active, currencyLeft, wallClock, avoid);
-        if (!MobilePlatform.Port.IsAlive(_root) || _layoutKey != key)
+        var key = TouchLatencyBadgeLayoutKey.Create(
+            screen,
+            active.Gear,
+            active.InRun,
+            active.ShortcutCount,
+            active.LayoutRevision,
+            currencyLeft,
+            wallClock,
+            avoid
+        );
+        var needsBuild = TouchHudLayout.NeedsLatencyBadgeRebuild(
+            _layoutKey,
+            key,
+            _layout.Obstructed,
+            MobilePlatform.Port.IsAlive(_root)
+        );
+        if (needsBuild)
         {
             var font = MobilePlatform.Port.GameFont();
             if (font == null)
                 return;
-            Build(font, key, active, currencyLeft, wallClock, avoid);
+            Build(font, key, active, currencyLeft, wallClock, avoid, sharedScreen);
         }
 
         if (_layout.Obstructed)
@@ -172,6 +180,14 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             focused: Application.isFocused,
             reachability: UnityWebRequestPingHandle.ReadNetworkReachability()
         );
+
+        if (_headerTitle?.font is { } headerFont)
+        {
+            var fallbackCount = headerFont.fallbackFontAssetTable?.Count ?? 0;
+            if (_headerFallbackCount >= 0 && fallbackCount != _headerFallbackCount)
+                _scheduler.InvalidateDisplay();
+            _headerFallbackCount = fallbackCount;
+        }
 
         var lang = L.CurrentLanguageCode;
         var mode = L.CurrentMode;
@@ -219,57 +235,31 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         return _cachedCurrencyLeft;
     }
 
-    private static LayoutKey BuildLayoutKey(
-        string screen,
-        (TouchRect Gear, bool InRun, int ShortcutCount) anchor,
-        float? currencyLeft,
-        TouchWallClockAnchor? wallClock,
-        TouchRect? avoid
-    )
-    {
-        var g = anchor.Gear;
-        var cur = currencyLeft is { } c ? (int)MathF.Round(c) : -1;
-        var clockState = wallClock is null ? -1 : (wallClock.Value.Visible ? 1 : 0);
-        var clockLeft = wallClock is { Visible: true } wc ? (int)MathF.Round(wc.Left) : -1;
-        var clockCenterY = wallClock is { Visible: true } wcy ? (int)MathF.Round(wcy.CenterY) : -1;
-        return new LayoutKey(
-            screen,
-            anchor.InRun,
-            anchor.ShortcutCount,
-            (int)MathF.Round(g.Left),
-            (int)MathF.Round(g.Top),
-            (int)MathF.Round(g.Width),
-            (int)MathF.Round(g.Height),
-            cur,
-            clockState,
-            clockLeft,
-            clockCenterY,
-            avoid is { } a ? (int)MathF.Round(a.Left) : -1,
-            avoid is { } b ? (int)MathF.Round(b.Top) : -1,
-            avoid is { } d ? (int)MathF.Round(d.Width) : -1,
-            avoid is { } e ? (int)MathF.Round(e.Height) : -1
-        );
-    }
-
     private void Build(
         TMP_FontAsset font,
-        LayoutKey key,
-        (TouchRect Gear, bool InRun, int ShortcutCount) anchor,
+        TouchLatencyBadgeLayoutKey key,
+        TouchShortcutAnchor anchor,
         float? currencyLeft,
         TouchWallClockAnchor? wallClock,
-        TouchRect? avoid
+        TouchRect? avoid,
+        TouchScreenSnapshot? sharedScreen
     )
     {
         if (MobilePlatform.Port.IsAlive(_root))
             UnityEngine.Object.Destroy(_root);
 
         _layoutKey = key;
-        _metrics = TouchScreen.Read();
+        _gear = anchor.Gear;
+        _placedShortcuts = anchor.PlacedShortcuts;
+        _avoid = avoid;
+        _headerFallbackCount = -1;
+        _popoverFits = true;
+        _metrics = sharedScreen?.Metrics ?? TouchScreen.Read();
         _layout = TouchHudLayout.NetworkLatency(
             _metrics,
             anchor.Gear,
             anchor.InRun,
-            anchor.ShortcutCount,
+            anchor.PlacedShortcuts,
             currencyLeft,
             avoid,
             wallClock
@@ -292,7 +282,11 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         _visualGroup.blocksRaycasts = false;
         _visualGroup.interactable = false;
 
-        (_signalTrack, _signalLit) = BuildSignalIcon(_visualRect, icons, includeHalo: true);
+        (_signalHalo, _signalTrack, _signalLit) = BuildSignalIcon(
+            _visualRect,
+            icons,
+            includeHalo: true
+        );
 
         _hitRect = TouchScreen.Child("LatencyHitArea", _root.transform, _layout.Hit);
         var hitArea = UiKit.HitArea(_hitRect);
@@ -302,13 +296,13 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         UiActions.OnTap(button, "network_latency_inspect", OnBadgeTapped);
 
-        BuildPopover(font, MobilePlatform.Port.HeadingFont() ?? font, icons);
+        BuildPopover(font, icons);
         _root.SetActive(false);
         _shown = false;
         _scheduler.InvalidateDisplay();
     }
 
-    private void BuildPopover(TMP_FontAsset font, TMP_FontAsset headingFont, TouchHudIcons icons)
+    private void BuildPopover(TMP_FontAsset font, TouchHudIcons icons)
     {
         _popoverRoot = TouchScreen.Child("LatencyPopover", _root!.transform, _layout.Popover);
         var group = _popoverRoot.gameObject.AddComponent<CanvasGroup>();
@@ -318,98 +312,141 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         var kitPpu =
             TouchHudIcons.KitBorderPixels / Math.Max(1f, _metrics.Dp(TouchHudIcons.KitCornerDp));
         AddSlicedLayer(_popoverRoot, "Ground", icons.PopoverGround, Color.white, kitPpu);
-        AddSlicedLayer(_popoverRoot, "Edge", icons.PopoverEdge, InGameTheme.RuleStrong, kitPpu);
+        AddSlicedLayer(_popoverRoot, "Edge", icons.PopoverEdge, Color.white, kitPpu);
 
-        var w = _layout.Popover.Width;
-        var padX = _metrics.Dp(15f);
-        var padTop = _metrics.Dp(12f);
-        var iconSize = _metrics.Dp(17f);
-
-        var headerIcon = TouchScreen.Child(
+        var iconSize = _metrics.Dp(NetworkLatencyCardLayout.HeaderIconUnits);
+        _headerIconRect = TouchScreen.Child(
             "HeaderSignal",
             _popoverRoot,
-            new TouchRect(padX - _metrics.Dp(1.5f), padTop + _metrics.Dp(1.5f), iconSize, iconSize)
+            new TouchRect(0f, 0f, iconSize, iconSize)
         );
-        (_headerTrack, _headerLit) = BuildSignalIcon(headerIcon, icons, includeHalo: false);
+        (_, _headerTrack, _headerLit) = BuildSignalIcon(_headerIconRect, icons, includeHalo: false);
 
-        var titleLeft = padX + iconSize + _metrics.Dp(6f);
-        // Keep single-line rects >= 1.6x fontSize so TMP Ellipsis never clips NotoSerif (1.362x) or CJK (1.448x).
-        var titleRect = TouchScreen.Child(
+        _titleRect = TouchScreen.Child(
             "Title",
             _popoverRoot,
             new TouchRect(
-                titleLeft,
-                padTop - _metrics.Dp(2f),
-                w - titleLeft - padX,
-                _metrics.Dp(24f)
+                0f,
+                0f,
+                _layout.Popover.Width,
+                _metrics.Dp(NetworkLatencyCardLayout.HeaderLineHeightUnits)
             )
         );
-        _headerTitle = CreatePopoverText(titleRect, headingFont, _metrics.Dp(15f), InGameTheme.Ink);
+        _headerTitle = CreatePopoverText(
+            _titleRect,
+            font,
+            _metrics.Sp(TouchChrome.ButtonSp),
+            InGameTheme.Ink,
+            wrap: true
+        );
 
-        var tipRect = TouchScreen.Child(
+        _tipRect = TouchScreen.Child(
             "Tip",
             _popoverRoot,
             new TouchRect(
-                titleLeft,
-                padTop + _metrics.Dp(22f),
-                w - titleLeft - padX,
-                _metrics.Dp(19f)
+                0f,
+                0f,
+                _layout.Popover.Width,
+                _metrics.Dp(NetworkLatencyCardLayout.TipLineHeightUnits)
             )
         );
-        _tipLabel = CreatePopoverText(tipRect, font, _metrics.Dp(11.5f), InGameTheme.InkSoft);
+        _tipLabel = CreatePopoverText(
+            _tipRect,
+            font,
+            _metrics.Sp(TouchChrome.BodySp),
+            InGameTheme.InkSoft,
+            wrap: true
+        );
 
         _dividerRect = TouchScreen.Child(
             "Divider",
             _popoverRoot,
-            new TouchRect(padX, _metrics.Dp(41f), w - 2f * padX, _metrics.Dp(1f))
+            new TouchRect(0f, 0f, _layout.Popover.Width, _metrics.Dp(1f))
         );
         UiKit.Fill(
             _dividerRect,
-            InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.32f),
+            InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.36f),
             blocksTouches: false
         );
 
-        var rowW = w - 2f * padX;
-        var rowH = _metrics.Dp(22f);
+        var rowH = _metrics.Dp(NetworkLatencyCardLayout.RowHeightUnits);
         var labelW = _metrics.Dp(54f);
 
         _pingRowRoot = TouchScreen.Child(
             "PingRow",
             _popoverRoot,
-            new TouchRect(padX, _metrics.Dp(48f), rowW, rowH)
+            new TouchRect(0f, 0f, _layout.Popover.Width, rowH)
+        );
+        _pingLabelRect = TouchScreen.Child(
+            "Label",
+            _pingRowRoot,
+            new TouchRect(0f, 0f, labelW, rowH)
         );
         _pingLabel = CreatePopoverText(
-            TouchScreen.Child("Label", _pingRowRoot, new TouchRect(0f, 0f, labelW, rowH)),
+            _pingLabelRect,
             font,
-            _metrics.Dp(12.5f),
+            _metrics.Sp(TouchChrome.BodySp),
             InGameTheme.InkMuted
         );
-        var pingUnitRect = CreateRightAnchorRect("Unit", _pingRowRoot, _metrics.Dp(32f), rowH);
-        _pingUnit = CreatePopoverText(pingUnitRect, font, _metrics.Dp(11f), InGameTheme.InkMuted);
+
+        var pingUnitRect = CreateTopRightAnchorRect("Unit", _pingRowRoot, _metrics.Dp(32f), rowH);
+        _pingUnit = CreatePopoverText(
+            pingUnitRect,
+            font,
+            _metrics.Sp(TouchChrome.BodySp),
+            InGameTheme.InkMuted
+        );
         _pingUnit.alignment = TextAlignmentOptions.MidlineRight;
-        var pingNumRect = CreateRightAnchorRect("Value", _pingRowRoot, _metrics.Dp(96f), rowH);
-        _pingNum = CreatePopoverText(pingNumRect, font, _metrics.Dp(13f), InGameTheme.Ink);
+        _pingUnit.overflowMode = TextOverflowModes.Overflow;
+
+        var pingNumRect = CreateTopRightAnchorRect("Value", _pingRowRoot, _metrics.Dp(96f), rowH);
+        _pingNum = CreatePopoverText(
+            pingNumRect,
+            font,
+            _metrics.Sp(TouchChrome.ButtonSp),
+            InGameTheme.Ink,
+            wrap: true
+        );
         _pingNum.alignment = TextAlignmentOptions.MidlineRight;
 
         _nodeRowRoot = TouchScreen.Child(
             "NodeRow",
             _popoverRoot,
-            new TouchRect(padX, _metrics.Dp(48f) + rowH, rowW, rowH)
+            new TouchRect(0f, 0f, _layout.Popover.Width, rowH)
+        );
+        _nodeLabelRect = TouchScreen.Child(
+            "Label",
+            _nodeRowRoot,
+            new TouchRect(0f, 0f, labelW, rowH)
         );
         _nodeLabel = CreatePopoverText(
-            TouchScreen.Child("Label", _nodeRowRoot, new TouchRect(0f, 0f, labelW, rowH)),
+            _nodeLabelRect,
             font,
-            _metrics.Dp(12.5f),
+            _metrics.Sp(TouchChrome.BodySp),
             InGameTheme.InkMuted
         );
-        var nodeCodeRect = CreateRightAnchorRect("Code", _nodeRowRoot, _metrics.Dp(50f), rowH);
-        _nodeCode = CreatePopoverText(nodeCodeRect, font, _metrics.Dp(11f), InGameTheme.InkMuted);
+
+        var nodeCodeRect = CreateTopRightAnchorRect("Code", _nodeRowRoot, _metrics.Dp(50f), rowH);
+        _nodeCode = CreatePopoverText(
+            nodeCodeRect,
+            font,
+            _metrics.Sp(TouchChrome.BodySp),
+            InGameTheme.InkMuted
+        );
         _nodeCode.alignment = TextAlignmentOptions.MidlineRight;
-        var nodeCityRect = CreateRightAnchorRect("City", _nodeRowRoot, rowW - labelW, rowH);
-        _nodeCity = CreatePopoverText(nodeCityRect, font, _metrics.Dp(12.5f), InGameTheme.InkSoft);
+        _nodeCode.overflowMode = TextOverflowModes.Overflow;
+
+        var nodeCityRect = CreateTopRightAnchorRect("City", _nodeRowRoot, _metrics.Dp(96f), rowH);
+        _nodeCity = CreatePopoverText(
+            nodeCityRect,
+            font,
+            _metrics.Sp(TouchChrome.ButtonSp),
+            InGameTheme.Ink,
+            wrap: true
+        );
         _nodeCity.alignment = TextAlignmentOptions.MidlineRight;
 
-        _popoverRoot.gameObject.SetActive(_popoverOpen);
+        _popoverRoot.gameObject.SetActive(_popoverOpen && _popoverFits);
     }
 
     private static void AddSlicedLayer(
@@ -427,7 +464,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         image.pixelsPerUnitMultiplier = pixelsPerUnitMultiplier;
     }
 
-    private static RectTransform CreateRightAnchorRect(
+    private static RectTransform CreateTopRightAnchorRect(
         string name,
         RectTransform parent,
         float width,
@@ -437,12 +474,12 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         var rect = UiKit.Rect(
             name,
             parent,
-            new Vector2(1f, 0.5f),
-            new Vector2(1f, 0.5f),
+            new Vector2(1f, 1f),
+            new Vector2(1f, 1f),
             Vector2.zero,
             Vector2.zero
         );
-        rect.pivot = new Vector2(1f, 0.5f);
+        rect.pivot = new Vector2(1f, 1f);
         rect.sizeDelta = new Vector2(width, height);
         return rect;
     }
@@ -451,27 +488,29 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         RectTransform rect,
         TMP_FontAsset font,
         float fontSize,
-        Color color
+        Color color,
+        bool wrap = false
     )
     {
         var label = UiKit.Text(rect, font, "", fontSize, TextAlignmentOptions.MidlineLeft, color);
         label.fontStyle = FontStyles.Normal;
         label.richText = false;
-        MobilePlatform.Port.SetWordWrapping(label, false);
-        label.overflowMode = TextOverflowModes.Ellipsis;
+        MobilePlatform.Port.SetWordWrapping(label, wrap);
+        label.overflowMode = wrap ? TextOverflowModes.Overflow : TextOverflowModes.Ellipsis;
         return label;
     }
 
-    private static (Image Track, Image Lit) BuildSignalIcon(
+    private static (Image? Halo, Image Track, Image Lit) BuildSignalIcon(
         RectTransform parent,
         TouchHudIcons icons,
         bool includeHalo
     )
     {
+        Image? halo = null;
         if (includeHalo)
         {
-            var halo = CreateFillImage("Halo", parent, icons.SignalHalo);
-            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.65f);
+            halo = CreateFillImage("Halo", parent, icons.SignalHalo);
+            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.90f);
         }
 
         var track = CreateFillImage("Track", parent, icons.SignalTrack);
@@ -480,7 +519,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         var lit = CreateFillImage("Lit", parent, icons.SignalLit3);
         lit.color = InGameTheme.Success;
         lit.enabled = false;
-        return (track, lit);
+        return (halo, track, lit);
     }
 
     private static Image CreateFillImage(string name, RectTransform parent, Sprite sprite)
@@ -508,8 +547,12 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
     private void SetPopoverOpen(bool open)
     {
         _popoverOpen = open;
-        if (MobilePlatform.Port.IsAlive(_popoverRoot) && _popoverRoot.gameObject.activeSelf != open)
-            _popoverRoot.gameObject.SetActive(open);
+        var shouldShow = open && _popoverFits;
+        if (
+            MobilePlatform.Port.IsAlive(_popoverRoot)
+            && _popoverRoot.gameObject.activeSelf != shouldShow
+        )
+            _popoverRoot.gameObject.SetActive(shouldShow);
     }
 
     private bool PressedOutside()
@@ -551,6 +594,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
 
         ApplySignalColors(
             icons,
+            _signalHalo,
             _signalTrack,
             _signalLit,
             inline.LitBars,
@@ -560,14 +604,19 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
 
         if (
             _popoverRoot == null
+            || _headerIconRect == null
+            || _titleRect == null
             || _headerTitle == null
+            || _tipRect == null
             || _tipLabel == null
             || _dividerRect == null
             || _pingRowRoot == null
+            || _pingLabelRect == null
             || _pingLabel == null
             || _pingNum == null
             || _pingUnit == null
             || _nodeRowRoot == null
+            || _nodeLabelRect == null
             || _nodeLabel == null
             || _nodeCity == null
             || _nodeCode == null
@@ -577,6 +626,7 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         var pop = NetworkLatencyFormatting.FormatPopover(snapshot, lang, mode);
         ApplySignalColors(
             icons,
+            halo: null,
             _headerTrack!,
             _headerLit!,
             pop.HeaderLitBars,
@@ -594,95 +644,354 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
             _tipLabel.text = pop.Tip!;
             MobilePlatform.Port.CoverText(_tipLabel);
         }
-
-        var padX = _metrics.Dp(15f);
-        var rowH = _metrics.Dp(22f);
-        var divTop = hasTip ? _metrics.Dp(58f) : _metrics.Dp(41f);
-        var cardHeight = hasTip ? _metrics.Dp(119f) : _metrics.Dp(102f);
-        _dividerRect.anchoredPosition = new Vector2(padX, -divTop);
-        _pingRowRoot.anchoredPosition = new Vector2(padX, -(divTop + _metrics.Dp(7f)));
-        _nodeRowRoot.anchoredPosition = new Vector2(padX, -(divTop + _metrics.Dp(7f) + rowH));
-        _popoverRoot.sizeDelta = new Vector2(_layout.Popover.Width, cardHeight);
+        else
+        {
+            _tipLabel.text = string.Empty;
+        }
 
         _pingLabel.text = pop.PingLabel;
         MobilePlatform.Port.CoverText(_pingLabel);
-        if (!string.IsNullOrEmpty(pop.PingFailureText))
+        _nodeLabel.text = pop.NodeLabel;
+        MobilePlatform.Port.CoverText(_nodeLabel);
+
+        var hasPingFailure = !string.IsNullOrEmpty(pop.PingFailureText);
+        var hasPingUnit = !hasPingFailure && !string.IsNullOrEmpty(pop.PingUnitText);
+        var pingPrimaryText = hasPingFailure ? pop.PingFailureText! : pop.PingNumberText;
+        if (hasPingFailure)
+        {
+            _pingNum.text = pingPrimaryText;
+            MobilePlatform.Port.CoverText(_pingNum);
+        }
+
+        var hasCity = !string.IsNullOrEmpty(pop.NodeCity);
+        var hasCode = !string.IsNullOrEmpty(pop.NodeCode);
+        var codeText = hasCity && hasCode ? $"({pop.NodeCode})" : string.Empty;
+        var nodePrimaryText =
+            hasCity ? pop.NodeCity!
+            : hasCode ? pop.NodeCode!
+            : "--";
+        if (hasCity)
+        {
+            _nodeCity.text = nodePrimaryText;
+            MobilePlatform.Port.CoverText(_nodeCity);
+        }
+
+        var scale = _metrics.UnitsPerDp;
+        var titlePrefW = _headerTitle.GetPreferredValues(pop.Title).x;
+        var tipPrefW = hasTip ? _tipLabel.GetPreferredValues(pop.Tip!).x : 0f;
+        var pingLabelW = _pingLabel.GetPreferredValues(pop.PingLabel).x;
+
+        float unitW = 0f;
+        float pingValueW;
+        if (hasPingFailure)
+        {
+            pingValueW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+        }
+        else if (hasPingUnit)
+        {
+            unitW = _pingUnit.GetPreferredValues(pop.PingUnitText!).x;
+            var numW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+            pingValueW = numW + _metrics.Dp(NetworkLatencyCardLayout.PingUnitGapUnits) + unitW;
+        }
+        else
+        {
+            pingValueW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+        }
+
+        var nodeLabelW = _nodeLabel.GetPreferredValues(pop.NodeLabel).x;
+        var nodeCityW = _nodeCity.GetPreferredValues(nodePrimaryText).x;
+        var codeW = codeText.Length > 0 ? _nodeCode.GetPreferredValues(codeText).x : 0f;
+
+        var hasExplicitTitleBreak = NetworkLatencyCardLayout.ContainsExplicitLineBreak(pop.Title);
+        var hasExplicitTipBreak =
+            hasTip && NetworkLatencyCardLayout.ContainsExplicitLineBreak(pop.Tip);
+
+        var measureState = (
+            Self: this,
+            Scale: scale,
+            HasTip: hasTip,
+            Title: pop.Title,
+            Tip: pop.Tip,
+            TitlePrefW: titlePrefW,
+            TipPrefW: tipPrefW,
+            PingLabelW: pingLabelW,
+            PingValueW: pingValueW,
+            NodeLabelW: nodeLabelW,
+            NodeCityW: nodeCityW,
+            CodeW: codeW,
+            HasPingUnit: hasPingUnit,
+            HasExplicitTitleBreak: hasExplicitTitleBreak,
+            HasExplicitTipBreak: hasExplicitTipBreak,
+            PingPrimaryText: pingPrimaryText,
+            NodePrimaryText: nodePrimaryText,
+            CodeText: codeText
+        );
+
+        _popoverFits = TouchHudLayout.TryResolveLatencyPopover(
+            _metrics,
+            _gear,
+            _placedShortcuts,
+            _layout.Visual,
+            _layout.Hit,
+            _layout.Visual.Right,
+            _avoid,
+            measureState,
+            static (s, availableWidth) =>
+            {
+                var candidatePlan = NetworkLatencyCardLayout.ComputeWidth(
+                    scale: s.Scale,
+                    availableWidth: availableWidth,
+                    hasTip: s.HasTip,
+                    titleSingleLineWidth: s.TitlePrefW,
+                    tipSingleLineWidth: s.TipPrefW,
+                    pingLabelWidth: s.PingLabelW,
+                    pingValueWidth: s.PingValueW,
+                    nodeLabelWidth: s.NodeLabelW,
+                    nodeCitySingleLineWidth: s.NodeCityW,
+                    nodeCodeWidth: s.CodeW,
+                    hasPingUnit: s.HasPingUnit,
+                    hasExplicitTitleBreak: s.HasExplicitTitleBreak,
+                    hasExplicitTipBreak: s.HasExplicitTipBreak
+                );
+
+                MobilePlatform.Port.SetWordWrapping(s.Self._headerTitle!, true);
+                if (s.HasTip)
+                    MobilePlatform.Port.SetWordWrapping(s.Self._tipLabel!, true);
+                MobilePlatform.Port.SetWordWrapping(
+                    s.Self._pingNum!,
+                    candidatePlan.NeedsPingValueWrap
+                );
+                MobilePlatform.Port.SetWordWrapping(s.Self._nodeCity!, true);
+
+                var measuredTitleH = s
+                    .Self._headerTitle!.GetPreferredValues(
+                        s.Title,
+                        candidatePlan.TitleAvailableWidth,
+                        0f
+                    )
+                    .y;
+                var measuredTipH = s.HasTip
+                    ? s
+                        .Self._tipLabel!.GetPreferredValues(
+                            s.Tip!,
+                            candidatePlan.TipAvailableWidth,
+                            0f
+                        )
+                        .y
+                    : 0f;
+                var measuredPingH = candidatePlan.NeedsPingValueWrap
+                    ? s
+                        .Self._pingNum!.GetPreferredValues(
+                            s.PingPrimaryText,
+                            candidatePlan.PingValueMaxWidth,
+                            0f
+                        )
+                        .y
+                    : s.Self._pingNum!.GetPreferredValues(s.PingPrimaryText).y;
+                var measuredCityH = s
+                    .Self._nodeCity!.GetPreferredValues(
+                        s.NodePrimaryText,
+                        candidatePlan.NodeCityAvailableWidth,
+                        0f
+                    )
+                    .y;
+                var measuredCodeH =
+                    s.CodeText.Length > 0 ? s.Self._nodeCode!.GetPreferredValues(s.CodeText).y : 0f;
+
+                var candidateGeo = NetworkLatencyCardLayout.ComputeGeometry(
+                    candidatePlan,
+                    scale: s.Scale,
+                    hasTip: s.HasTip,
+                    measuredTitleHeight: measuredTitleH,
+                    measuredTipHeight: measuredTipH,
+                    measuredPingValueHeight: measuredPingH,
+                    measuredNodeCityHeight: measuredCityH,
+                    measuredNodeCodeHeight: measuredCodeH
+                );
+                return (candidatePlan, candidateGeo);
+            },
+            out var plan,
+            out var geo,
+            out var placedPopover
+        );
+
+        TouchScreen.Place(
+            _headerIconRect,
+            new TouchRect(
+                geo.HeaderIconLeft,
+                geo.HeaderIconTop,
+                geo.HeaderIconSize,
+                geo.HeaderIconSize
+            )
+        );
+        _headerTitle.alignment = plan.NeedsTitleWrap
+            ? TextAlignmentOptions.TopLeft
+            : TextAlignmentOptions.MidlineLeft;
+        TouchScreen.Place(
+            _titleRect,
+            new TouchRect(geo.TitleLeft, geo.TitleTop, geo.TitleWidth, geo.TitleHeight)
+        );
+        if (hasTip)
+        {
+            _tipLabel.alignment = plan.NeedsTipWrap
+                ? TextAlignmentOptions.TopLeft
+                : TextAlignmentOptions.MidlineLeft;
+            TouchScreen.Place(
+                _tipRect,
+                new TouchRect(geo.TipLeft, geo.TipTop, geo.TipWidth, geo.TipHeight)
+            );
+        }
+
+        TouchScreen.Place(
+            _dividerRect,
+            new TouchRect(geo.PadX, geo.DividerTop, geo.RowWidth, geo.DividerHeight)
+        );
+        TouchScreen.Place(
+            _pingRowRoot,
+            new TouchRect(geo.PadX, geo.PingRowTop, geo.RowWidth, geo.PingRowHeight)
+        );
+        _pingLabel.alignment = plan.NeedsPingValueWrap
+            ? TextAlignmentOptions.TopLeft
+            : TextAlignmentOptions.MidlineLeft;
+        TouchScreen.Place(
+            _pingLabelRect,
+            new TouchRect(0f, 0f, geo.PingLabelWidth, geo.PingRowHeight)
+        );
+
+        TouchScreen.Place(
+            _nodeRowRoot,
+            new TouchRect(geo.PadX, geo.NodeRowTop, geo.RowWidth, geo.NodeRowHeight)
+        );
+        _nodeLabel.alignment =
+            plan.StackNodeCode || plan.NeedsNodeCityWrap
+                ? TextAlignmentOptions.TopLeft
+                : TextAlignmentOptions.MidlineLeft;
+        TouchScreen.Place(
+            _nodeLabelRect,
+            new TouchRect(0f, 0f, geo.NodeLabelWidth, geo.NodeRowHeight)
+        );
+
+        if (_popoverFits)
+            TouchScreen.Place(_popoverRoot, placedPopover);
+
+        var shouldShowPopover = _popoverOpen && _popoverFits;
+        if (_popoverRoot.gameObject.activeSelf != shouldShowPopover)
+            _popoverRoot.gameObject.SetActive(shouldShowPopover);
+
+        var pad4 = _metrics.Dp(4f);
+        if (hasPingFailure)
         {
             _pingUnit.gameObject.SetActive(false);
-            _pingNum.text = pop.PingFailureText!;
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = InGameTheme.Failure;
+            MobilePlatform.Port.SetWordWrapping(_pingNum, plan.NeedsPingValueWrap);
+            _pingNum.overflowMode = TextOverflowModes.Overflow;
+            _pingNum.alignment = plan.NeedsPingValueWrap
+                ? TextAlignmentOptions.TopRight
+                : TextAlignmentOptions.MidlineRight;
             MobilePlatform.Port.CoverText(_pingNum);
+            _pingNum.rectTransform.sizeDelta = new Vector2(
+                geo.PingValueMaxWidth,
+                geo.PingRowHeight
+            );
             _pingNum.rectTransform.anchoredPosition = Vector2.zero;
         }
-        else if (!string.IsNullOrEmpty(pop.PingUnitText))
+        else if (hasPingUnit)
         {
             _pingUnit.gameObject.SetActive(true);
-            _pingUnit.text = pop.PingUnitText;
-            _pingUnit.rectTransform.anchoredPosition = new Vector2(0f, -_metrics.Dp(0.5f));
-            var unitW = _pingUnit.GetPreferredValues(pop.PingUnitText).x;
-            _pingNum.text = pop.PingNumberText;
+            _pingUnit.text = pop.PingUnitText!;
+            _pingUnit.alignment = TextAlignmentOptions.MidlineRight;
+            _pingUnit.rectTransform.sizeDelta = new Vector2(unitW + pad4, geo.PingRowHeight);
+            _pingUnit.rectTransform.anchoredPosition = Vector2.zero;
+
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = PopoverTierColorFor(pop.HeaderTier);
-            _pingNum.rectTransform.anchoredPosition = new Vector2(-(unitW + _metrics.Dp(2f)), 0f);
+            MobilePlatform.Port.SetWordWrapping(_pingNum, false);
+            _pingNum.overflowMode = TextOverflowModes.Ellipsis;
+            _pingNum.alignment = TextAlignmentOptions.MidlineRight;
+            var numAvail = Math.Max(
+                _metrics.Dp(16f),
+                geo.PingValueMaxWidth - unitW - geo.PingUnitGap
+            );
+            _pingNum.rectTransform.sizeDelta = new Vector2(numAvail, geo.PingRowHeight);
+            _pingNum.rectTransform.anchoredPosition = new Vector2(-(unitW + geo.PingUnitGap), 0f);
         }
         else
         {
             _pingUnit.gameObject.SetActive(false);
-            _pingNum.text = pop.PingNumberText;
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = InGameTheme.InkMuted;
+            MobilePlatform.Port.SetWordWrapping(_pingNum, false);
+            _pingNum.overflowMode = TextOverflowModes.Ellipsis;
+            _pingNum.alignment = TextAlignmentOptions.MidlineRight;
+            _pingNum.rectTransform.sizeDelta = new Vector2(
+                geo.PingValueMaxWidth,
+                geo.PingRowHeight
+            );
             _pingNum.rectTransform.anchoredPosition = Vector2.zero;
         }
 
-        _nodeLabel.text = pop.NodeLabel;
-        MobilePlatform.Port.CoverText(_nodeLabel);
-        var maxNodeW = _nodeRowRoot.sizeDelta.x - _metrics.Dp(58f);
-        if (!string.IsNullOrEmpty(pop.NodeCity))
+        _nodeCity.gameObject.SetActive(true);
+        _nodeCity.text = nodePrimaryText;
+        _nodeCity.color = hasCity || hasCode ? InGameTheme.Ink : InGameTheme.InkMuted;
+        MobilePlatform.Port.SetWordWrapping(_nodeCity, true);
+        _nodeCity.overflowMode = TextOverflowModes.Overflow;
+        if (hasCity)
+            MobilePlatform.Port.CoverText(_nodeCity);
+
+        if (codeText.Length > 0)
         {
-            var codeW = 0f;
-            if (!string.IsNullOrEmpty(pop.NodeCode))
+            _nodeCode.gameObject.SetActive(true);
+            _nodeCode.text = codeText;
+            if (geo.StackNodeCode)
             {
-                var codeText = $"({pop.NodeCode})";
-                _nodeCode.gameObject.SetActive(true);
-                _nodeCode.text = codeText;
-                codeW = _nodeCode.GetPreferredValues(codeText).x;
-                _nodeCode.rectTransform.sizeDelta = new Vector2(codeW + _metrics.Dp(4f), rowH);
-                _nodeCode.rectTransform.anchoredPosition = new Vector2(0f, -_metrics.Dp(0.5f));
+                _nodeCity.alignment = TextAlignmentOptions.TopRight;
+                _nodeCity.rectTransform.sizeDelta = new Vector2(
+                    geo.NodeCityWidth,
+                    geo.NodeCityHeight
+                );
+                _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
+
+                _nodeCode.alignment = TextAlignmentOptions.TopRight;
+                _nodeCode.rectTransform.sizeDelta = new Vector2(
+                    Math.Min(geo.NodeValueMaxWidth, codeW + pad4),
+                    geo.NodeCodeHeight
+                );
+                _nodeCode.rectTransform.anchoredPosition = new Vector2(0f, -geo.NodeCodeTopOffset);
             }
             else
             {
-                _nodeCode.gameObject.SetActive(false);
-            }
+                _nodeCode.alignment = TextAlignmentOptions.MidlineRight;
+                _nodeCode.rectTransform.sizeDelta = new Vector2(codeW + pad4, geo.NodeRowHeight);
+                _nodeCode.rectTransform.anchoredPosition = Vector2.zero;
 
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = pop.NodeCity!;
-            _nodeCity.color = InGameTheme.InkSoft;
-            MobilePlatform.Port.CoverText(_nodeCity);
-            var cityOffset = codeW > 0f ? codeW + _metrics.Dp(3f) : 0f;
-            var cityMax = Math.Max(_metrics.Dp(36f), maxNodeW - cityOffset);
-            _nodeCity.rectTransform.sizeDelta = new Vector2(cityMax, rowH);
-            _nodeCity.rectTransform.anchoredPosition = new Vector2(-cityOffset, 0f);
-        }
-        else if (!string.IsNullOrEmpty(pop.NodeCode))
-        {
-            _nodeCode.gameObject.SetActive(false);
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = pop.NodeCode!;
-            _nodeCity.color = InGameTheme.InkSoft;
-            _nodeCity.rectTransform.sizeDelta = new Vector2(maxNodeW, rowH);
-            _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
+                _nodeCity.alignment = plan.NeedsNodeCityWrap
+                    ? TextAlignmentOptions.TopRight
+                    : TextAlignmentOptions.MidlineRight;
+                _nodeCity.rectTransform.sizeDelta = new Vector2(
+                    geo.NodeCityWidth,
+                    geo.NodeRowHeight
+                );
+                _nodeCity.rectTransform.anchoredPosition = new Vector2(
+                    -(codeW + geo.NodeCodeGap),
+                    0f
+                );
+            }
         }
         else
         {
             _nodeCode.gameObject.SetActive(false);
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = "--";
-            _nodeCity.color = InGameTheme.InkMuted;
-            _nodeCity.rectTransform.sizeDelta = new Vector2(maxNodeW, rowH);
+            _nodeCity.alignment = plan.NeedsNodeCityWrap
+                ? TextAlignmentOptions.TopRight
+                : TextAlignmentOptions.MidlineRight;
+            _nodeCity.rectTransform.sizeDelta = new Vector2(geo.NodeCityWidth, geo.NodeRowHeight);
             _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
         }
     }
 
     private static void ApplySignalColors(
         TouchHudIcons icons,
+        Image? halo,
         Image track,
         Image lit,
         int bars,
@@ -690,11 +999,26 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         bool isPopover
     )
     {
-        track.color =
-            tier == NetworkLatencyTier.Error
-                ? InGameTheme.WithAlpha(InGameTheme.Failure, isPopover ? 0.40f : 0.42f)
-            : isPopover ? InGameTheme.WithAlpha(InGameTheme.Ink, 0.22f)
-            : InGameTheme.WithAlpha(InGameTheme.NeutralInk, 0.34f);
+        var isError = tier == NetworkLatencyTier.Error;
+        if (halo != null)
+        {
+            halo.sprite = isError ? icons.SignalErrorHalo : icons.SignalHalo;
+            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.90f);
+        }
+
+        track.sprite = isError ? icons.SignalErrorTrack : icons.SignalTrack;
+        track.enabled = isError || bars < 3;
+        track.color = isPopover
+            ? InGameTheme.WithAlpha(InGameTheme.Ink, isError ? 0.28f : 0.24f)
+            : InGameTheme.WithAlpha(InGameTheme.NeutralInk, isError ? 0.38f : 0.34f);
+
+        if (isError)
+        {
+            lit.enabled = true;
+            lit.sprite = icons.SignalErrorMark;
+            lit.color = InGameTheme.Failure;
+            return;
+        }
 
         var litSprite = icons.SignalLitFor(bars);
         if (litSprite != null)
@@ -733,23 +1057,32 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         _hitRect = null;
         _visualRect = null;
         _visualGroup = null;
+        _signalHalo = null;
         _signalTrack = null;
         _signalLit = null;
         _popoverRoot = null;
+        _headerIconRect = null;
         _headerTrack = null;
         _headerLit = null;
+        _titleRect = null;
         _headerTitle = null;
+        _tipRect = null;
         _tipLabel = null;
         _dividerRect = null;
         _pingRowRoot = null;
+        _pingLabelRect = null;
         _pingLabel = null;
         _pingNum = null;
         _pingUnit = null;
         _nodeRowRoot = null;
+        _nodeLabelRect = null;
         _nodeLabel = null;
         _nodeCity = null;
         _nodeCode = null;
         _layoutKey = null;
+        _layout = default;
+        _placedShortcuts = TouchShortcutBounds.Empty;
+        _avoid = null;
         _shown = false;
         _popoverOpen = false;
     }

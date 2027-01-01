@@ -82,7 +82,6 @@ const plates: Record<string, PlateSpec> = {
     rimAlpha: 0.5,
     lift: 0.03,
     contrast: 0.06,
-    radius: RADIUS + 2,
     heightUnits: 64
   }
 };

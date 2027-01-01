@@ -9,7 +9,10 @@ internal readonly record struct NetworkLatencySignalSet(
     Sprite Track,
     Sprite Lit1,
     Sprite Lit2,
-    Sprite Lit3
+    Sprite Lit3,
+    Sprite ErrorHalo,
+    Sprite ErrorTrack,
+    Sprite ErrorMark
 )
 {
     public Sprite? LitFor(int bars) =>
@@ -31,6 +34,9 @@ internal static class NetworkLatencySignalSprites
     private static Sprite? _lit1;
     private static Sprite? _lit2;
     private static Sprite? _lit3;
+    private static Sprite? _errorHalo;
+    private static Sprite? _errorTrack;
+    private static Sprite? _errorMark;
 
     internal static bool TryGet(out NetworkLatencySignalSet set)
     {
@@ -44,14 +50,38 @@ internal static class NetworkLatencySignalSprites
             _lit2 = LoadSprite(Prefix + "signal-lit-2.png", "SignalLit2");
         if (_lit3 == null)
             _lit3 = LoadSprite(Prefix + "signal-lit-3.png", "SignalLit3");
+        if (_errorHalo == null)
+            _errorHalo = LoadSprite(Prefix + "signal-error-halo.png", "SignalErrorHalo");
+        if (_errorTrack == null)
+            _errorTrack = LoadSprite(Prefix + "signal-error-track.png", "SignalErrorTrack");
+        if (_errorMark == null)
+            _errorMark = LoadSprite(Prefix + "signal-error-mark.png", "SignalErrorMark");
 
-        if (_halo == null || _track == null || _lit1 == null || _lit2 == null || _lit3 == null)
+        if (
+            _halo == null
+            || _track == null
+            || _lit1 == null
+            || _lit2 == null
+            || _lit3 == null
+            || _errorHalo == null
+            || _errorTrack == null
+            || _errorMark == null
+        )
         {
             set = default;
             return false;
         }
 
-        set = new NetworkLatencySignalSet(_halo, _track, _lit1, _lit2, _lit3);
+        set = new NetworkLatencySignalSet(
+            _halo,
+            _track,
+            _lit1,
+            _lit2,
+            _lit3,
+            _errorHalo,
+            _errorTrack,
+            _errorMark
+        );
         return true;
     }
 

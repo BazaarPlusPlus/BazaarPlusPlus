@@ -731,6 +731,2263 @@ public sealed class NetworkLatencyTests
         );
     }
 
+    [Fact]
+    public void Card_layout_expands_for_long_copy_and_wraps_cleanly_when_viewport_clamps_width()
+    {
+        // 1. Long English unreachable copy + long node city ("Ho Chi Minh City (SGN)") on a roomy viewport:
+        //    Card widens beyond the old 216/228 fixed cap so Title, Tip, and Node fit on single lines without truncation.
+        const float scale = 1.5f;
+        const float titleW = 305f;
+        const float tipW = 335f;
+        const float pingLabelW = 52f;
+        const float pingValueW = 94f;
+        const float nodeLabelW = 58f;
+        const float nodeCityW = 192f;
+        const float nodeCodeW = 48f;
+
+        var roomyPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: scale,
+            availableWidth: 900f,
+            hasTip: true,
+            titleSingleLineWidth: titleW,
+            tipSingleLineWidth: tipW,
+            pingLabelWidth: pingLabelW,
+            pingValueWidth: pingValueW,
+            nodeLabelWidth: nodeLabelW,
+            nodeCitySingleLineWidth: nodeCityW,
+            nodeCodeWidth: nodeCodeW,
+            hasPingUnit: true
+        );
+        Assert.False(roomyPlan.NeedsTitleWrap);
+        Assert.False(roomyPlan.NeedsTipWrap);
+        Assert.False(roomyPlan.StackNodeCode);
+        Assert.False(roomyPlan.NeedsNodeCityWrap);
+        Assert.True(roomyPlan.CardWidth > 228f * scale);
+        Assert.True(roomyPlan.CardWidth <= 348f * scale);
+        Assert.True(roomyPlan.TitleAvailableWidth >= titleW + 2f * scale);
+        Assert.True(roomyPlan.TipAvailableWidth >= tipW + 2f * scale);
+
+        var roomyGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            roomyPlan,
+            scale: scale,
+            hasTip: true,
+            measuredTitleHeight: 20f * scale,
+            measuredTipHeight: 16f * scale,
+            measuredPingValueHeight: 18f * scale,
+            measuredNodeCityHeight: 18f * scale,
+            measuredNodeCodeHeight: 14f * scale
+        );
+        Assert.Equal(roomyGeo.PadX, roomyGeo.TipLeft, 0.01f);
+        Assert.True(roomyGeo.HeaderIconLeft < roomyGeo.PadX);
+        Assert.True(roomyGeo.TitleLeft > roomyGeo.PadX + roomyGeo.HeaderIconSize * 0.75f);
+        Assert.True(roomyGeo.PingValueMaxWidth >= pingValueW);
+        Assert.True(roomyGeo.NodeValueMaxWidth >= nodeCityW + roomyGeo.NodeCodeGap + nodeCodeW);
+
+        var gapAboveDivider = roomyGeo.DividerTop - (roomyGeo.TipTop + roomyGeo.TipHeight);
+        var gapBelowDivider = roomyGeo.PingRowTop - (roomyGeo.DividerTop + roomyGeo.DividerHeight);
+        Assert.Equal(gapAboveDivider, gapBelowDivider, 0.01f);
+
+        // 2. Short Chinese Good state (no Tip) stays compact at 216u * scale with symmetric divider rhythm.
+        var compactPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 2f,
+            availableWidth: 1200f,
+            hasTip: false,
+            titleSingleLineWidth: 128f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 54f,
+            pingValueWidth: 82f,
+            nodeLabelWidth: 54f,
+            nodeCitySingleLineWidth: 74f,
+            nodeCodeWidth: 56f,
+            hasPingUnit: true
+        );
+        Assert.Equal(432f, compactPlan.CardWidth, 0.01f);
+        Assert.False(compactPlan.NeedsTitleWrap);
+        Assert.False(compactPlan.NeedsTipWrap);
+        Assert.False(compactPlan.StackNodeCode);
+
+        var compactGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            compactPlan,
+            scale: 2f,
+            hasTip: false,
+            measuredTitleHeight: 38f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 36f,
+            measuredNodeCityHeight: 36f,
+            measuredNodeCodeHeight: 28f
+        );
+        Assert.Equal(0f, compactGeo.TipHeight, 0.01f);
+        Assert.Equal(
+            compactGeo.DividerTop - (compactGeo.TitleTop + compactGeo.TitleHeight),
+            compactGeo.PingRowTop - (compactGeo.DividerTop + compactGeo.DividerHeight),
+            0.01f
+        );
+
+        // 3. Narrow split-screen (190u): Title/Tip wrap AND long Node ("Ho Chi Minh City" + "(SGN)") stacks code
+        //    underneath instead of ellipsizing city.
+        var clampedPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: 190f,
+            hasTip: true,
+            titleSingleLineWidth: 195f,
+            tipSingleLineWidth: 215f,
+            pingLabelWidth: 38f,
+            pingValueWidth: 54f,
+            nodeLabelWidth: 32f,
+            nodeCitySingleLineWidth: 100f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        Assert.Equal(190f, clampedPlan.CardWidth, 0.01f);
+        Assert.True(clampedPlan.NeedsTitleWrap);
+        Assert.True(clampedPlan.NeedsTipWrap);
+        Assert.True(clampedPlan.StackNodeCode);
+        Assert.True(clampedPlan.NodeCityAvailableWidth >= 100f);
+        Assert.False(clampedPlan.NeedsNodeCityWrap);
+
+        var wrappedGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            clampedPlan,
+            scale: 1f,
+            hasTip: true,
+            measuredTitleHeight: 42f,
+            measuredTipHeight: 36f,
+            measuredPingValueHeight: 19f,
+            measuredNodeCityHeight: 19f,
+            measuredNodeCodeHeight: 15f
+        );
+        Assert.True(wrappedGeo.TitleHeight >= 44f);
+        Assert.True(wrappedGeo.TipHeight >= 38f);
+        Assert.True(wrappedGeo.StackNodeCode);
+        Assert.True(
+            wrappedGeo.NodeRowHeight >= wrappedGeo.NodeCityHeight + wrappedGeo.NodeCodeHeight
+        );
+        Assert.True(wrappedGeo.TipTop >= wrappedGeo.TitleTop + wrappedGeo.TitleHeight);
+        Assert.True(wrappedGeo.DividerTop >= wrappedGeo.TipTop + wrappedGeo.TipHeight + 7.5f);
+        Assert.True(
+            wrappedGeo.CardHeight >= wrappedGeo.NodeRowTop + wrappedGeo.NodeRowHeight + 11.5f
+        );
+
+        // Ultra-narrow (160u): city itself exceeds NodeCityAvailableWidth -> wraps city AND stacks (SGN) below.
+        var ultraNarrowPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: 160f,
+            hasTip: false,
+            titleSingleLineWidth: 110f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 32f,
+            pingValueWidth: 48f,
+            nodeLabelWidth: 32f,
+            nodeCitySingleLineWidth: 100f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        Assert.True(ultraNarrowPlan.StackNodeCode);
+        Assert.True(ultraNarrowPlan.NeedsNodeCityWrap);
+        var ultraNarrowGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            ultraNarrowPlan,
+            scale: 1f,
+            hasTip: false,
+            measuredTitleHeight: 20f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 19f,
+            measuredNodeCityHeight: 36f,
+            measuredNodeCodeHeight: 15f
+        );
+        Assert.True(ultraNarrowGeo.NodeCityHeight >= 38f);
+        Assert.True(ultraNarrowGeo.NodeRowHeight >= 55f);
+
+        // 4. Explicit newline in short Title or Tip triggers multi-line measurement.
+        Assert.True(NetworkLatencyCardLayout.ContainsExplicitLineBreak("Line 1\nLine 2"));
+        var explicitBreakPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: 400f,
+            hasTip: true,
+            titleSingleLineWidth: 80f,
+            tipSingleLineWidth: 90f,
+            pingLabelWidth: 34f,
+            pingValueWidth: 42f,
+            nodeLabelWidth: 34f,
+            nodeCitySingleLineWidth: 48f,
+            hasExplicitTitleBreak: true,
+            hasExplicitTipBreak: true
+        );
+        Assert.True(explicitBreakPlan.NeedsTitleWrap);
+        Assert.True(explicitBreakPlan.NeedsTipWrap);
+        var explicitBreakGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            explicitBreakPlan,
+            scale: 1f,
+            hasTip: true,
+            measuredTitleHeight: 40f,
+            measuredTipHeight: 34f
+        );
+        Assert.True(explicitBreakGeo.TitleHeight >= 42f);
+        Assert.True(explicitBreakGeo.TipHeight >= 36f);
+
+        // 5. Long Ping failure copy wraps cleanly and shifts NodeRowTop downward without overlap.
+        var wrapPingPlan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: 185f,
+            hasTip: false,
+            titleSingleLineWidth: 110f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 34f,
+            pingValueWidth: 148f,
+            nodeLabelWidth: 34f,
+            nodeCitySingleLineWidth: 52f,
+            hasPingUnit: false
+        );
+        Assert.True(wrapPingPlan.NeedsPingValueWrap);
+        var wrapPingGeo = NetworkLatencyCardLayout.ComputeGeometry(
+            wrapPingPlan,
+            scale: 1f,
+            hasTip: false,
+            measuredTitleHeight: 20f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 38f,
+            measuredNodeCityHeight: 19f
+        );
+        Assert.True(wrapPingGeo.PingRowHeight >= 40f);
+        Assert.True(
+            wrapPingGeo.NodeRowTop >= wrapPingGeo.PingRowTop + wrapPingGeo.PingRowHeight + 1.99f
+        );
+        Assert.True(
+            wrapPingGeo.CardHeight >= wrapPingGeo.NodeRowTop + wrapPingGeo.NodeRowHeight + 11.99f
+        );
+    }
+
+    [Fact]
+    public void Dynamic_mobile_popover_avoids_combat_clock_shortcuts_and_hides_when_viewport_cannot_fit()
+    {
+        // 1. 600x270 landscape with Combat Clock at (439, 190, 104, 80):
+        //    Full pipeline no-tip -> with-tip -> no-tip shifts cleanly to (254,64) -> (215,64) -> (254,64).
+        var m600 = TouchMetrics.From(600f, 270f, 160f, 270f, 0f, 0f, 600f, 270f);
+        var gear600 = new TouchRect(544f, 8f, 48f, 48f);
+        var clock600 = new TouchWallClockAnchor(Visible: true, Left: 478f, CenterY: 32f);
+        var vault600 = new TouchRect(335f, 194f, 100f, 76f);
+        var playback600 = TouchHudLayout.Playback(m600, vault600);
+        var avoid600 = Union(Union(playback600.Panel, playback600.Speed), playback600.Pause);
+        var layout600 = TouchHudLayout.NetworkLatency(
+            m600,
+            gear600,
+            inRun: true,
+            shortcutCount: 2,
+            avoid: avoid600,
+            wallClock: clock600
+        );
+        Assert.False(layout600.Obstructed);
+        var shortcuts600 = TouchHudLayout.ResolveShortcuts(
+            m600,
+            gear600,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(layout600.Visual.Left, layout600.Hit.Left),
+            avoid: avoid600
+        );
+        var budget600 = TouchHudLayout.MaxLatencyPopoverWidth(
+            m600,
+            shortcuts600,
+            layout600.Visual,
+            layout600.Hit
+        );
+
+        var goodPlan600 = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: budget600,
+            hasTip: false,
+            titleSingleLineWidth: 118f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 28f,
+            pingValueWidth: 46f,
+            nodeLabelWidth: 32f,
+            nodeCitySingleLineWidth: 52f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        var goodGeo600 = NetworkLatencyCardLayout.ComputeGeometry(
+            goodPlan600,
+            scale: 1f,
+            hasTip: false,
+            measuredTitleHeight: 19f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 18f,
+            measuredNodeCityHeight: 18f,
+            measuredNodeCodeHeight: 14f
+        );
+        var tipPlan600 = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: budget600,
+            hasTip: true,
+            titleSingleLineWidth: 146f,
+            tipSingleLineWidth: 162f,
+            pingLabelWidth: 28f,
+            pingValueWidth: 46f,
+            nodeLabelWidth: 32f,
+            nodeCitySingleLineWidth: 52f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        var tipGeo600 = NetworkLatencyCardLayout.ComputeGeometry(
+            tipPlan600,
+            scale: 1f,
+            hasTip: true,
+            measuredTitleHeight: 28f,
+            measuredTipHeight: 22f,
+            measuredPingValueHeight: 18f,
+            measuredNodeCityHeight: 18f,
+            measuredNodeCodeHeight: 14f
+        );
+        Assert.True(tipGeo600.CardHeight >= 136f);
+
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m600,
+                gear600,
+                shortcuts600,
+                layout600.Visual,
+                layout600.Hit,
+                layout600.Visual.Right,
+                goodGeo600.CardWidth,
+                goodGeo600.CardHeight,
+                avoid600,
+                out var noTip1
+            )
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m600,
+                gear600,
+                shortcuts600,
+                layout600.Visual,
+                layout600.Hit,
+                layout600.Visual.Right,
+                tipGeo600.CardWidth,
+                tipGeo600.CardHeight,
+                avoid600,
+                out var withTip
+            )
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m600,
+                gear600,
+                shortcuts600,
+                layout600.Visual,
+                layout600.Hit,
+                layout600.Visual.Right,
+                goodGeo600.CardWidth,
+                goodGeo600.CardHeight,
+                avoid600,
+                out var noTip2
+            )
+        );
+        Assert.Equal(254f, noTip1.Left, 0.01f);
+        Assert.Equal(64f, noTip1.Top, 0.01f);
+        Assert.Equal(215f, withTip.Left, 0.01f);
+        Assert.Equal(64f, withTip.Top, 0.01f);
+        Assert.Equal(noTip1, noTip2);
+        AssertPopoverClear(m600, withTip, layout600.Hit, gear600, shortcuts600, avoid600);
+
+        // 2. 230x230 narrow square: full pipeline wraps inside 160dp budget and clears vertical shortcuts.
+        var sq230 = TouchMetrics.From(230f, 230f, 160f, 230f, 0f, 0f, 230f, 230f);
+        var sq230Gear = new TouchRect(174f, 8f, 48f, 48f);
+        var sq230Clock = new TouchWallClockAnchor(Visible: true, Left: 140f, CenterY: 32f);
+        var sq230Layout = TouchHudLayout.NetworkLatency(
+            sq230,
+            sq230Gear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: sq230Clock
+        );
+        Assert.False(sq230Layout.Obstructed);
+        var sq230Shortcuts = TouchHudLayout.ResolveShortcuts(
+            sq230,
+            sq230Gear,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(sq230Layout.Visual.Left, sq230Layout.Hit.Left)
+        );
+        var sq230Budget = TouchHudLayout.MaxLatencyPopoverWidth(
+            sq230,
+            sq230Shortcuts,
+            sq230Layout.Visual,
+            sq230Layout.Hit
+        );
+        Assert.Equal(160f, sq230Budget, 0.01f);
+        var sq230Plan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: sq230Budget,
+            hasTip: false,
+            titleSingleLineWidth: 110f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 28f,
+            pingValueWidth: 46f,
+            nodeLabelWidth: 30f,
+            nodeCitySingleLineWidth: 100f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        Assert.True(sq230Plan.StackNodeCode);
+        var sq230Geo = NetworkLatencyCardLayout.ComputeGeometry(
+            sq230Plan,
+            scale: 1f,
+            hasTip: false,
+            measuredTitleHeight: 20f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 19f,
+            measuredNodeCityHeight: 36f,
+            measuredNodeCodeHeight: 15f
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                sq230,
+                sq230Gear,
+                sq230Shortcuts,
+                sq230Layout.Visual,
+                sq230Layout.Hit,
+                sq230Layout.Visual.Right,
+                sq230Geo.CardWidth,
+                sq230Geo.CardHeight,
+                null,
+                out var sq230Pop
+            )
+        );
+        AssertPopoverClear(sq230, sq230Pop, sq230Layout.Hit, sq230Gear, sq230Shortcuts, null);
+
+        // 3. 280x205: separate visible short copy, must-hide wrapped tall copy (188dp), and restore visibility.
+        var m280 = TouchMetrics.From(280f, 205f, 160f, 205f, 0f, 0f, 280f, 205f);
+        var gear280 = new TouchRect(224f, 8f, 48f, 48f);
+        var clock280 = new TouchWallClockAnchor(Visible: true, Left: 160f, CenterY: 32f);
+        var layout280 = TouchHudLayout.NetworkLatency(
+            m280,
+            gear280,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: clock280
+        );
+        Assert.False(layout280.Obstructed);
+        var shortcuts280 = TouchHudLayout.ResolveShortcuts(
+            m280,
+            gear280,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(layout280.Visual.Left, layout280.Hit.Left)
+        );
+        var budget280 = TouchHudLayout.MaxLatencyPopoverWidth(
+            m280,
+            shortcuts280,
+            layout280.Visual,
+            layout280.Hit
+        );
+        Assert.Equal(210f, budget280, 0.01f);
+
+        var shortPlan280 = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: budget280,
+            hasTip: false,
+            titleSingleLineWidth: 112f,
+            tipSingleLineWidth: 0f,
+            pingLabelWidth: 28f,
+            pingValueWidth: 44f,
+            nodeLabelWidth: 30f,
+            nodeCitySingleLineWidth: 50f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        var shortGeo280 = NetworkLatencyCardLayout.ComputeGeometry(
+            shortPlan280,
+            scale: 1f,
+            hasTip: false,
+            measuredTitleHeight: 19f,
+            measuredTipHeight: 0f,
+            measuredPingValueHeight: 18f,
+            measuredNodeCityHeight: 18f,
+            measuredNodeCodeHeight: 14f
+        );
+        Assert.Equal(107f, shortGeo280.CardHeight, 0.01f);
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m280,
+                gear280,
+                shortcuts280,
+                layout280.Visual,
+                layout280.Hit,
+                layout280.Visual.Right,
+                shortGeo280.CardWidth,
+                shortGeo280.CardHeight,
+                null,
+                out var pop280Short
+            )
+        );
+        AssertPopoverClear(m280, pop280Short, layout280.Hit, gear280, shortcuts280, null);
+
+        var tallPlan280 = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: budget280,
+            hasTip: true,
+            titleSingleLineWidth: 185f,
+            tipSingleLineWidth: 205f,
+            pingLabelWidth: 32f,
+            pingValueWidth: 50f,
+            nodeLabelWidth: 32f,
+            nodeCitySingleLineWidth: 100f,
+            nodeCodeWidth: 32f,
+            hasPingUnit: true
+        );
+        Assert.True(tallPlan280.NeedsTitleWrap);
+        Assert.True(tallPlan280.NeedsTipWrap);
+        Assert.True(tallPlan280.StackNodeCode);
+        var tallGeo280 = NetworkLatencyCardLayout.ComputeGeometry(
+            tallPlan280,
+            scale: 1f,
+            hasTip: true,
+            measuredTitleHeight: 42f,
+            measuredTipHeight: 36f,
+            measuredPingValueHeight: 19f,
+            measuredNodeCityHeight: 19f,
+            measuredNodeCodeHeight: 15f
+        );
+        Assert.Equal(188f, tallGeo280.CardHeight, 0.01f);
+        Assert.False(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m280,
+                gear280,
+                shortcuts280,
+                layout280.Visual,
+                layout280.Hit,
+                layout280.Visual.Right,
+                tallGeo280.CardWidth,
+                tallGeo280.CardHeight,
+                null,
+                out _
+            )
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m280,
+                gear280,
+                shortcuts280,
+                layout280.Visual,
+                layout280.Hit,
+                layout280.Visual.Right,
+                shortGeo280.CardWidth,
+                shortGeo280.CardHeight,
+                null,
+                out var pop280Restored
+            )
+        );
+        Assert.Equal(pop280Short, pop280Restored);
+
+        // 4. Short 320x190: badge stays visible (Obstructed=false) because short 216x107 card fits at (6,64);
+        //    oversized tall card hides popover only, then short card restores popover visibility.
+        var m320 = TouchMetrics.From(320f, 190f, 160f, 190f, 0f, 0f, 320f, 190f);
+        var gear320 = new TouchRect(264f, 8f, 48f, 48f);
+        var clock320 = new TouchWallClockAnchor(Visible: true, Left: 208f, CenterY: 32f);
+        var layout320 = TouchHudLayout.NetworkLatency(
+            m320,
+            gear320,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: clock320
+        );
+        Assert.False(layout320.Obstructed);
+        Assert.Equal(6f, layout320.Popover.Left, 0.01f);
+        Assert.Equal(64f, layout320.Popover.Top, 0.01f);
+        Assert.Equal(216f, layout320.Popover.Width, 0.01f);
+        Assert.Equal(107f, layout320.Popover.Height, 0.01f);
+        var shortcuts320 = TouchHudLayout.ResolveShortcuts(
+            m320,
+            gear320,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(layout320.Visual.Left, layout320.Hit.Left)
+        );
+        AssertPopoverClear(m320, layout320.Popover, layout320.Hit, gear320, shortcuts320, null);
+        Assert.False(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m320,
+                gear320,
+                shortcuts320,
+                layout320.Visual,
+                layout320.Hit,
+                layout320.Visual.Right,
+                216f,
+                140f,
+                null,
+                out _
+            )
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m320,
+                gear320,
+                shortcuts320,
+                layout320.Visual,
+                layout320.Hit,
+                layout320.Visual.Right,
+                216f,
+                107f,
+                null,
+                out var pop320Restored
+            )
+        );
+        Assert.Equal(layout320.Popover, pop320Restored);
+
+        // 5. 400x250 tight 4dp clearance:
+        //    128dp & 127dp fit at 4dp clearance while 107dp keeps preferred 8dp gap.
+        var m400 = TouchMetrics.From(400f, 250f, 160f, 250f, 0f, 0f, 400f, 250f);
+        var gear400 = new TouchRect(344f, 8f, 48f, 48f);
+        var clock400 = new TouchWallClockAnchor(Visible: true, Left: 278f, CenterY: 32f);
+        var vault400 = new TouchRect(190f, 120f, 80f, 68f);
+        var pb400 = TouchHudLayout.Playback(m400, vault400);
+        var avoid400 = Union(Union(pb400.Panel, pb400.Speed), pb400.Pause);
+        var layout400 = TouchHudLayout.NetworkLatency(
+            m400,
+            gear400,
+            inRun: true,
+            shortcutCount: 2,
+            avoid: avoid400,
+            wallClock: clock400
+        );
+        Assert.False(layout400.Obstructed);
+        var shortcuts400 = TouchHudLayout.ResolveShortcuts(
+            m400,
+            gear400,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(layout400.Visual.Left, layout400.Hit.Left),
+            avoid: avoid400
+        );
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m400,
+                gear400,
+                shortcuts400,
+                layout400.Visual,
+                layout400.Hit,
+                layout400.Visual.Right,
+                216f,
+                128f,
+                avoid400,
+                out var pop400Tight128
+            )
+        );
+        Assert.Equal(54f, pop400Tight128.Left, 0.01f);
+        Assert.Equal(60f, pop400Tight128.Top, 0.01f);
+        AssertPopoverClear(m400, pop400Tight128, layout400.Hit, gear400, shortcuts400, avoid400);
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m400,
+                gear400,
+                shortcuts400,
+                layout400.Visual,
+                layout400.Hit,
+                layout400.Visual.Right,
+                216f,
+                127f,
+                avoid400,
+                out var pop400Tight127
+            )
+        );
+        AssertPopoverClear(m400, pop400Tight127, layout400.Hit, gear400, shortcuts400, avoid400);
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                m400,
+                gear400,
+                shortcuts400,
+                layout400.Visual,
+                layout400.Hit,
+                layout400.Visual.Right,
+                216f,
+                107f,
+                avoid400,
+                out var pop400Pref107
+            )
+        );
+        Assert.Equal(64f, pop400Pref107.Top, 0.01f);
+
+        // 6. Tall-gear foldable square screen (2480x2248@420, 74dp gear):
+        //    In-row shortcuts to the left of the badge never clamp popover width, and wide card clears them.
+        var fold = TouchMetrics.From(2480f, 2248f, 420f, 1080f, 0f, 0f, 2480f, 2248f);
+        var foldGearSize = fold.Dp(74f);
+        var foldGear = new TouchRect(
+            fold.SafeArea.Right - foldGearSize - fold.Dp(8f),
+            fold.SafeArea.Top + fold.Dp(18f),
+            foldGearSize,
+            foldGearSize
+        );
+        var foldClock = new TouchWallClockAnchor(
+            Visible: true,
+            Left: foldGear.Left - fold.Dp(36f),
+            CenterY: foldGear.CenterY
+        );
+        var foldLayout = TouchHudLayout.NetworkLatency(
+            fold,
+            foldGear,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: foldClock
+        );
+        Assert.False(foldLayout.Obstructed);
+        var foldShortcuts = TouchHudLayout.ResolveShortcuts(
+            fold,
+            foldGear,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(foldLayout.Visual.Left, foldLayout.Hit.Left)
+        );
+        Assert.True(foldShortcuts.First.Right <= foldLayout.Hit.Left + 0.01f);
+        var foldBudget = TouchHudLayout.MaxLatencyPopoverWidth(
+            fold,
+            foldShortcuts,
+            foldLayout.Visual,
+            foldLayout.Hit
+        );
+        Assert.True(foldBudget >= fold.Dp(NetworkLatencyCardLayout.MaxCardWidth));
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                fold,
+                foldGear,
+                foldShortcuts,
+                foldLayout.Visual,
+                foldLayout.Hit,
+                foldLayout.Visual.Right,
+                fold.Dp(NetworkLatencyCardLayout.MaxCardWidth),
+                fold.Dp(140f),
+                null,
+                out var foldWideCard
+            )
+        );
+        AssertPopoverClear(fold, foldWideCard, foldLayout.Hit, foldGear, foldShortcuts, null);
+
+        // 7. Roomy 20:9 phone keeps wide auto-sized cards inside SafeArea and right-aligned to the badge.
+        var phone = TouchHudLayoutTests.Metrics("2400x1080@420 cutouts");
+        var gear = new TouchRect(
+            phone.SafeArea.Right - phone.MinTarget - phone.Dp(8f),
+            phone.SafeArea.Top + phone.Dp(8f),
+            phone.MinTarget,
+            phone.MinTarget
+        );
+        var baseLayout = TouchHudLayout.NetworkLatency(phone, gear, inRun: true, shortcutCount: 2);
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                phone,
+                gear,
+                true,
+                2,
+                baseLayout.Visual,
+                baseLayout.Hit,
+                baseLayout.Visual.Right,
+                phone.Dp(312f),
+                phone.Dp(136f),
+                null,
+                out var wideCard
+            )
+        );
+        Assert.True(phone.SafeArea.Contains(wideCard));
+        Assert.False(wideCard.Overlaps(baseLayout.Hit));
+        Assert.Equal(baseLayout.Visual.Right, wideCard.Right, 0.01f);
+    }
+
+    [Fact]
+    public void Popover_placement_matches_independent_4dp_feasibility_oracle_across_grid()
+    {
+        var widths = new[] { 320f, 360f, 400f, 480f, 600f };
+        var heights = new[] { 210f, 230f, 250f, 280f };
+        var reserves = new[] { 56f, 64f, 72f, 80f };
+        var cards = new[] { (216f, 107f), (216f, 128f), (240f, 140f), (260f, 150f) };
+
+        var placedCount = 0;
+        foreach (var w in widths)
+        foreach (var h in heights)
+        {
+            var m = TouchMetrics.From(w, h, 160f, h, 0f, 0f, w, h);
+            var gear = new TouchRect(w - 56f, 8f, 48f, 48f);
+            var clock = new TouchWallClockAnchor(Visible: true, Left: w - 122f, CenterY: 32f);
+            foreach (var reserve in reserves)
+            {
+                var vault = new TouchRect(w * 0.48f, h - reserve - 68f, 80f, 68f);
+                var pb = TouchHudLayout.Playback(m, vault);
+                var avoid = Union(Union(pb.Panel, pb.Speed), pb.Pause);
+                var layout = TouchHudLayout.NetworkLatency(
+                    m,
+                    gear,
+                    inRun: true,
+                    shortcutCount: 2,
+                    avoid: avoid,
+                    wallClock: clock
+                );
+                if (layout.Visual.Width <= 0f)
+                    continue;
+                var shortcuts = TouchHudLayout.ResolveShortcuts(
+                    m,
+                    gear,
+                    inRun: true,
+                    shortcutCount: 2,
+                    rowRightEdge: Math.Min(layout.Visual.Left, layout.Hit.Left),
+                    avoid: avoid
+                );
+                var obstacles = new[]
+                {
+                    layout.Hit,
+                    gear,
+                    shortcuts.First,
+                    shortcuts.Second,
+                    avoid,
+                };
+
+                foreach (var (cw, ch) in cards)
+                {
+                    var expectedFeasible = IndependentHasFeasible4dpPlacement(m, obstacles, cw, ch);
+                    var actual = TouchHudLayout.TryPlaceLatencyPopover(
+                        m,
+                        gear,
+                        shortcuts,
+                        layout.Visual,
+                        layout.Hit,
+                        layout.Visual.Right,
+                        cw,
+                        ch,
+                        avoid,
+                        out var placed
+                    );
+                    Assert.Equal(expectedFeasible, actual);
+                    if (actual)
+                    {
+                        placedCount++;
+                        AssertPopoverClear(m, placed, layout.Hit, gear, shortcuts, avoid);
+                    }
+                }
+            }
+        }
+
+        Assert.True(placedCount > 100);
+    }
+
+    [Fact]
+    public void Cross_frame_shortcut_layout_sync_prevents_popover_overlap_across_row_and_column_flips()
+    {
+        // Path A: 1040x1000@640 (4.32 units/dp), wallClock.Left 690.4 -> 693.6 -> 690.4
+        // crosses ShortcutInRowFits threshold while previously sharing a 4-unit floor bucket (448).
+        var mA = TouchMetrics.From(1040f, 1000f, 640f, 1080f, 0f, 0f, 1040f, 1000f);
+        var dpA = mA.UnitsPerDp;
+        var gearA = new TouchRect(204f * dpA, 8f * dpA, 48f * dpA, 48f * dpA);
+        var clockA1 = new TouchWallClockAnchor(Visible: true, Left: 690.4f, CenterY: 32f * dpA);
+        var clockA2 = new TouchWallClockAnchor(Visible: true, Left: 693.6f, CenterY: 32f * dpA);
+
+        TouchShortcutsLayoutKey? shortcutsKeyA = null;
+        TouchShortcutBounds placedShortcutsA = default;
+        long relayoutsA = 0;
+        TouchLatencyBadgeLayoutKey? badgeKeyA = null;
+        TouchLatencyLayout badgeLayoutA = default;
+
+        void StepFrame(
+            TouchMetrics m,
+            string screen,
+            TouchRect gear,
+            TouchWallClockAnchor clock,
+            ref TouchShortcutsLayoutKey? sKey,
+            ref TouchShortcutBounds sBounds,
+            ref long relayouts,
+            ref TouchLatencyBadgeLayoutKey? bKey,
+            ref TouchLatencyLayout bLayout,
+            out TouchRect placedPopover
+        )
+        {
+            var probeLatency = TouchHudLayout.NetworkLatency(
+                m,
+                gear,
+                inRun: true,
+                shortcutCount: 2,
+                wallClock: clock
+            );
+            float? rowRight = !probeLatency.Obstructed
+                ? Math.Min(probeLatency.Visual.Left, probeLatency.Hit.Left)
+                : null;
+            var inRow = TouchHudLayout.ShortcutsFitInRow(m, gear, true, 2, rowRight);
+            var nextSKey = TouchShortcutsLayoutKey.Create(
+                screen,
+                gear,
+                true,
+                2,
+                rowRight,
+                inRow,
+                null
+            );
+            if (nextSKey != sKey)
+            {
+                sKey = nextSKey;
+                sBounds = TouchHudLayout.ResolveShortcuts(m, gear, true, 2, rowRight);
+                relayouts++;
+            }
+
+            var nextBKey = TouchLatencyBadgeLayoutKey.Create(
+                screen,
+                gear,
+                inRun: true,
+                shortcutCount: 2,
+                shortcutLayoutRevision: relayouts,
+                currencyLeft: null,
+                wallClock: clock,
+                avoid: null
+            );
+            if (nextBKey != bKey)
+            {
+                bKey = nextBKey;
+                bLayout = TouchHudLayout.NetworkLatency(
+                    m,
+                    gear,
+                    inRun: true,
+                    placedShortcuts: sBounds,
+                    wallClock: clock
+                );
+            }
+
+            Assert.False(bLayout.Obstructed);
+            var availW = TouchHudLayout.MaxLatencyPopoverWidth(
+                m,
+                sBounds,
+                bLayout.Visual,
+                bLayout.Hit
+            );
+            var dp = m.UnitsPerDp;
+            var plan = NetworkLatencyCardLayout.ComputeWidth(
+                scale: dp,
+                availableWidth: availW,
+                hasTip: true,
+                titleSingleLineWidth: 125f * dp,
+                tipSingleLineWidth: 156f * dp,
+                pingLabelWidth: 24f * dp,
+                pingValueWidth: 54f * dp,
+                nodeLabelWidth: 30f * dp,
+                nodeCitySingleLineWidth: 105f * dp,
+                nodeCodeWidth: 32f * dp,
+                hasPingUnit: true
+            );
+            var geo = NetworkLatencyCardLayout.ComputeGeometry(
+                plan,
+                scale: dp,
+                hasTip: true,
+                measuredTitleHeight: 20f * dp,
+                measuredTipHeight: 16f * dp,
+                measuredPingValueHeight: 18f * dp,
+                measuredNodeCityHeight: 18f * dp,
+                measuredNodeCodeHeight: 14f * dp
+            );
+            Assert.True(
+                TouchHudLayout.TryPlaceLatencyPopover(
+                    m,
+                    gear,
+                    sBounds,
+                    bLayout.Visual,
+                    bLayout.Hit,
+                    bLayout.Visual.Right,
+                    geo.CardWidth,
+                    geo.CardHeight,
+                    null,
+                    out placedPopover
+                )
+            );
+            AssertPopoverClear(m, placedPopover, bLayout.Hit, gear, sBounds, null);
+        }
+
+        StepFrame(
+            mA,
+            "1040x1000@640",
+            gearA,
+            clockA1,
+            ref shortcutsKeyA,
+            ref placedShortcutsA,
+            ref relayoutsA,
+            ref badgeKeyA,
+            ref badgeLayoutA,
+            out var popA1
+        );
+        Assert.False(shortcutsKeyA!.Value.InRow);
+        Assert.Equal(1, relayoutsA);
+        var verticalShortcutsA = placedShortcutsA;
+
+        StepFrame(
+            mA,
+            "1040x1000@640",
+            gearA,
+            clockA2,
+            ref shortcutsKeyA,
+            ref placedShortcutsA,
+            ref relayoutsA,
+            ref badgeKeyA,
+            ref badgeLayoutA,
+            out var popA2
+        );
+        Assert.True(shortcutsKeyA!.Value.InRow);
+        Assert.Equal(2, relayoutsA);
+
+        StepFrame(
+            mA,
+            "1040x1000@640",
+            gearA,
+            clockA1,
+            ref shortcutsKeyA,
+            ref placedShortcutsA,
+            ref relayoutsA,
+            ref badgeKeyA,
+            ref badgeLayoutA,
+            out var popA3
+        );
+        Assert.False(shortcutsKeyA!.Value.InRow);
+        Assert.Equal(3, relayoutsA);
+        Assert.Equal(popA1, popA3);
+
+        // Defense-in-depth: even if stale vertical shortcuts are supplied at clockA2, popover still clears them.
+        var staleLayoutA2 = TouchHudLayout.NetworkLatency(
+            mA,
+            gearA,
+            inRun: true,
+            placedShortcuts: verticalShortcutsA,
+            wallClock: clockA2
+        );
+        var staleAvail = TouchHudLayout.MaxLatencyPopoverWidth(
+            mA,
+            verticalShortcutsA,
+            staleLayoutA2.Visual,
+            staleLayoutA2.Hit
+        );
+        Assert.True(staleAvail <= 190.01f * dpA);
+        Assert.True(
+            TouchHudLayout.TryPlaceLatencyPopover(
+                mA,
+                gearA,
+                verticalShortcutsA,
+                staleLayoutA2.Visual,
+                staleLayoutA2.Hit,
+                staleLayoutA2.Visual.Right,
+                staleAvail,
+                128f * dpA,
+                null,
+                out var stalePop
+            )
+        );
+        AssertPopoverClear(mA, stalePop, staleLayoutA2.Hit, gearA, verticalShortcutsA, null);
+
+        // Path B: 1040x960@640, wallClock.Left = 160.06dp, gear.Height 48 -> 48.08dp.
+        // Integer-rounded GearHeight stays equal, yet ShortcutLayoutRevision forces badge rebuild and clears vertical shortcuts.
+        var mB = TouchMetrics.From(1040f, 960f, 640f, 1080f, 0f, 0f, 1040f, 960f);
+        var dpB = mB.UnitsPerDp;
+        var gearB1 = new TouchRect(204f * dpB, 8f * dpB, 48f * dpB, 48f * dpB);
+        var gearB2 = new TouchRect(204f * dpB, 8f * dpB, 48f * dpB, 48.08f * dpB);
+        Assert.Equal((int)MathF.Round(gearB1.Height), (int)MathF.Round(gearB2.Height));
+        var clockB = new TouchWallClockAnchor(
+            Visible: true,
+            Left: 160.06f * dpB,
+            CenterY: 32f * dpB
+        );
+
+        TouchShortcutsLayoutKey? shortcutsKeyB = null;
+        TouchShortcutBounds placedShortcutsB = default;
+        long relayoutsB = 0;
+        TouchLatencyBadgeLayoutKey? badgeKeyB = null;
+        TouchLatencyLayout badgeLayoutB = default;
+
+        StepFrame(
+            mB,
+            "1040x960@640",
+            gearB1,
+            clockB,
+            ref shortcutsKeyB,
+            ref placedShortcutsB,
+            ref relayoutsB,
+            ref badgeKeyB,
+            ref badgeLayoutB,
+            out _
+        );
+        Assert.True(shortcutsKeyB!.Value.InRow);
+        var badgeKeyBefore = badgeKeyB;
+
+        StepFrame(
+            mB,
+            "1040x960@640",
+            gearB2,
+            clockB,
+            ref shortcutsKeyB,
+            ref placedShortcutsB,
+            ref relayoutsB,
+            ref badgeKeyB,
+            ref badgeLayoutB,
+            out _
+        );
+        Assert.False(shortcutsKeyB!.Value.InRow);
+        Assert.Equal(2, relayoutsB);
+        Assert.NotEqual(badgeKeyBefore, badgeKeyB);
+    }
+
+    [Fact]
+    public void Badge_never_resurrects_under_in_row_shortcuts_and_retries_tight_4dp_and_combat_budgets()
+    {
+        // 1. 216x210 dp (gear=(176,8,32,32), wallClock=(124,24)) and 864x840@640 no-clock.
+        //    Preflight is obstructed -> shortcuts take top row at (72,0,48,48) -> recomputing badge with
+        //    actual placed shortcuts must stay Obstructed=true instead of overlapping shortcut 0.
+        var m216 = TouchMetrics.From(216f, 210f, 160f, 210f, 0f, 0f, 216f, 210f);
+        var gear216 = new TouchRect(176f, 8f, 32f, 32f);
+        var clock216 = new TouchWallClockAnchor(Visible: true, Left: 124f, CenterY: 24f);
+        var preflight216 = TouchHudLayout.NetworkLatency(
+            m216,
+            gear216,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: clock216
+        );
+        Assert.True(preflight216.Obstructed);
+        float? rowRight216 = !preflight216.Obstructed
+            ? Math.Min(preflight216.Visual.Left, preflight216.Hit.Left)
+            : null;
+        var shortcuts216 = TouchHudLayout.ResolveShortcuts(
+            m216,
+            gear216,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: rowRight216
+        );
+        var final216 = TouchHudLayout.NetworkLatency(
+            m216,
+            gear216,
+            inRun: true,
+            placedShortcuts: shortcuts216,
+            wallClock: clock216
+        );
+        Assert.True(final216.Obstructed);
+
+        // 864x840@640 without measured wall clock also stays obstructed instead of overlapping shortcuts.
+        var m864 = TouchMetrics.From(864f, 840f, 640f, 1080f, 0f, 0f, 864f, 840f);
+        var dp864 = m864.UnitsPerDp;
+        var gear864 = new TouchRect(176f * dp864, 8f * dp864, 32f * dp864, 32f * dp864);
+        var pre864 = TouchHudLayout.NetworkLatency(m864, gear864, inRun: true, shortcutCount: 2);
+        var sc864 = TouchHudLayout.ResolveShortcuts(
+            m864,
+            gear864,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: !pre864.Obstructed ? Math.Min(pre864.Visual.Left, pre864.Hit.Left) : null
+        );
+        var final864 = TouchHudLayout.NetworkLatency(
+            m864,
+            gear864,
+            inRun: true,
+            placedShortcuts: sc864
+        );
+        if (!final864.Obstructed)
+        {
+            for (var i = 0; i < sc864.Count; i++)
+            {
+                Assert.False(final864.Hit.Overlaps(sc864[i]));
+                Assert.False(final864.Visual.Overlaps(sc864[i]));
+            }
+        }
+
+        // Sweep narrow square viewports across preflight -> place shortcuts -> final badge recompute: 0 overlaps.
+        var sweepWidths = new[] { 208f, 216f, 224f, 240f, 260f, 280f, 320f };
+        var sweepHeights = new[] { 208f, 210f, 220f, 240f, 280f };
+        var gearSizes = new[] { 24f, 32f, 40f, 48f };
+        foreach (var sw in sweepWidths)
+        foreach (var sh in sweepHeights)
+        {
+            if (sw < sh)
+                continue;
+            var sm = TouchMetrics.From(sw, sh, 160f, sh, 0f, 0f, sw, sh);
+            foreach (var gs in gearSizes)
+            {
+                var g = new TouchRect(sw - gs - 8f, 8f, gs, gs);
+                var pre = TouchHudLayout.NetworkLatency(sm, g, inRun: true, shortcutCount: 2);
+                var sc = TouchHudLayout.ResolveShortcuts(
+                    sm,
+                    g,
+                    inRun: true,
+                    shortcutCount: 2,
+                    rowRightEdge: !pre.Obstructed ? Math.Min(pre.Visual.Left, pre.Hit.Left) : null
+                );
+                var fin = TouchHudLayout.NetworkLatency(sm, g, inRun: true, placedShortcuts: sc);
+                if (!fin.Obstructed)
+                {
+                    for (var i = 0; i < sc.Count; i++)
+                    {
+                        Assert.False(fin.Hit.Overlaps(sc[i]));
+                        Assert.False(fin.Visual.Overlaps(sc[i]));
+                    }
+                    AssertPopoverClear(sm, fin.Popover, fin.Hit, g, sc, null);
+                }
+            }
+        }
+
+        // 2. 285..288 x 205 dp via shared production TryResolveLatencyPopover.
+        //    8dp budget stacks node code to 144dp and fails, while shared 4dp retry budget fits inline at 127dp.
+        foreach (var width in new[] { 285f, 286f, 287f, 288f })
+        {
+            var m = TouchMetrics.From(width, 205f, 160f, 205f, 0f, 0f, width, 205f);
+            var g = new TouchRect(width - 56f, 8f, 48f, 48f);
+            var wc = new TouchWallClockAnchor(Visible: true, Left: width - 120f, CenterY: 32f);
+            var lay = TouchHudLayout.NetworkLatency(
+                m,
+                g,
+                inRun: true,
+                shortcutCount: 2,
+                wallClock: wc
+            );
+            Assert.False(lay.Obstructed);
+            var sc = TouchHudLayout.ResolveShortcuts(
+                m,
+                g,
+                inRun: true,
+                shortcutCount: 2,
+                rowRightEdge: Math.Min(lay.Visual.Left, lay.Hit.Left)
+            );
+            var attempts = 0;
+            var placedOk = TouchHudLayout.TryResolveLatencyPopover(
+                m,
+                g,
+                sc,
+                lay.Visual,
+                lay.Hit,
+                lay.Visual.Right,
+                avoid: null,
+                state: 0,
+                measure: (_, availW) =>
+                {
+                    attempts++;
+                    var p = NetworkLatencyCardLayout.ComputeWidth(
+                        scale: 1f,
+                        availableWidth: availW,
+                        hasTip: true,
+                        titleSingleLineWidth: 125f,
+                        tipSingleLineWidth: 156f,
+                        pingLabelWidth: 24f,
+                        pingValueWidth: 54f,
+                        nodeLabelWidth: 30f,
+                        nodeCitySingleLineWidth: 105f,
+                        nodeCodeWidth: 32f,
+                        hasPingUnit: true
+                    );
+                    var geo = NetworkLatencyCardLayout.ComputeGeometry(
+                        p,
+                        scale: 1f,
+                        hasTip: true,
+                        measuredTitleHeight: 20f,
+                        measuredTipHeight: 16f,
+                        measuredPingValueHeight: 18f,
+                        measuredNodeCityHeight: 18f,
+                        measuredNodeCodeHeight: 14f
+                    );
+                    return (p, geo);
+                },
+                out var resolvedPlan,
+                out var resolvedGeo,
+                out var placed
+            );
+            Assert.True(placedOk);
+            Assert.Equal(2, attempts);
+            Assert.False(resolvedPlan.StackNodeCode);
+            Assert.Equal(127f, resolvedGeo.CardHeight, 0.01f);
+            Assert.Equal(6f, placed.Left, 0.01f);
+            Assert.Equal(64f, placed.Top, 0.01f);
+            AssertPopoverClear(m, placed, lay.Hit, g, sc, null);
+        }
+
+        // 3. 280x205 dp combat transition driven through shared EffectiveShortcuts + TryResolveLatencyPopover.
+        var mc = TouchMetrics.From(280f, 205f, 160f, 205f, 0f, 0f, 280f, 205f);
+        var gc = new TouchRect(224f, 8f, 48f, 48f);
+        var wcc = new TouchWallClockAnchor(Visible: true, Left: 160f, CenterY: 32f);
+        var preC = TouchHudLayout.NetworkLatency(
+            mc,
+            gc,
+            inRun: true,
+            shortcutCount: 2,
+            wallClock: wcc
+        );
+        var laidOutShortcutsC = TouchHudLayout.ResolveShortcuts(
+            mc,
+            gc,
+            inRun: true,
+            shortcutCount: 2,
+            rowRightEdge: Math.Min(preC.Visual.Left, preC.Hit.Left)
+        );
+        var (beforeCount, beforeBounds) = TouchHudLayout.EffectiveShortcuts(
+            shortcutsVisible: true,
+            activeShortcutCount: 2,
+            laidOutShortcuts: laidOutShortcutsC
+        );
+        var (combatCount, combatBounds) = TouchHudLayout.EffectiveShortcuts(
+            shortcutsVisible: false,
+            activeShortcutCount: 2,
+            laidOutShortcuts: laidOutShortcutsC
+        );
+        var (afterCount, afterBounds) = TouchHudLayout.EffectiveShortcuts(
+            shortcutsVisible: true,
+            activeShortcutCount: 2,
+            laidOutShortcuts: laidOutShortcutsC
+        );
+        Assert.Equal(2, beforeCount);
+        Assert.Equal(0, combatCount);
+        Assert.Equal(0, combatBounds.Count);
+        Assert.Equal(beforeBounds, afterBounds);
+
+        var keyBeforeCombat = TouchLatencyBadgeLayoutKey.Create(
+            "280x205",
+            gc,
+            inRun: true,
+            shortcutCount: beforeCount,
+            shortcutLayoutRevision: 1,
+            currencyLeft: null,
+            wallClock: wcc,
+            avoid: null
+        );
+        var keyInCombat = TouchLatencyBadgeLayoutKey.Create(
+            "280x205",
+            gc,
+            inRun: true,
+            shortcutCount: combatCount,
+            shortcutLayoutRevision: 1,
+            currencyLeft: null,
+            wallClock: wcc,
+            avoid: null
+        );
+        var keyAfterCombat = TouchLatencyBadgeLayoutKey.Create(
+            "280x205",
+            gc,
+            inRun: true,
+            shortcutCount: afterCount,
+            shortcutLayoutRevision: 1,
+            currencyLeft: null,
+            wallClock: wcc,
+            avoid: null
+        );
+        Assert.NotEqual(keyBeforeCombat, keyInCombat);
+        Assert.Equal(keyBeforeCombat, keyAfterCombat);
+
+        static (NetworkLatencyWidthPlan, NetworkLatencyCardGeometry) MeasureSampleCard(
+            int _,
+            float availW
+        )
+        {
+            var p = NetworkLatencyCardLayout.ComputeWidth(
+                scale: 1f,
+                availableWidth: availW,
+                hasTip: true,
+                titleSingleLineWidth: 125f,
+                tipSingleLineWidth: 156f,
+                pingLabelWidth: 24f,
+                pingValueWidth: 54f,
+                nodeLabelWidth: 30f,
+                nodeCitySingleLineWidth: 105f,
+                nodeCodeWidth: 32f,
+                hasPingUnit: true
+            );
+            var g = NetworkLatencyCardLayout.ComputeGeometry(
+                p,
+                scale: 1f,
+                hasTip: true,
+                measuredTitleHeight: 20f,
+                measuredTipHeight: 16f,
+                measuredPingValueHeight: 18f,
+                measuredNodeCityHeight: 18f,
+                measuredNodeCodeHeight: 14f
+            );
+            return (p, g);
+        }
+
+        var layBeforeCombat = TouchHudLayout.NetworkLatency(
+            mc,
+            gc,
+            inRun: true,
+            placedShortcuts: beforeBounds,
+            wallClock: wcc
+        );
+        Assert.False(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mc,
+                gc,
+                beforeBounds,
+                layBeforeCombat.Visual,
+                layBeforeCombat.Hit,
+                layBeforeCombat.Visual.Right,
+                avoid: null,
+                state: 0,
+                MeasureSampleCard,
+                out _,
+                out _,
+                out _
+            )
+        );
+
+        var layInCombat = TouchHudLayout.NetworkLatency(
+            mc,
+            gc,
+            inRun: true,
+            placedShortcuts: combatBounds,
+            wallClock: wcc
+        );
+        Assert.False(layInCombat.Obstructed);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mc,
+                gc,
+                combatBounds,
+                layInCombat.Visual,
+                layInCombat.Hit,
+                layInCombat.Visual.Right,
+                avoid: null,
+                state: 0,
+                MeasureSampleCard,
+                out var combatPlan,
+                out var combatGeo,
+                out var combatPop
+            )
+        );
+        Assert.False(combatPlan.StackNodeCode);
+        Assert.Equal(237f, combatGeo.CardWidth, 0.01f);
+        Assert.Equal(127f, combatGeo.CardHeight, 0.01f);
+        Assert.Equal(6f, combatPop.Left, 0.01f);
+        Assert.Equal(64f, combatPop.Top, 0.01f);
+        AssertPopoverClear(mc, combatPop, layInCombat.Hit, gc, combatBounds, null);
+
+        var layAfterCombat = TouchHudLayout.NetworkLatency(
+            mc,
+            gc,
+            inRun: true,
+            placedShortcuts: afterBounds,
+            wallClock: wcc
+        );
+        Assert.False(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mc,
+                gc,
+                afterBounds,
+                layAfterCombat.Visual,
+                layAfterCombat.Hit,
+                layAfterCombat.Visual.Right,
+                avoid: null,
+                state: 0,
+                MeasureSampleCard,
+                out _,
+                out _,
+                out _
+            )
+        );
+
+        // 4. Combat clock open with hidden shortcuts in 320..350 x 205 dp.
+        //    340x205 narrows around avoid=(236,117,104,88) to 222x127 at (6,64) with 8dp gap;
+        //    all 18 widths 333..350 succeed; 320x205 preflight stays unobstructed at (6,64,202,107).
+        var m340 = TouchMetrics.From(340f, 205f, 160f, 205f, 0f, 0f, 340f, 205f);
+        var g340 = new TouchRect(284f, 8f, 48f, 48f);
+        var wc340 = new TouchWallClockAnchor(Visible: true, Left: 220f, CenterY: 32f);
+        var vault340 = new TouchRect(222f, 129f, 80f, 68f);
+        Assert.True(TouchHudLayout.FitsBesideVault(m340, vault340));
+        var pb340 = TouchHudLayout.Playback(m340, vault340);
+        var avoid340 = Union(Union(pb340.Panel, pb340.Speed), pb340.Pause);
+        var lay340 = TouchHudLayout.NetworkLatency(
+            m340,
+            g340,
+            inRun: true,
+            placedShortcuts: TouchShortcutBounds.Empty,
+            avoid: avoid340,
+            wallClock: wc340
+        );
+        Assert.False(lay340.Obstructed);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                m340,
+                g340,
+                TouchShortcutBounds.Empty,
+                lay340.Visual,
+                lay340.Hit,
+                lay340.Visual.Right,
+                avoid340,
+                state: 0,
+                MeasureSampleCard,
+                out var plan340,
+                out var geo340,
+                out var pop340
+            )
+        );
+        Assert.False(plan340.NeedsTitleWrap);
+        Assert.False(plan340.NeedsTipWrap);
+        Assert.False(plan340.StackNodeCode);
+        Assert.Equal(222f, geo340.CardWidth, 0.01f);
+        Assert.Equal(127f, geo340.CardHeight, 0.01f);
+        Assert.Equal(6f, pop340.Left, 0.01f);
+        Assert.Equal(64f, pop340.Top, 0.01f);
+        Assert.True(avoid340.Left - pop340.Right >= 7.99f);
+        AssertPopoverClear(m340, pop340, lay340.Hit, g340, TouchShortcutBounds.Empty, avoid340);
+
+        for (var w = 333f; w <= 350f; w += 1f)
+        {
+            var mw = TouchMetrics.From(w, 205f, 160f, 205f, 0f, 0f, w, 205f);
+            var gw = new TouchRect(w - 56f, 8f, 48f, 48f);
+            var wcw = new TouchWallClockAnchor(Visible: true, Left: w - 120f, CenterY: 32f);
+            var vw = new TouchRect(w - 118f, 129f, 80f, 68f);
+            var pbw = TouchHudLayout.Playback(mw, vw);
+            var avoidW = Union(Union(pbw.Panel, pbw.Speed), pbw.Pause);
+            var layW = TouchHudLayout.NetworkLatency(
+                mw,
+                gw,
+                inRun: true,
+                placedShortcuts: TouchShortcutBounds.Empty,
+                avoid: avoidW,
+                wallClock: wcw
+            );
+            Assert.False(layW.Obstructed);
+            Assert.True(
+                TouchHudLayout.TryResolveLatencyPopover(
+                    mw,
+                    gw,
+                    TouchShortcutBounds.Empty,
+                    layW.Visual,
+                    layW.Hit,
+                    layW.Visual.Right,
+                    avoidW,
+                    state: 0,
+                    MeasureSampleCard,
+                    out _,
+                    out _,
+                    out var popW
+                )
+            );
+            AssertPopoverClear(mw, popW, layW.Hit, gw, TouchShortcutBounds.Empty, avoidW);
+        }
+
+        var m320c = TouchMetrics.From(320f, 205f, 160f, 205f, 0f, 0f, 320f, 205f);
+        var g320c = new TouchRect(264f, 8f, 48f, 48f);
+        var wc320c = new TouchWallClockAnchor(Visible: true, Left: 200f, CenterY: 32f);
+        var v320c = new TouchRect(202f, 129f, 80f, 68f);
+        var pb320c = TouchHudLayout.Playback(m320c, v320c);
+        var avoid320c = Union(Union(pb320c.Panel, pb320c.Speed), pb320c.Pause);
+        var lay320c = TouchHudLayout.NetworkLatency(
+            m320c,
+            g320c,
+            inRun: true,
+            placedShortcuts: TouchShortcutBounds.Empty,
+            avoid: avoid320c,
+            wallClock: wc320c
+        );
+        Assert.False(lay320c.Obstructed);
+        Assert.Equal(6f, lay320c.Popover.Left, 0.01f);
+        Assert.Equal(64f, lay320c.Popover.Top, 0.01f);
+        Assert.Equal(202f, lay320c.Popover.Width, 0.01f);
+        Assert.Equal(107f, lay320c.Popover.Height, 0.01f);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                m320c,
+                g320c,
+                TouchShortcutBounds.Empty,
+                lay320c.Visual,
+                lay320c.Hit,
+                lay320c.Visual.Right,
+                avoid320c,
+                state: 0,
+                static (_, availW) =>
+                {
+                    var p = NetworkLatencyCardLayout.ComputeWidth(
+                        scale: 1f,
+                        availableWidth: availW,
+                        hasTip: false,
+                        titleSingleLineWidth: 112f,
+                        tipSingleLineWidth: 0f,
+                        pingLabelWidth: 24f,
+                        pingValueWidth: 44f,
+                        nodeLabelWidth: 30f,
+                        nodeCitySingleLineWidth: 50f,
+                        nodeCodeWidth: 32f,
+                        hasPingUnit: true
+                    );
+                    var g = NetworkLatencyCardLayout.ComputeGeometry(
+                        p,
+                        scale: 1f,
+                        hasTip: false,
+                        measuredTitleHeight: 19f,
+                        measuredTipHeight: 0f,
+                        measuredPingValueHeight: 18f,
+                        measuredNodeCityHeight: 18f,
+                        measuredNodeCodeHeight: 14f
+                    );
+                    return (p, g);
+                },
+                out _,
+                out _,
+                out var pop320c
+            )
+        );
+        Assert.Equal(6f, pop320c.Left, 0.01f);
+        Assert.Equal(64f, pop320c.Top, 0.01f);
+        Assert.Equal(202f, pop320c.Width, 0.01f);
+        Assert.Equal(107f, pop320c.Height, 0.01f);
+        Assert.True(avoid320c.Left - pop320c.Right >= 7.99f);
+        AssertPopoverClear(
+            m320c,
+            pop320c,
+            lay320c.Hit,
+            g320c,
+            TouchShortcutBounds.Empty,
+            avoid320c
+        );
+
+        // 5. P2 obstructed-state cache: same key while obstructed does not rebuild every frame,
+        //    whereas key change or dead root when unobstructed triggers rebuild.
+        Assert.False(
+            TouchHudLayout.NeedsLatencyBadgeRebuild(
+                keyBeforeCombat,
+                keyBeforeCombat,
+                currentObstructed: true,
+                rootAlive: false
+            )
+        );
+        Assert.True(
+            TouchHudLayout.NeedsLatencyBadgeRebuild(
+                keyBeforeCombat,
+                keyInCombat,
+                currentObstructed: true,
+                rootAlive: false
+            )
+        );
+        Assert.True(
+            TouchHudLayout.NeedsLatencyBadgeRebuild(
+                keyBeforeCombat,
+                keyBeforeCombat,
+                currentObstructed: false,
+                rootAlive: false
+            )
+        );
+        Assert.False(
+            TouchHudLayout.NeedsLatencyBadgeRebuild(
+                keyBeforeCombat,
+                keyBeforeCombat,
+                currentObstructed: false,
+                rootAlive: true
+            )
+        );
+    }
+
+    [Fact]
+    public void Latency_popover_uses_unified_obstacle_intervals_for_preflight_detail_and_zero_false_negatives()
+    {
+        static (NetworkLatencyWidthPlan, NetworkLatencyCardGeometry) MeasureSampleCard(
+            float scale,
+            float availW
+        )
+        {
+            var p = NetworkLatencyCardLayout.ComputeWidth(
+                scale: scale,
+                availableWidth: availW,
+                hasTip: true,
+                titleSingleLineWidth: 125f * scale,
+                tipSingleLineWidth: 156f * scale,
+                pingLabelWidth: 24f * scale,
+                pingValueWidth: 54f * scale,
+                nodeLabelWidth: 30f * scale,
+                nodeCitySingleLineWidth: 105f * scale,
+                nodeCodeWidth: 32f * scale,
+                hasPingUnit: true
+            );
+            var g = NetworkLatencyCardLayout.ComputeGeometry(
+                p,
+                scale: scale,
+                hasTip: true,
+                measuredTitleHeight: 20f * scale,
+                measuredTipHeight: 16f * scale,
+                measuredPingValueHeight: 18f * scale,
+                measuredNodeCityHeight: 18f * scale,
+                measuredNodeCodeHeight: 14f * scale
+            );
+            return (p, g);
+        }
+
+        static (NetworkLatencyWidthPlan, NetworkLatencyCardGeometry) MeasureShortCard(
+            float scale,
+            float availW
+        )
+        {
+            var p = NetworkLatencyCardLayout.ComputeWidth(
+                scale: scale,
+                availableWidth: availW,
+                hasTip: false,
+                titleSingleLineWidth: 112f * scale,
+                tipSingleLineWidth: 0f,
+                pingLabelWidth: 24f * scale,
+                pingValueWidth: 44f * scale,
+                nodeLabelWidth: 30f * scale,
+                nodeCitySingleLineWidth: 50f * scale,
+                nodeCodeWidth: 32f * scale,
+                hasPingUnit: true
+            );
+            var g = NetworkLatencyCardLayout.ComputeGeometry(
+                p,
+                scale: scale,
+                hasTip: false,
+                measuredTitleHeight: 19f * scale,
+                measuredTipHeight: 0f,
+                measuredPingValueHeight: 18f * scale,
+                measuredNodeCityHeight: 18f * scale,
+                measuredNodeCodeHeight: 14f * scale
+            );
+            return (p, g);
+        }
+
+        // 1. 414x190 narrow-height detail case (with and without combat clock) + 1656x760@640dpi.
+        foreach (var withCombatClock in new[] { true, false })
+        {
+            var m414 = TouchMetrics.From(414f, 190f, 160f, 190f, 0f, 0f, 414f, 190f);
+            var g414 = new TouchRect(358f, 8f, 48f, 48f);
+            var wc414 = new TouchWallClockAnchor(Visible: true, Left: 294f, CenterY: 32f);
+            TouchRect? avoid414 = null;
+            if (withCombatClock)
+            {
+                var v414 = new TouchRect(296f, 114f, 80f, 68f);
+                var pb414 = TouchHudLayout.Playback(m414, v414);
+                avoid414 = Union(Union(pb414.Panel, pb414.Speed), pb414.Pause);
+            }
+
+            var lay414 = TouchHudLayout.NetworkLatency(
+                m414,
+                g414,
+                inRun: true,
+                placedShortcuts: TouchShortcutBounds.Empty,
+                avoid: avoid414,
+                wallClock: wc414
+            );
+            Assert.False(lay414.Obstructed);
+            Assert.Equal(238f, lay414.Hit.Left, 0.01f);
+            Assert.True(
+                TouchHudLayout.TryResolveLatencyPopover(
+                    m414,
+                    g414,
+                    TouchShortcutBounds.Empty,
+                    lay414.Visual,
+                    lay414.Hit,
+                    lay414.Visual.Right,
+                    avoid414,
+                    state: 1f,
+                    MeasureSampleCard,
+                    out var plan414,
+                    out var geo414,
+                    out var pop414
+                )
+            );
+            Assert.False(plan414.NeedsTitleWrap);
+            Assert.False(plan414.NeedsTipWrap);
+            Assert.False(plan414.StackNodeCode);
+            Assert.Equal(224f, geo414.CardWidth, 0.01f);
+            Assert.Equal(127f, geo414.CardHeight, 0.01f);
+            Assert.Equal(6f, pop414.Left, 0.01f);
+            Assert.Equal(57f, pop414.Top, 0.01f);
+            Assert.True(lay414.Hit.Left - pop414.Right >= 7.99f);
+            AssertPopoverClear(m414, pop414, lay414.Hit, g414, TouchShortcutBounds.Empty, avoid414);
+        }
+
+        var mScaled = TouchMetrics.From(1656f, 760f, 640f, 1080f, 0f, 0f, 1656f, 760f);
+        var dpS = mScaled.UnitsPerDp;
+        var gScaled = new TouchRect(358f * dpS, 8f * dpS, 48f * dpS, 48f * dpS);
+        var wcScaled = new TouchWallClockAnchor(
+            Visible: true,
+            Left: 294f * dpS,
+            CenterY: 32f * dpS
+        );
+        var vScaled = new TouchRect(296f * dpS, 114f * dpS, 80f * dpS, 68f * dpS);
+        var pbScaled = TouchHudLayout.Playback(mScaled, vScaled);
+        var avoidScaled = Union(Union(pbScaled.Panel, pbScaled.Speed), pbScaled.Pause);
+        var layScaled = TouchHudLayout.NetworkLatency(
+            mScaled,
+            gScaled,
+            inRun: true,
+            placedShortcuts: TouchShortcutBounds.Empty,
+            avoid: avoidScaled,
+            wallClock: wcScaled
+        );
+        Assert.False(layScaled.Obstructed);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mScaled,
+                gScaled,
+                TouchShortcutBounds.Empty,
+                layScaled.Visual,
+                layScaled.Hit,
+                layScaled.Visual.Right,
+                avoidScaled,
+                state: dpS,
+                MeasureSampleCard,
+                out var planScaled,
+                out _,
+                out var popScaled
+            )
+        );
+        Assert.False(planScaled.StackNodeCode);
+        Assert.True(layScaled.Hit.Left - popScaled.Right >= mScaled.Dp(8f) - 0.05f);
+        AssertPopoverClear(
+            mScaled,
+            popScaled,
+            layScaled.Hit,
+            gScaled,
+            TouchShortcutBounds.Empty,
+            avoidScaled
+        );
+
+        // 2. 390x170 preflight + short-card case (no combat clock, empty shortcuts).
+        var m390 = TouchMetrics.From(390f, 170f, 160f, 170f, 0f, 0f, 390f, 170f);
+        var g390 = new TouchRect(334f, 8f, 48f, 48f);
+        var wc390 = new TouchWallClockAnchor(Visible: true, Left: 270f, CenterY: 32f);
+        var lay390 = TouchHudLayout.NetworkLatency(
+            m390,
+            g390,
+            inRun: true,
+            placedShortcuts: TouchShortcutBounds.Empty,
+            avoid: null,
+            wallClock: wc390
+        );
+        Assert.False(lay390.Obstructed);
+        Assert.Equal(214f, lay390.Hit.Left, 0.01f);
+        Assert.Equal(6f, lay390.Popover.Left, 0.01f);
+        Assert.Equal(57f, lay390.Popover.Top, 0.01f);
+        Assert.Equal(200f, lay390.Popover.Width, 0.01f);
+        Assert.Equal(107f, lay390.Popover.Height, 0.01f);
+        Assert.True(lay390.Hit.Left - lay390.Popover.Right >= 7.99f);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                m390,
+                g390,
+                TouchShortcutBounds.Empty,
+                lay390.Visual,
+                lay390.Hit,
+                lay390.Visual.Right,
+                avoid: null,
+                state: 1f,
+                MeasureShortCard,
+                out _,
+                out _,
+                out var pop390
+            )
+        );
+        Assert.Equal(6f, pop390.Left, 0.01f);
+        Assert.Equal(57f, pop390.Top, 0.01f);
+        Assert.Equal(200f, pop390.Width, 0.01f);
+        Assert.Equal(107f, pop390.Height, 0.01f);
+        AssertPopoverClear(m390, pop390, lay390.Hit, g390, TouchShortcutBounds.Empty, null);
+
+        // 3. 1,065-grid (W 280..420 step 2, H 190..260 step 5) with and without combat clock:
+        //    all 8 newly rescued 406..420x190 cases pass, 0 illegal placements, and 0 false negatives
+        //    against an independent width-sweep 4dp oracle across [160..348] dp.
+        var rescued406To420 = 0;
+        foreach (var includeClock in new[] { true, false })
+        {
+            for (var w = 280f; w <= 420f; w += 2f)
+            for (var h = 190f; h <= 260f; h += 5f)
+            {
+                var m = TouchMetrics.From(w, h, 160f, h, 0f, 0f, w, h);
+                var g = new TouchRect(w - 56f, 8f, 48f, 48f);
+                var wc = new TouchWallClockAnchor(Visible: true, Left: w - 120f, CenterY: 32f);
+                TouchRect? av = null;
+                if (includeClock)
+                {
+                    var v = new TouchRect(w - 118f, h - 76f, 80f, 68f);
+                    var pb = TouchHudLayout.Playback(m, v);
+                    av = Union(Union(pb.Panel, pb.Speed), pb.Pause);
+                }
+
+                var lay = TouchHudLayout.NetworkLatency(
+                    m,
+                    g,
+                    inRun: true,
+                    placedShortcuts: TouchShortcutBounds.Empty,
+                    avoid: av,
+                    wallClock: wc
+                );
+                var obs = av is { } a ? new[] { lay.Hit, g, a } : new[] { lay.Hit, g };
+                if (lay.Obstructed)
+                {
+                    if (
+                        lay.Visual.Width > 0f
+                        && (
+                            av is not { } avRect
+                            || (!lay.Hit.Overlaps(avRect) && !lay.Visual.Overlaps(avRect))
+                        )
+                    )
+                    {
+                        for (var pw = 160f; pw <= NetworkLatencyCardLayout.MinCardWidth; pw += 1f)
+                        {
+                            Assert.False(
+                                IndependentHasFeasible4dpPlacement(
+                                    m,
+                                    obs,
+                                    pw,
+                                    NetworkLatencyCardLayout.MinCardHeightUnits
+                                )
+                            );
+                        }
+                    }
+                    continue;
+                }
+
+                var resolved = TouchHudLayout.TryResolveLatencyPopover(
+                    m,
+                    g,
+                    TouchShortcutBounds.Empty,
+                    lay.Visual,
+                    lay.Hit,
+                    lay.Visual.Right,
+                    av,
+                    state: 1f,
+                    MeasureSampleCard,
+                    out _,
+                    out _,
+                    out var pop
+                );
+
+                if (resolved)
+                {
+                    AssertPopoverClear(m, pop, lay.Hit, g, TouchShortcutBounds.Empty, av);
+                    if (includeClock && MathF.Abs(h - 190f) < 0.01f && w >= 406f && w <= 420f)
+                        rescued406To420++;
+                }
+                else
+                {
+                    for (var cw = 160f; cw <= 348f; cw += 1f)
+                    {
+                        var (_, candGeo) = MeasureSampleCard(1f, cw);
+                        Assert.False(
+                            IndependentHasFeasible4dpPlacement(
+                                m,
+                                obs,
+                                candGeo.CardWidth,
+                                candGeo.CardHeight
+                            )
+                        );
+                    }
+                }
+            }
+        }
+        Assert.Equal(8, rescued406To420);
+
+        // 3b. Narrow-screen sweep WITH visible shortcuts + combat clock + realistic multi-line wrap height:
+        //     verify 0 collisions and 0 false negatives against the independent 4dp oracle.
+        static (NetworkLatencyWidthPlan, NetworkLatencyCardGeometry) MeasureRealisticWrapCard(
+            float scale,
+            float availW
+        )
+        {
+            const float titleW = 148f;
+            const float tipW = 178f;
+            const float cityW = 105f;
+            const float codeW = 32f;
+            var p = NetworkLatencyCardLayout.ComputeWidth(
+                scale: scale,
+                availableWidth: availW,
+                hasTip: true,
+                titleSingleLineWidth: titleW * scale,
+                tipSingleLineWidth: tipW * scale,
+                pingLabelWidth: 24f * scale,
+                pingValueWidth: 54f * scale,
+                nodeLabelWidth: 30f * scale,
+                nodeCitySingleLineWidth: cityW * scale,
+                nodeCodeWidth: codeW * scale,
+                hasPingUnit: true
+            );
+            var titleLines = Math.Max(
+                1,
+                (int)MathF.Ceiling(titleW * scale / p.TitleAvailableWidth)
+            );
+            var tipLines = Math.Max(1, (int)MathF.Ceiling(tipW * scale / p.TipAvailableWidth));
+            var cityLines = Math.Max(
+                1,
+                (int)MathF.Ceiling(cityW * scale / p.NodeCityAvailableWidth)
+            );
+            var g = NetworkLatencyCardLayout.ComputeGeometry(
+                p,
+                scale: scale,
+                hasTip: true,
+                measuredTitleHeight: titleLines * 20f * scale,
+                measuredTipHeight: tipLines * 16f * scale,
+                measuredPingValueHeight: 18f * scale,
+                measuredNodeCityHeight: cityLines * 18f * scale,
+                measuredNodeCodeHeight: 14f * scale
+            );
+            return (p, g);
+        }
+
+        for (var w = 240f; w <= 420f; w += 10f)
+        for (var h = 170f; h <= 260f; h += 10f)
+        {
+            var m = TouchMetrics.From(w, h, 160f, h, 0f, 0f, w, h);
+            var g = new TouchRect(w - 56f, 8f, 48f, 48f);
+            var wc = new TouchWallClockAnchor(Visible: true, Left: w - 120f, CenterY: 32f);
+            var v = new TouchRect(w - 118f, h - 76f, 80f, 68f);
+            var pb = TouchHudLayout.Playback(m, v);
+            var av = Union(Union(pb.Panel, pb.Speed), pb.Pause);
+            var pre = TouchHudLayout.NetworkLatency(
+                m,
+                g,
+                inRun: true,
+                shortcutCount: 2,
+                avoid: av,
+                wallClock: wc
+            );
+            float? rowRight = !pre.Obstructed ? Math.Min(pre.Visual.Left, pre.Hit.Left) : null;
+            var sc = TouchHudLayout.ResolveShortcuts(
+                m,
+                g,
+                inRun: true,
+                shortcutCount: 2,
+                rowRightEdge: rowRight,
+                avoid: av
+            );
+            var lay = TouchHudLayout.NetworkLatency(
+                m,
+                g,
+                inRun: true,
+                placedShortcuts: sc,
+                avoid: av,
+                wallClock: wc
+            );
+            if (lay.Obstructed)
+                continue;
+
+            var ok = TouchHudLayout.TryResolveLatencyPopover(
+                m,
+                g,
+                sc,
+                lay.Visual,
+                lay.Hit,
+                lay.Visual.Right,
+                av,
+                state: 1f,
+                MeasureRealisticWrapCard,
+                out _,
+                out _,
+                out var pop
+            );
+            if (ok)
+            {
+                AssertPopoverClear(m, pop, lay.Hit, g, sc, av);
+            }
+            else
+            {
+                var obsList = new List<TouchRect> { lay.Hit, g, av };
+                for (var si = 0; si < sc.Count; si++)
+                    obsList.Add(sc[si]);
+                var obsArr = obsList.ToArray();
+                for (var cw = 160f; cw <= 348f; cw += 1f)
+                {
+                    var (_, candGeo) = MeasureRealisticWrapCard(1f, cw);
+                    Assert.False(
+                        IndependentHasFeasible4dpPlacement(
+                            m,
+                            obsArr,
+                            candGeo.CardWidth,
+                            candGeo.CardHeight
+                        )
+                    );
+                }
+            }
+        }
+
+        // 4. General obstacle-pair intervals (between left obstacle and gear):
+        //    500x175 prefers 8dp gap (214x144); 500x145 falls back to 4dp clearance (222x127 single-line).
+        var gPair = new TouchRect(390f, 8f, 48f, 130f);
+        var leftAvoid = new TouchRect(10f, 10f, 150f, 130f);
+        var hitPair = new TouchRect(446f, 8f, 48f, 48f);
+        var visPair = new TouchRect(470f, 20f, 24f, 24f);
+
+        var mPair8 = TouchMetrics.From(500f, 175f, 160f, 175f, 0f, 0f, 500f, 175f);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mPair8,
+                gPair,
+                TouchShortcutBounds.Empty,
+                visPair,
+                hitPair,
+                visPair.Right,
+                leftAvoid,
+                state: 1f,
+                MeasureSampleCard,
+                out _,
+                out var pairGeo8,
+                out var pairPop8
+            )
+        );
+        Assert.Equal(214f, pairGeo8.CardWidth, 0.01f);
+        Assert.True(pairPop8.Left >= leftAvoid.Right + 7.99f);
+        Assert.True(gPair.Left - pairPop8.Right >= 7.99f);
+        AssertPopoverClear(mPair8, pairPop8, hitPair, gPair, TouchShortcutBounds.Empty, leftAvoid);
+
+        var mPair4 = TouchMetrics.From(500f, 145f, 160f, 145f, 0f, 0f, 500f, 145f);
+        Assert.True(
+            TouchHudLayout.TryResolveLatencyPopover(
+                mPair4,
+                gPair,
+                TouchShortcutBounds.Empty,
+                visPair,
+                hitPair,
+                visPair.Right,
+                leftAvoid,
+                state: 1f,
+                MeasureSampleCard,
+                out var pairPlan4,
+                out var pairGeo4,
+                out var pairPop4
+            )
+        );
+        Assert.False(pairPlan4.StackNodeCode);
+        Assert.Equal(222f, pairGeo4.CardWidth, 0.01f);
+        Assert.Equal(127f, pairGeo4.CardHeight, 0.01f);
+        Assert.True(pairPop4.Left >= leftAvoid.Right + 3.99f);
+        Assert.True(gPair.Left - pairPop4.Right >= 3.99f);
+        AssertPopoverClear(mPair4, pairPop4, hitPair, gPair, TouchShortcutBounds.Empty, leftAvoid);
+
+        // 5. Zero heap allocation (0 B) for both normal and Phase-2 fallback paths.
+        var mAlloc = TouchMetrics.From(414f, 190f, 160f, 190f, 0f, 0f, 414f, 190f);
+        var gAlloc = new TouchRect(358f, 8f, 48f, 48f);
+        var wcAlloc = new TouchWallClockAnchor(Visible: true, Left: 294f, CenterY: 32f);
+        var vAlloc = new TouchRect(296f, 114f, 80f, 68f);
+        var pbAlloc = TouchHudLayout.Playback(mAlloc, vAlloc);
+        var avAlloc = Union(Union(pbAlloc.Panel, pbAlloc.Speed), pbAlloc.Pause);
+        Func<float, float, (NetworkLatencyWidthPlan, NetworkLatencyCardGeometry)> cachedMeasure =
+            MeasureSampleCard;
+
+        // Warm up JIT before measuring allocations.
+        var warmLay = TouchHudLayout.NetworkLatency(
+            mAlloc,
+            gAlloc,
+            inRun: true,
+            placedShortcuts: TouchShortcutBounds.Empty,
+            avoid: avAlloc,
+            wallClock: wcAlloc
+        );
+        TouchHudLayout.TryResolveLatencyPopover(
+            mAlloc,
+            gAlloc,
+            TouchShortcutBounds.Empty,
+            warmLay.Visual,
+            warmLay.Hit,
+            warmLay.Visual.Right,
+            avAlloc,
+            state: 1f,
+            cachedMeasure,
+            out _,
+            out _,
+            out _
+        );
+
+        var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++)
+        {
+            var lay = TouchHudLayout.NetworkLatency(
+                mAlloc,
+                gAlloc,
+                inRun: true,
+                placedShortcuts: TouchShortcutBounds.Empty,
+                avoid: avAlloc,
+                wallClock: wcAlloc
+            );
+            TouchHudLayout.TryResolveLatencyPopover(
+                mAlloc,
+                gAlloc,
+                TouchShortcutBounds.Empty,
+                lay.Visual,
+                lay.Hit,
+                lay.Visual.Right,
+                avAlloc,
+                state: 1f,
+                cachedMeasure,
+                out _,
+                out _,
+                out _
+            );
+        }
+        var allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        Assert.Equal(0L, allocDelta);
+    }
+
+    private static void AssertPopoverClear(
+        TouchMetrics metrics,
+        TouchRect popover,
+        TouchRect hit,
+        TouchRect gear,
+        TouchShortcutBounds shortcuts,
+        TouchRect? avoid
+    )
+    {
+        var margin = metrics.Dp(6f);
+        var clearance = metrics.Dp(4f);
+        Assert.True(popover.Left >= metrics.SafeArea.Left + margin - 0.5f);
+        Assert.True(popover.Right <= metrics.SafeArea.Right - margin + 0.5f);
+        Assert.True(popover.Top >= metrics.SafeArea.Top + margin - 0.5f);
+        Assert.True(popover.Bottom <= metrics.SafeArea.Bottom - margin + 0.5f);
+
+        void AssertClearOf(TouchRect obs)
+        {
+            var collides =
+                popover.Left < obs.Right + clearance - 0.01f
+                && popover.Right > obs.Left - clearance + 0.01f
+                && popover.Top < obs.Bottom + clearance - 0.01f
+                && popover.Bottom > obs.Top - clearance + 0.01f;
+            Assert.False(collides);
+        }
+
+        AssertClearOf(hit);
+        AssertClearOf(gear);
+        for (var i = 0; i < shortcuts.Count; i++)
+            AssertClearOf(shortcuts[i]);
+        if (avoid is { } a)
+            AssertClearOf(a);
+    }
+
+    private static bool IndependentHasFeasible4dpPlacement(
+        TouchMetrics metrics,
+        TouchRect[] obstacles,
+        float w,
+        float h
+    )
+    {
+        var margin = metrics.Dp(6f);
+        var clearance = metrics.Dp(4f);
+        var minLeft = metrics.SafeArea.Left + margin;
+        var maxRight = metrics.SafeArea.Right - margin;
+        var minTop = metrics.SafeArea.Top + margin;
+        var maxBottom = metrics.SafeArea.Bottom - margin;
+        if (w > maxRight - minLeft + 0.5f || h > maxBottom - minTop + 0.5f)
+            return false;
+
+        var cw = Math.Min(w, maxRight - minLeft);
+        var ch = Math.Min(h, maxBottom - minTop);
+        var maxLeft = Math.Max(minLeft, maxRight - cw);
+        var maxTop = Math.Max(minTop, maxBottom - ch);
+
+        var xs = new List<float> { minLeft, maxLeft };
+        var ys = new List<float> { minTop, maxTop };
+        foreach (var obs in obstacles)
+        {
+            xs.Add(Math.Clamp(obs.Right + clearance, minLeft, maxLeft));
+            xs.Add(Math.Clamp(obs.Left - clearance - cw, minLeft, maxLeft));
+            ys.Add(Math.Clamp(obs.Bottom + clearance, minTop, maxTop));
+            ys.Add(Math.Clamp(obs.Top - clearance - ch, minTop, maxTop));
+        }
+
+        foreach (var x in xs)
+        foreach (var y in ys)
+        {
+            var cand = new TouchRect(x, y, cw, ch);
+            var ok = true;
+            foreach (var obs in obstacles)
+            {
+                if (
+                    cand.Left < obs.Right + clearance - 0.01f
+                    && cand.Right > obs.Left - clearance + 0.01f
+                    && cand.Top < obs.Bottom + clearance - 0.01f
+                    && cand.Bottom > obs.Top - clearance + 0.01f
+                )
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok)
+                return true;
+        }
+        return false;
+    }
+
     private static TouchRect Union(TouchRect a, TouchRect b)
     {
         var left = MathF.Min(a.Left, b.Left);
