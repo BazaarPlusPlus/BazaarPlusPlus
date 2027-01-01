@@ -574,4 +574,65 @@ describe('install workflow notices, lifecycle, and availability', () => {
       expect(snapshot.actions.chooseDirectory).toBe(true);
     }
   );
+
+  it.each([
+    {
+      name: 'install',
+      state: installState(),
+      request: (w: ReturnType<typeof createInstallWorkflow>) =>
+        w.intents.requestInstall(),
+      commandKey: 'installMod' as const
+    },
+    {
+      name: 'reset-data',
+      state: installedState(),
+      request: (w: ReturnType<typeof createInstallWorkflow>) =>
+        w.intents.requestResetData(),
+      commandKey: 'resetBppData' as const
+    },
+    {
+      name: 'reset-bepinex',
+      state: installedState(),
+      request: (w: ReturnType<typeof createInstallWorkflow>) =>
+        w.intents.requestResetBepinex(),
+      commandKey: 'resetBepinex' as const
+    },
+    {
+      name: 'uninstall',
+      state: installedState(),
+      request: (w: ReturnType<typeof createInstallWorkflow>) =>
+        w.intents.requestUninstall(),
+      commandKey: 'uninstallMod' as const
+    }
+  ])(
+    'gates $name behind keep-mounted lease acquisition before invoking native command',
+    async ({ state, request, commandKey }) => {
+      const pendingLease = deferred<(() => void) | null>();
+      const release = vi.fn();
+      const acquireKeepMounted = vi
+        .fn<() => Promise<(() => void) | null>>()
+        .mockImplementationOnce(() => pendingLease.promise)
+        .mockResolvedValueOnce(release);
+      const commands = fakeCommands({
+        getInstallState: vi.fn().mockResolvedValue(state)
+      });
+      const workflow = createInstallWorkflow({ commands, acquireKeepMounted });
+      await workflow.start();
+
+      expect(request(workflow)).toBe(true);
+      const rejectedRun = workflow.intents.confirm();
+      await flush();
+      // While lease acquisition is pending, no mutating native command may start.
+      expect(commands[commandKey]).not.toHaveBeenCalled();
+
+      pendingLease.resolve(null);
+      await expect(rejectedRun).resolves.toBe(false);
+      expect(commands[commandKey]).not.toHaveBeenCalled();
+
+      // Once lease is granted, command runs and lease releases cleanly.
+      await expect(workflow.intents.confirm()).resolves.toBe(true);
+      expect(commands[commandKey]).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledOnce();
+    }
+  );
 });

@@ -62,6 +62,19 @@ internal sealed partial class CollectionPanelView
         _title.style.overflow = Overflow.Hidden;
         titleRow.Add(_title);
 
+        _stampButton = CreateButton(
+            string.Empty,
+            _commands.CycleStamps,
+            0f,
+            Sizes.CollectionSearchRowHeight,
+            fixedWidth: false
+        );
+        _stampButton.style.display = DisplayStyle.None;
+        _stampButton.style.fontSize = Sizes.FontBody;
+        _stampButton.style.marginRight = UiSpacing.Md;
+        _stampButton.style.paddingLeft = _stampButton.style.paddingRight = UiSpacing.Lg;
+        titleRow.Add(_stampButton);
+
         _closeButton = CreateCloseButton(_commands.Close);
         _closeButton.style.marginLeft = UiSpacing.Sm;
         titleRow.Add(_closeButton);

@@ -196,6 +196,29 @@ public static class CollectionPanelText
         };
     }
 
+    public static string StampLabel(AtlasStampFilter filter) =>
+        Resolve(
+            filter switch
+            {
+                AtlasStampFilter.Uncollected => new(
+                    "Stamps · Uncollected",
+                    "印章 · 未收集",
+                    "印章 · 未收集"
+                ),
+                AtlasStampFilter.BelowGold => new(
+                    "Stamps · Below Gold",
+                    "印章 · 未十胜",
+                    "印章 · 未十勝"
+                ),
+                AtlasStampFilter.BelowDiamond => new(
+                    "Stamps · Below Diamond",
+                    "印章 · 未满声望十胜",
+                    "印章 · 未滿聲望十勝"
+                ),
+                _ => new("Stamps · All", "印章 · 全部", "印章 · 全部"),
+            }
+        );
+
     private static string Resolve(LocalizedTextSet set) => L.Resolve(set);
 
     private static string FormatSimple(

@@ -31,6 +31,8 @@ export async function dispatchWorkflow(
   try {
     response = await fetch(`${WORKFLOWS_URL}/${dispatch.workflow}/dispatches`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'manual',
       headers: {
         accept: 'application/vnd.github+json',
         authorization: `Bearer ${token}`,
@@ -47,6 +49,7 @@ export async function dispatchWorkflow(
     });
     throw error;
   }
+  await response.body?.cancel().catch(() => undefined);
   if (!response.ok) {
     logError('workflow.dispatch.failed', {
       ...fields,

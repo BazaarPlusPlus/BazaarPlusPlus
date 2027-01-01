@@ -16,6 +16,9 @@ import {
   cardArt,
   heroes,
   names,
+  claimMessage,
+  completeMessage,
+  releaseMessage,
   recordGroup,
   type CardArt
 } from './data';
@@ -31,9 +34,9 @@ import {
   type ReportInput
 } from './report';
 import { QQClient, QQError } from './qq';
-import { releaseMessage } from './releases';
+import { releaseMessage as releaseInfo } from './releases';
 import type { Browser } from '@cloudflare/puppeteer';
-import { openBrowser, render } from './render';
+import { closeBrowser, openBrowser, render } from './render';
 
 const MAX_BUNDLES = 60;
 const MAX_PAGES = 10;
@@ -151,7 +154,7 @@ export async function replyFor(
   const command = parseCommand(job.content, translations);
   if (command.kind === '帮助') return { text: HELP };
   if (command.kind === '状态' || command.kind === '下载')
-    return { text: await releaseMessage(command.kind === '状态', signal) };
+    return { text: await releaseInfo(command.kind === '状态', signal) };
   const data = new Data(env, signal);
   if (command.kind === '解绑') return { text: await data.unbind(job.memberId) };
   const now = Date.now();
@@ -270,10 +273,32 @@ export async function handleJob(job: Job, env: Env): Promise<void> {
     );
     return;
   }
-  await recordGroup(env.DB, job.groupId, true, job.timestamp).catch(() => {});
   const remaining = job.timestamp + 280_000 - Date.now();
   if (remaining <= 0) return;
-  const signal = AbortSignal.timeout(Math.max(1, Math.min(240_000, remaining)));
+  if (!(await claimMessage(env.DB, job.messageId, Date.now()))) {
+    console.log(JSON.stringify({ event: 'bot.duplicate_dropped' }));
+    return;
+  }
+  try {
+    await deliverMessage(
+      job,
+      env,
+      AbortSignal.timeout(Math.min(240_000, remaining))
+    );
+  } catch (error) {
+    await releaseMessage(env.DB, job.messageId).catch(() => {});
+    throw error;
+  }
+  // A failed bookkeeping write after sending must not trigger another reply.
+  await completeMessage(env.DB, job.messageId, Date.now()).catch(() => {});
+}
+
+async function deliverMessage(
+  job: AtMessageJob,
+  env: Env,
+  signal: AbortSignal
+): Promise<void> {
+  await recordGroup(env.DB, job.groupId, true, job.timestamp).catch(() => {});
   const qq = new QQClient(env, signal);
   const started = Date.now();
   const marks: Marks = { queued: started - job.timestamp };
@@ -322,7 +347,8 @@ export async function handleJob(job: Job, env: Env): Promise<void> {
         const shot = await render(
           reply.html,
           (session.browser ??= openBrowser(env.BROWSER)),
-          mark
+          mark,
+          signal
         );
         mark('render');
         mark('bytes', shot.length);
@@ -350,7 +376,7 @@ export async function handleJob(job: Job, env: Env): Promise<void> {
       if (!(error instanceof QQError && error.code === 40054005)) throw error;
     }
   } finally {
-    await session.browser?.then((b) => b.close()).catch(() => {});
+    if (session.browser) await closeBrowser(session.browser);
   }
 }
 export default {

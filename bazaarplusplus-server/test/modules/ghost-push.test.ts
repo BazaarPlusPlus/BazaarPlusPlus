@@ -178,7 +178,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function seedDispatch(count: number, privateKeyPem: string) {
+async function seedDispatch(count: number, privateKeyPem?: string) {
   const topic = 'com.bazaarplusplus.ios';
   const rows = await Promise.all(
     Array.from({ length: count }, async (_, i) => {
@@ -216,7 +216,8 @@ async function seedDispatch(count: number, privateKeyPem: string) {
     APNS_PUSH_ENABLED: 'true',
     APNS_TEAM_ID: 'TESTTEAM01',
     APNS_KEY_ID: 'KEY1234567',
-    APNS_PRIVATE_KEY_P8: privateKeyPem,
+    APNS_PRIVATE_KEY_P8:
+      privateKeyPem ?? (await generateTestApnsKey()).privateKeyPem,
     APNS_TOPIC: topic,
     APNS_ENVIRONMENT: 'sandbox'
   });
@@ -234,11 +235,213 @@ describe('APNs dispatch', () => {
     ]);
   });
 
-  test('preserves a future due time when the claim clock trails the scheduled tick', async () => {
-    const pushEnv = await seedDispatch(
-      1,
-      (await generateTestApnsKey()).privateKeyPem
+  test.each(['BadDeviceToken', 'DeviceTokenNotForTopic', 'Unregistered'])(
+    'revokes the matching grant on APNs 400 %s',
+    async (reason) => {
+      const pushEnv = await seedDispatch(1);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ reason }, { status: 400 })
+      );
+
+      expect(await dispatchDueGhostNotifications(pushEnv, NOW)).toMatchObject({
+        failed: 1
+      });
+      expect(
+        await env.DB.prepare(
+          `SELECT token_hmac, token_cipher, registration_version, delivery_state
+           FROM push_grants JOIN ghost_inbox ON account_id = receiver_account_id`
+        ).first()
+      ).toEqual({
+        token_hmac: null,
+        token_cipher: null,
+        registration_version: 2,
+        delivery_state: 'failed'
+      });
+      expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
+        event: 'push.dispatch.unregistered',
+        status: 400,
+        reason,
+        cleared_grant: true
+      });
+    }
+  );
+
+  test.each([
+    ['BadDeviceToken', 'old timestamp'],
+    ['DeviceTokenNotForTopic', 'renewal']
+  ])('ignores a stale APNs 400 %s after %s', async (reason, stale) => {
+    const pushEnv = await seedDispatch(1);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      if (stale === 'renewal') {
+        await env.DB.prepare(
+          'UPDATE push_grants SET registration_version = 7'
+        ).run();
+      }
+      const timestamp = stale === 'old timestamp' ? NOW - 24_000 : NOW;
+      return Response.json({ reason, timestamp }, { status: 400 });
+    });
+
+    expect(await dispatchDueGhostNotifications(pushEnv, NOW)).toMatchObject({
+      failed: 1
+    });
+    expect(
+      await env.DB.prepare('SELECT token_cipher FROM push_grants').first(
+        'token_cipher'
+      )
+    ).toBeTruthy();
+    expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
+      event: 'push.dispatch.stale_unregistered',
+      status: 400,
+      reason,
+      cleared_grant: false
+    });
+  });
+
+  test.each(['PayloadTooLarge', 'BadExpirationDate'])(
+    'keeps the grant on APNs 400 %s',
+    async (reason) => {
+      const pushEnv = await seedDispatch(1);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ reason }, { status: 400 })
+      );
+      expect(await dispatchDueGhostNotifications(pushEnv, NOW)).toMatchObject({
+        failed: 1
+      });
+      expect(
+        await env.DB.prepare('SELECT token_cipher FROM push_grants').first(
+          'token_cipher'
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  test('cancels an oversized APNs error stream before trusting its token error', async () => {
+    const pushEnv = await seedDispatch(1);
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const cancel = vi.fn();
+    const body = new ReadableStream(
+      {
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              '{"reason":"BadDeviceToken"}'.padEnd(16_385)
+            )
+          );
+        },
+        pull(controller) {
+          controller.close();
+        },
+        cancel
+      },
+      { highWaterMark: 0 }
     );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(body, { status: 400 })
+    );
+
+    expect(await dispatchDueGhostNotifications(pushEnv, NOW)).toMatchObject({
+      failed: 1
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(error.mock.calls[0][0]))).toMatchObject({
+      event: 'push.dispatch.rejected',
+      reason: 'unknown',
+      status: 400
+    });
+    expect(
+      await env.DB.prepare('SELECT token_cipher FROM push_grants').first(
+        'token_cipher'
+      )
+    ).toBeTruthy();
+  });
+
+  test('does not refund a 503 when the retry would hit expiration', async () => {
+    const pushEnv = await seedDispatch(1);
+    await env.DB.prepare('UPDATE ghost_inbox SET expires_at_ms = ?1')
+      .bind(NOW + FIFTEEN_MINUTES_MS)
+      .run();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 503 })
+    );
+
+    expect(await dispatchDueGhostNotifications(pushEnv, NOW)).toMatchObject({
+      failed: 1,
+      retried: 0
+    });
+    expect(
+      await env.DB.prepare('SELECT quota_used FROM push_grants').first(
+        'quota_used'
+      )
+    ).toBe(1);
+  });
+
+  test.each([
+    ["UPDATE ghost_inbox SET attempt_id = 'other'", 'sending', 1],
+    ["UPDATE ghost_inbox SET delivery_state = 'skipped'", 'skipped', 1],
+    [
+      "UPDATE push_grants SET quota_day = '2026-08-03', quota_used = 2",
+      'pending',
+      2
+    ]
+  ] as const)(
+    'respects changes during an APNs retry request: %s',
+    async (change, state, used) => {
+      const pushEnv = await seedDispatch(1);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        await env.DB.prepare(change).run();
+        return new Response(null, { status: 429 });
+      });
+
+      await dispatchDueGhostNotifications(pushEnv, NOW);
+      expect(
+        await env.DB.prepare(`SELECT quota_used, delivery_state FROM push_grants
+      JOIN ghost_inbox ON account_id = receiver_account_id`).first()
+      ).toEqual({ quota_used: used, delivery_state: state });
+    }
+  );
+
+  test('isolates a D1 retry failure, rolls back its refund and dispatches later items', async () => {
+    const pushEnv = await seedDispatch(6);
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const seq = await env.DB.prepare(
+      "SELECT seq FROM ghost_inbox WHERE locator = 'dispatch-0'"
+    ).first('seq');
+    await env.DB.prepare(`CREATE TRIGGER fail_retry BEFORE UPDATE ON ghost_inbox
+      WHEN NEW.locator = 'dispatch-0' AND NEW.delivery_state = 'pending'
+      BEGIN SELECT RAISE(ABORT, 'injected retry failure'); END`).run();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) =>
+      new Headers(init?.headers).get('apns-collapse-id') === 'dispatch-0'
+        ? new Response('invalid JSON', { status: 503 })
+        : new Response(null)
+    );
+    try {
+      expect(
+        await dispatchDueGhostNotifications(pushEnv, NOW + 9, 60, () => NOW + 9)
+      ).toMatchObject({ processed: 6, failed: 1, sent: 5, retried: 0 });
+      expect(JSON.parse(String(error.mock.calls[0][0]))).toEqual({
+        event: 'push.dispatch.item_error',
+        seq,
+        error_name: 'Error'
+      });
+      expect(
+        await env.DB.prepare(`SELECT quota_used, delivery_state FROM push_grants
+        JOIN ghost_inbox ON account_id = receiver_account_id WHERE seq = ?1`)
+          .bind(seq)
+          .first()
+      ).toEqual({ quota_used: 1, delivery_state: 'sending' });
+    } finally {
+      await env.DB.prepare('DROP TRIGGER fail_retry').run();
+    }
+  });
+
+  test('preserves a future due time when the claim clock trails the scheduled tick', async () => {
+    const pushEnv = await seedDispatch(1);
     const result = await dispatchDueGhostNotifications(
       pushEnv,
       NOW + 37,
@@ -281,10 +484,7 @@ describe('APNs dispatch', () => {
   });
 
   test('signs once for concurrent sends and renews after a 403 on the next tick', async () => {
-    const pushEnv = await seedDispatch(
-      6,
-      (await generateTestApnsKey()).privateKeyPem
-    );
+    const pushEnv = await seedDispatch(6);
     const sign = vi.spyOn(crypto.subtle, 'sign');
     const signatures = () =>
       sign.mock.calls.filter(([, key]) => key.algorithm.name === 'ECDSA');
@@ -701,6 +901,8 @@ describe('POST /push/register and DELETE /push/register', () => {
     );
     expect(wrongRes.status).toBe(204);
     expect(wrongRes.headers.get('cache-control')).toBe('no-store');
+    expect(wrongRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(wrongRes.headers.get('Referrer-Policy')).toBe('no-referrer');
     expect(wrongRes.headers.get('x-request-id')).toBeTruthy();
 
     const stillActive = await env.DB.prepare(
@@ -1241,78 +1443,77 @@ describe('APNs dispatcher and scheduled push cron', () => {
     const s3 = await dispatchDueGhostNotifications(pushEnv, t3, 60, () => t3);
     expect(s3).toMatchObject({ sent: 1, skipped: 1 });
 
-    // Day +1: test 503-then-200 recovery and 3rd daily attempt 429 NOT scheduling futile retry.
+    // Day +1: retry both the first and last available daily slots.
     const day1 = NOW + 24 * 60 * 60 * 1000;
-    await seedGhostBattle({
-      bundleId: '01J00000000000000000000310',
-      runId: 'run-apns-503-ok',
-      uploaderAccountId: 'challenger-503-ok',
-      opponentAccountId: 'acct-apns-1',
-      battleId: 'battle-apns-503-ok',
-      recordedAtMs: day1 - 10_000,
-      storedAtMs: day1 - 5_000
-    });
-    await enqueueGhostNotification(
-      env.DB,
-      {
-        source: 'test',
-        eventKey: 'ev-apns-503-ok',
-        uploaderAccountId: 'challenger-503-ok',
-        battleId: 'battle-apns-503-ok',
-        bundleId: '01J00000000000000000000310'
-      },
-      day1
-    );
+    const tick = (n: number) => day1 + n * FIFTEEN_MINUTES_MS;
+    const dispatchAt = (n: number) =>
+      dispatchDueGhostNotifications(pushEnv, tick(n), 60, () => tick(n));
+    const quota = () =>
+      env.DB.prepare(
+        "SELECT quota_used, last_sent_at_ms FROM push_grants WHERE account_id = 'acct-apns-1'"
+      ).first();
+    async function enqueueAt(n: number) {
+      const bundleId = `01J0000000000000000000032${n}`;
+      const uploaderAccountId = `challenger-retry-${n}`;
+      const battleId = `battle-retry-${n}`;
+      await seedGhostBattle({
+        bundleId,
+        runId: `run-retry-${n}`,
+        uploaderAccountId,
+        opponentAccountId: 'acct-apns-1',
+        battleId,
+        recordedAtMs: tick(n) - 10_000,
+        storedAtMs: tick(n) - 5_000
+      });
+      await enqueueGhostNotification(
+        env.DB,
+        {
+          source: 'test',
+          eventKey: `ev-retry-${n}`,
+          uploaderAccountId,
+          battleId,
+          bundleId
+        },
+        tick(n)
+      );
+    }
+    await enqueueAt(0);
     fetchSpy.mockResolvedValueOnce(
-      new Response(JSON.stringify({ reason: 'ServiceUnavailable' }), {
-        status: 503
+      new Response('invalid JSON', { status: 503 })
+    );
+    expect(await dispatchAt(0)).toMatchObject({ retried: 1 });
+    expect(await quota()).toEqual({ quota_used: 0, last_sent_at_ms: day1 });
+    expect(
+      logSpy.mock.calls.map(([line]) => JSON.parse(String(line)))
+    ).toContainEqual(
+      expect.objectContaining({
+        event: 'push.dispatch.retry_scheduled',
+        status: 503,
+        reason: 'unknown'
       })
     );
-    expect(
-      await dispatchDueGhostNotifications(pushEnv, day1, 60, () => day1)
-    ).toMatchObject({ retried: 1 });
+    fetchSpy.mockResolvedValueOnce(new Response(null));
+    expect(await dispatchAt(1)).toMatchObject({ sent: 1 });
+    expect(await quota()).toEqual({ quota_used: 1, last_sent_at_ms: tick(1) });
 
-    const day1Retry = day1 + FIFTEEN_MINUTES_MS;
-    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 200 }));
-    expect(
-      await dispatchDueGhostNotifications(
-        pushEnv,
-        day1Retry,
-        60,
-        () => day1Retry
-      )
-    ).toMatchObject({ sent: 1 });
+    await enqueueAt(2);
+    fetchSpy.mockResolvedValueOnce(new Response(null));
+    expect(await dispatchAt(2)).toMatchObject({ sent: 1 });
 
-    // 3rd attempt of day1 hits 429: daily quota is now 3/3 so retry must NOT be scheduled.
-    const day1Cap = day1 + 2 * FIFTEEN_MINUTES_MS;
-    await seedGhostBattle({
-      bundleId: '01J00000000000000000000313',
-      runId: 'run-apns-cap-429',
-      uploaderAccountId: 'challenger-cap-429',
-      opponentAccountId: 'acct-apns-1',
-      battleId: 'battle-apns-cap-429',
-      recordedAtMs: day1Cap - 10_000,
-      storedAtMs: day1Cap - 5_000
-    });
-    await enqueueGhostNotification(
-      env.DB,
-      {
-        source: 'test',
-        eventKey: 'ev-apns-cap-429',
-        uploaderAccountId: 'challenger-cap-429',
-        battleId: 'battle-apns-cap-429',
-        bundleId: '01J00000000000000000000313'
-      },
-      day1Cap
-    );
+    await enqueueAt(3);
     fetchSpy.mockResolvedValueOnce(
-      new Response(JSON.stringify({ reason: 'TooManyRequests' }), {
-        status: 429
-      })
+      Response.json({ reason: 'TooManyRequests' }, { status: 429 })
     );
-    expect(
-      await dispatchDueGhostNotifications(pushEnv, day1Cap, 60, () => day1Cap)
-    ).toMatchObject({ failed: 1, retried: 0 });
+    expect(await dispatchAt(3)).toMatchObject({ retried: 1 });
+    expect(await quota()).toEqual({ quota_used: 2, last_sent_at_ms: tick(3) });
+    fetchSpy.mockResolvedValueOnce(new Response(null));
+    expect(await dispatchAt(4)).toMatchObject({ sent: 1 });
+    expect(await quota()).toEqual({ quota_used: 3, last_sent_at_ms: tick(4) });
+
+    await enqueueAt(5);
+    const callsAtCap = fetchSpy.mock.calls.length;
+    expect(await dispatchAt(5)).toMatchObject({ skipped: 1, sent: 0 });
+    expect(fetchSpy).toHaveBeenCalledTimes(callsAtCap);
 
     // Day +2: test first-attempt transport error (no resend!) and consecutive 503 exhaustion.
     const day2 = NOW + 2 * 24 * 60 * 60 * 1000;
@@ -1345,6 +1546,8 @@ describe('APNs dispatcher and scheduled push cron', () => {
         `SELECT delivery_state, due_at_ms, attempts FROM ghost_inbox WHERE event_key = 'ev-apns-net1'`
       ).first()
     ).toEqual({ delivery_state: 'failed', due_at_ms: null, attempts: 1 });
+
+    expect(await quota()).toEqual({ quota_used: 1, last_sent_at_ms: day2 });
 
     // Consecutive 503 fails on attempt 2.
     const day2b = day2 + FIFTEEN_MINUTES_MS;
@@ -1395,6 +1598,11 @@ describe('APNs dispatcher and scheduled push cron', () => {
         `SELECT delivery_state, due_at_ms, attempts FROM ghost_inbox WHERE event_key = 'ev-apns-503x2'`
       ).first()
     ).toEqual({ delivery_state: 'failed', due_at_ms: null, attempts: 2 });
+
+    expect(await quota()).toEqual({
+      quota_used: 2,
+      last_sent_at_ms: day2bRetry
+    });
 
     // Day +3: live clock catches an item that expired after scheduledTime before claim.
     const day3 = NOW + 3 * 24 * 60 * 60 * 1000;
