@@ -151,6 +151,9 @@ internal sealed partial class HistoryPanel : MonoBehaviour
         Instance.RefreshLocalizationInternal();
     }
 
+    internal void TrackImportedGhostBattle(string localBattleId) =>
+        _coordinator?.TrackImportedGhostBattle(localBattleId);
+
     private void OpenFromDockEntryInternal()
     {
         EnsureInitialized();

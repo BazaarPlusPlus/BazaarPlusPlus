@@ -88,6 +88,7 @@ public sealed class GhostDeepLinkReplayController
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Action<string>? _onBattleImported;
     private readonly Func<GhostTapCommitValidity>? _checkTapValidity;
+    private readonly Func<CancellationToken, Task<GhostTapCommitValidity>>? _checkTapValidityAsync;
     private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _processGate = new(1, 1);
 
@@ -104,7 +105,8 @@ public sealed class GhostDeepLinkReplayController
         Action<string>? onBattleImported = null,
         Action? beforeReplay = null,
         Func<bool>? isTapStillValid = null,
-        Func<GhostTapCommitValidity>? checkTapValidity = null
+        Func<GhostTapCommitValidity>? checkTapValidity = null,
+        Func<CancellationToken, Task<GhostTapCommitValidity>>? checkTapValidityAsync = null
     )
     {
         _syncService = syncService ?? throw new ArgumentNullException(nameof(syncService));
@@ -115,6 +117,7 @@ public sealed class GhostDeepLinkReplayController
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _onBattleImported = onBattleImported;
         _beforeReplay = beforeReplay;
+        _checkTapValidityAsync = checkTapValidityAsync;
         _checkTapValidity =
             checkTapValidity
             ?? (
@@ -322,9 +325,12 @@ public sealed class GhostDeepLinkReplayController
                 );
             }
 
-            if (_checkTapValidity != null)
+            if (_checkTapValidityAsync != null || _checkTapValidity != null)
             {
-                var tapValidity = _checkTapValidity();
+                var tapValidity =
+                    _checkTapValidityAsync != null
+                        ? await _checkTapValidityAsync(cancellationToken)
+                        : _checkTapValidity!();
                 if (tapValidity == GhostTapCommitValidity.Invalidated)
                 {
                     ClearIfMatches(current);
@@ -341,6 +347,21 @@ public sealed class GhostDeepLinkReplayController
                         GhostDeepLinkOutcome.AbortedUnsafeAtCommit,
                         resolved.LocalBattleId,
                         isTerminal: false
+                    );
+                }
+
+                // Re-verify cancellation, pending identity, and TTL after awaiting async host tap check.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentPending(current))
+                    return GhostDeepLinkAttemptResult.Of(GhostDeepLinkOutcome.Deferred);
+
+                if (_utcNow() >= current.ExpiresAtUtc)
+                {
+                    ClearIfMatches(current);
+                    return GhostDeepLinkAttemptResult.Of(
+                        GhostDeepLinkOutcome.Expired,
+                        resolved.LocalBattleId,
+                        isTerminal: true
                     );
                 }
             }
