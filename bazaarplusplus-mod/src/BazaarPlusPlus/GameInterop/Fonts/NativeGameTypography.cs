@@ -51,7 +51,7 @@ internal static class NativeGameTypography
         releaseHandle: TryRelease,
         isFontAlive: static font => font != null,
         getNow: static () => Time.realtimeSinceStartup,
-        prepareFont: static font => font.ReadFontAssetDefinition(),
+        prepareFont: PrepareChineseFallback,
         onAnyFinished: OnAsyncFontProgress
     );
     private static bool _asyncPreloadEnabled;
@@ -103,6 +103,62 @@ internal static class NativeGameTypography
             throw new InvalidOperationException(
                 "Native game typography was initialized from a different thread."
             );
+
+        TMPro_EventManager.FONT_PROPERTY_EVENT.Add(OnFontPropertyChanged);
+        EnableLoadedChineseMultiAtlas();
+    }
+
+    private static void OnFontPropertyChanged(bool changed, Object? font)
+    {
+        // The game broadcasts a global refresh after applying both locale fallback chains.
+        if (changed && font == null)
+            EnableLoadedChineseMultiAtlas();
+    }
+
+    private static void EnableLoadedChineseMultiAtlas()
+    {
+        var configuration = NotoFontFallbackRuntime._configuration;
+        if (
+            configuration == null
+            || !configuration.TryGetRuleForLocale(ChineseLocale, out var rule)
+        )
+            return;
+
+        EnableLoaded(rule.NotoSansFallbacksOrdered);
+        EnableLoaded(rule.NotoSerifFallbacksOrdered);
+
+        static void EnableLoaded(AssetReferenceT<TMP_FontAsset>[]? references)
+        {
+            if (references == null)
+                return;
+            foreach (var reference in references)
+                if (reference?.Asset is TMP_FontAsset font && font != null)
+                    EnableMultiAtlas(font);
+        }
+    }
+
+    private static void PrepareChineseFallback(TMP_FontAsset font)
+    {
+        font.ReadFontAssetDefinition();
+        EnableMultiAtlas(font);
+    }
+
+    private static void EnableMultiAtlas(TMP_FontAsset font)
+    {
+        if (
+            font.atlasPopulationMode != TMPro.AtlasPopulationMode.Dynamic
+            || font.isMultiAtlasTexturesEnabled
+        )
+            return;
+
+        font.isMultiAtlasTexturesEnabled = true;
+        BppLog.DebugEvent(
+            new BppLogEvent(
+                BppLogFeatureScope.Plugin,
+                "plugin.native_game_fonts.multi_atlas_enabled"
+            ),
+            () => [("font_name", font.name)]
+        );
     }
 
     internal static Outcome PrepareOwnedText(out OwnedTextPreparation? preparation) =>
@@ -505,6 +561,7 @@ internal static class NativeGameTypography
     internal static void Reset()
     {
         EnsureMainThread();
+        TMPro_EventManager.FONT_PROPERTY_EVENT.Remove(OnFontPropertyChanged);
         try
         {
             RestoreBindings();
@@ -725,7 +782,7 @@ internal static class NativeGameTypography
                     continue;
                 }
 
-                font.ReadFontAssetDefinition();
+                PrepareChineseFallback(font);
                 loaded.Add(font);
                 LoadedByRuntimeKey.Add(runtimeKey, font);
                 Handles.Add(handle);

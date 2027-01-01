@@ -35,6 +35,7 @@ public sealed class CollectionPanelViewModel
     public bool SourceSelectorEnabled { get; set; } = true;
     public CollectionSortPriority SortPriority { get; set; } = CollectionSortPriority.Quality;
 
+    public AtlasStampFilter? StampFilter { get; set; }
     public bool DayFilterActive { get; set; }
     public int? DayFilterValue { get; set; }
     public IReadOnlyList<CardHero> AvailableHeroes { get; set; } = Array.Empty<CardHero>();

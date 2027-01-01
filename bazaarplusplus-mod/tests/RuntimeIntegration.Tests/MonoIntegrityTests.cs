@@ -11,12 +11,7 @@ public sealed class MonoIntegrityTests
     [Fact]
     public void Desktop_inventory_matches_active_payload()
     {
-        IntegrityInventory.Matches(
-            "BepInEx/plugins",
-            MonoIntegrity
-                .Plugins.Where(name => name is not ("BppAttest.dll" or "libBppAttest.dylib"))
-                .ToArray()
-        );
+        IntegrityInventory.Matches("BepInEx/plugins", MonoIntegrity.Plugins);
         IntegrityInventory.Matches("BepInEx/patchers", MonoIntegrity.Patchers);
     }
 

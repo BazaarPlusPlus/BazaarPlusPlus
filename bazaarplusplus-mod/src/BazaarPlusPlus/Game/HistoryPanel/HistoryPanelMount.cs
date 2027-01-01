@@ -5,8 +5,10 @@ using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Supporters;
+using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
+using BazaarPlusPlus.Host.Desktop;
 using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -21,7 +23,7 @@ namespace BazaarPlusPlus.Game.HistoryPanel;
 internal sealed class HistoryPanelMount : IBppMountable
 {
     private static TouchHistoryEntry? _touch;
-    private static GhostPushDeepLinkObserver? _pushObserver;
+    private static IGhostPushHostObserver? _pushObserver;
 
     private readonly Func<CombatReplayRuntime?> _combatReplayRuntime;
     private readonly Func<ModApiSession?> _modApiSession;
@@ -127,6 +129,26 @@ internal sealed class HistoryPanelMount : IBppMountable
         var panel = host.AddComponent<HistoryPanel>();
         panel.Configure(dependencies);
         panel.AttachToOverlayHost(overlayHost);
+
+        if (
+            dependencies.GhostSyncService != null
+            && UploadPumpBootstrap.CanActivate(services.GameBuild.Channel)
+        )
+        {
+            var desktopPush = host.AddComponent<DesktopGhostPushObserver>();
+            desktopPush.Initialize(
+                new DesktopGhostPushBridge(),
+                dependencies.GhostSyncService,
+                services.RunContext,
+                () => CombatReplayRuntime.Instance?.SavedReplays,
+                LobbyActive,
+                PathConstants.CombatReplays(dataRoot),
+                () => _overlayHost()?.CloseOpenPanel(),
+                onBattleImported: id => panel.TrackImportedGhostBattle(id),
+                gameRootPath: BepInEx.Paths.GameRootPath
+            );
+            _pushObserver = desktopPush;
+        }
     }
 
     private static bool LobbyActive() =>
@@ -153,6 +175,10 @@ internal sealed class HistoryPanelMount : IBppMountable
         var pushObserver = host.GetComponent<GhostPushDeepLinkObserver>();
         if (pushObserver != null)
             UnityEngine.Object.DestroyImmediate(pushObserver);
+
+        var desktopPushObserver = host.GetComponent<DesktopGhostPushObserver>();
+        if (desktopPushObserver != null)
+            UnityEngine.Object.DestroyImmediate(desktopPushObserver);
 
         var panel = host.GetComponent<HistoryPanel>();
         if (panel != null)

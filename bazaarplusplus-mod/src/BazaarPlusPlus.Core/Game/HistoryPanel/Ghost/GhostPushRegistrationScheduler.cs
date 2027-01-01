@@ -13,6 +13,8 @@ public enum GhostPushUiState
     PermissionDenied,
     Enabled,
     Disabled,
+    TrayOfflineEnabled,
+    TrayOfflineDisabled,
 }
 
 public sealed class GhostPushRegistrationScheduler

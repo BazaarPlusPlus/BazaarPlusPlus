@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Game.HistoryPanel;
 
-internal sealed class GhostPushDeepLinkObserver : MonoBehaviour
+internal sealed class GhostPushDeepLinkObserver : MonoBehaviour, IGhostPushHostObserver
 {
     private const float PollIntervalSeconds = 0.5f;
     private const int SignOutConfirmationPolls = 3;

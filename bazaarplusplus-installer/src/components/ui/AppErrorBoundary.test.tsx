@@ -97,7 +97,7 @@ it('shows a safe, actionable panel for a module evaluation failure', async () =>
   expect(log.value).toContain('BazaarPlusPlus Installer');
   const [close, copy, retry] = root.querySelectorAll('button');
   close.click();
-  expect(invoke).toHaveBeenCalledWith('plugin:window|close', { label: 'main' });
+  expect(invoke).toHaveBeenCalledWith('plugin:process|exit', { code: 0 });
   copy.click();
   await Promise.resolve();
   expect(writeText).toHaveBeenCalledWith(log.value);

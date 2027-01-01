@@ -1085,7 +1085,7 @@ test('APNs due queue scan and push retention use indexed seeks over a large back
   );
   const prunePollGrantQuery = query(
     queries,
-    /DELETE FROM ghost_poll_grants WHERE account_id IN \( SELECT account_id FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires/
+    /DELETE FROM ghost_poll_grants WHERE \(account_id, slot\) IN \( SELECT account_id, slot FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires/
   );
 
   vi.restoreAllMocks();
@@ -1191,7 +1191,7 @@ test('poll inbox uses bounded indexed scans even over a large expired backlog', 
 
   const pollAuthQuery = query(
     queries,
-    /SELECT account_id, generation, registration_version, expires_at_ms FROM ghost_poll_grants WHERE token_hash = \?1/
+    /SELECT account_id, slot, generation, registration_version, expires_at_ms FROM ghost_poll_grants WHERE token_hash = \?1/
   );
   const pollReverifyQuery = query(
     queries,
@@ -1209,7 +1209,7 @@ test('poll inbox uses bounded indexed scans even over a large expired backlog', 
     'sqlite_autoindex_ghost_poll_grants'
   );
   expect(await plan(pollReverifyQuery)).toContain(
-    'sqlite_autoindex_ghost_poll_grants'
+    'SEARCH ghost_poll_grants USING PRIMARY KEY (account_id=? AND slot=?)'
   );
   expect(await plan(pollInboxQuery)).toContain('idx_ghost_inbox_receiver_seq');
   for (const q of queries) {
@@ -1243,17 +1243,39 @@ test('poll inbox uses bounded indexed scans even over a large expired backlog', 
   const tombstoneCleanupOnInsertPlan = await plan({
     sql: `DELETE FROM ghost_poll_grants
           WHERE account_id = ?1
-            AND installation_id = ?2
-            AND revoke_hash = ?3
+            AND slot = ?2
+            AND installation_id = ?3
+            AND revoke_hash = ?4
             AND EXISTS (
               SELECT 1 FROM ghost_poll_revocations
-              WHERE installation_id = ?2
-                AND revoke_hash = ?3
-                AND expires_at_ms > ?4
+              WHERE installation_id = ?3
+                AND revoke_hash = ?4
+                AND expires_at_ms > ?5
             )`,
-    bindings: ['acct-plan', 'iQueryPlanPoll00000001', 'r'.repeat(64), 1000]
+    bindings: [
+      'acct-plan',
+      'desktop',
+      'iQueryPlanPoll00000001',
+      'r'.repeat(64),
+      1000
+    ]
   });
   expect(tombstoneCleanupOnInsertPlan).not.toMatch(/SCAN /);
+
+  const pollGrantPrunePlan = await plan({
+    sql: `DELETE FROM ghost_poll_grants
+          WHERE (account_id, slot) IN (
+            SELECT account_id, slot
+            FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires
+            WHERE expires_at_ms <= ?1
+            ORDER BY expires_at_ms ASC, account_id ASC, slot ASC
+            LIMIT ?2
+          )
+          RETURNING account_id`,
+    bindings: [1000, 100]
+  });
+  expect(pollGrantPrunePlan).toContain('idx_ghost_poll_grants_expires');
+  expect(pollGrantPrunePlan).not.toMatch(/SCAN /);
 
   const tombstonePrunePlan = await plan({
     sql: `DELETE FROM ghost_poll_revocations

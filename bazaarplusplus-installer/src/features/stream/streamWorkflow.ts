@@ -103,10 +103,15 @@ export interface StreamWorkflowIntents {
   moveWindow(delta: number): Promise<boolean>;
 }
 
+export interface StreamWorkflowStartOptions {
+  /** Whether initial mount should ensure (auto-start) a stopped stream service. Defaults to true. */
+  ensureOnStart?: boolean;
+}
+
 export interface StreamWorkflow {
   getSnapshot(): StreamPageSnapshot;
   subscribe(listener: () => void): () => void;
-  start(): Promise<void>;
+  start(options?: StreamWorkflowStartOptions): Promise<void>;
   dispose(): void;
   pause(): void;
   resume(): void;
@@ -190,10 +195,11 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     return () => this.listeners.delete(listener);
   };
 
-  async start() {
+  async start(options?: StreamWorkflowStartOptions) {
     if (this.started) return;
     this.started = true;
     this.disposed = false;
+    const ensureOnStart = options?.ensureOnStart ?? true;
     const lifecycle = ++this.lifecycleEpoch;
     const statusEpoch = ++this.statusEpoch;
     this.state = initialState();
@@ -203,7 +209,11 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     this.clearNoticeTimer();
     this.publish();
 
-    const statusLoad = this.loadInitialStatus(lifecycle, statusEpoch);
+    const statusLoad = this.loadInitialStatus(
+      lifecycle,
+      statusEpoch,
+      ensureOnStart
+    );
     const cropLoad = this.loadInitialCrop(lifecycle);
     await Promise.all([statusLoad, cropLoad]);
     if (!this.isCurrentLifecycle(lifecycle)) return;
@@ -256,9 +266,15 @@ class DefaultStreamWorkflow implements StreamWorkflow {
     this.intervalHandle = null;
   }
 
-  private async loadInitialStatus(lifecycle: number, epoch: number) {
+  private async loadInitialStatus(
+    lifecycle: number,
+    epoch: number,
+    ensureOnStart: boolean
+  ) {
     try {
-      const status = await this.ports.commands.ensureStreamSession();
+      const status = ensureOnStart
+        ? await this.ports.commands.ensureStreamSession()
+        : await this.ports.commands.getStreamStatus();
       if (!this.isCurrentLifecycle(lifecycle) || epoch !== this.statusEpoch) {
         return;
       }
@@ -270,7 +286,7 @@ class DefaultStreamWorkflow implements StreamWorkflow {
       this.state.serviceProblem = streamProblemFromError(
         caught,
         'stream_service_failed',
-        { operation: 'ensure' }
+        { operation: ensureOnStart ? 'ensure' : 'status' }
       );
       this.state.pollingFreshness = 'unknown';
     } finally {

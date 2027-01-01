@@ -327,6 +327,12 @@ internal sealed class DesktopComposition : IDisposable
         else
         {
             _settingsDockRegistry.Register(HistoryPanelHotkeyDockEntry.Create());
+            _settingsDockRegistry.Register(
+                new GhostPushSettingsDockEntry(
+                    HistoryPanelMount.GetGhostPushUiState,
+                    enabled => HistoryPanelMount.TryToggleGhostPush(enabled)
+                )
+            );
             _settingsDockRegistry.Register(UpgradePreviewActivationSettingsDockEntry.Create());
         }
         _settingsDockRegistry.Register(
@@ -365,6 +371,7 @@ internal sealed class DesktopComposition : IDisposable
         }
         else
         {
+            _settingsDockRegistry.Register(AtlasStampSettingsDockEntry.CreateEntry());
             _settingsDockRegistry.Register(ClassicHeroSelectionSettingsDockEntry.Create());
             _settingsDockRegistry.Register(AnimatedSkillsSettingsDockEntry.Create());
             _mountables.Register(
@@ -545,7 +552,12 @@ internal sealed class DesktopComposition : IDisposable
 
     public void Start() => _core.Start();
 
-    public void Tick() => _runSkillImpactModule.Tick();
+    public void Tick()
+    {
+        if (_services.Config.EnableAtlasStampsConfig is { } stamps)
+            AtlasStampTracker.Tick(stamps.Value);
+        _runSkillImpactModule.Tick();
+    }
 
     public void OnApplicationPause(bool paused)
     {
@@ -588,6 +600,7 @@ internal sealed class DesktopComposition : IDisposable
 
     public void Dispose()
     {
+        AtlasStampTracker.Reset();
         _core.Stop();
         _endOfRunCaptureWorkflow.Dispose();
         _encounterPreviewPlans.Dispose();

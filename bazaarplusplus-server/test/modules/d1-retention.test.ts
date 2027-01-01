@@ -21,7 +21,10 @@ const CUTOFF = NOW - D1_RETENTION_MS;
 const id = (index: number) => `01J9${String(index).padStart(22, '0')}`;
 
 beforeEach(async () => {
-  await env.DB.prepare('DELETE FROM bundles').run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM bundles'),
+    env.DB.prepare('DELETE FROM ghost_poll_grants')
+  ]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -259,6 +262,53 @@ test('push retention deletes expired inbox rows and only past-day expired push g
     { account_id: 'grant-same-day' }
   ]);
 });
+
+test.each([
+  { expired: 'android', live: 'desktop' },
+  { expired: 'desktop', live: 'android' }
+])(
+  'push retention deletes expired $expired but preserves live $live on the same account',
+  async ({ expired, live }) => {
+    await env.DB.prepare(
+      `INSERT INTO ghost_poll_grants (
+         account_id, slot, installation_id, token_hash, registration_version,
+         registered_at_ms, generation, expires_at_ms, revoke_hash
+       ) VALUES
+         ('shared', ?1, 'expired-installation', ?2, 3, 101, 'expired-generation', ?3, ?4),
+         ('shared', ?5, 'live-installation', ?6, 7, 203, 'live-generation', ?7, ?8)`
+    )
+      .bind(
+        expired,
+        'a'.repeat(64),
+        NOW - 17,
+        'b'.repeat(64),
+        live,
+        'c'.repeat(64),
+        NOW + 53,
+        'd'.repeat(64)
+      )
+      .run();
+
+    const result = await pruneExpiredPushState(env.DB, NOW);
+    expect(result.deletedPollGrants).toBe(1);
+    const remaining = await env.DB.prepare(
+      `SELECT * FROM ghost_poll_grants WHERE account_id = 'shared'`
+    ).all();
+    expect(remaining.results).toEqual([
+      {
+        account_id: 'shared',
+        slot: live,
+        installation_id: 'live-installation',
+        token_hash: 'c'.repeat(64),
+        registration_version: 7,
+        registered_at_ms: 203,
+        generation: 'live-generation',
+        expires_at_ms: NOW + 53,
+        revoke_hash: 'd'.repeat(64)
+      }
+    ]);
+  }
+);
 
 test('the minute push cron never runs D1 retention', async () => {
   await seedBundleBacklog(env.DB, 1, CUTOFF - 1);

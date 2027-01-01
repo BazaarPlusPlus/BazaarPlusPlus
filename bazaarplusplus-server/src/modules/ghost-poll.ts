@@ -183,6 +183,21 @@ function readRevokeHash(body: Record<string, unknown>): string {
   return value;
 }
 
+export type GhostPollSlot = 'android' | 'desktop';
+
+function readOptionalPollSlot(
+  body: Record<string, unknown>,
+  defaultWhenOmitted: GhostPollSlot | null
+): GhostPollSlot | null {
+  if (body.slot === undefined) return defaultWhenOmitted;
+  if (body.slot === 'android' || body.slot === 'desktop') {
+    return body.slot;
+  }
+  throw apiError('invalid_body', 'slot must be android or desktop', {
+    details: { field: 'slot' }
+  });
+}
+
 function readOptionalReplace(body: Record<string, unknown>): boolean {
   if (body.replace === undefined) return false;
   if (typeof body.replace !== 'boolean') {
@@ -216,6 +231,7 @@ function readOptionalExpectedGeneration(
 
 interface ExistingPollGrantRow {
   account_id: string;
+  slot: GhostPollSlot;
   installation_id: string;
   registration_version: number;
   generation: string;
@@ -234,6 +250,7 @@ export async function registerPollGrant(
   const claim = readGameAccountClaim(body);
   const installationId = readInstallationId(body);
   const revokeHash = readRevokeHash(body);
+  const slot = readOptionalPollSlot(body, 'android') ?? 'android';
   const replace = readOptionalReplace(body);
   const expectedGeneration = readOptionalExpectedGeneration(body, replace);
 
@@ -250,24 +267,33 @@ export async function registerPollGrant(
   const tokenHash = await sha256Hex(pollToken);
 
   let current: ExistingPollGrantRow | null;
-  let colliding: { account_id: string; expires_at_ms: number } | null;
+  let colliding: {
+    account_id: string;
+    slot: GhostPollSlot;
+    expires_at_ms: number;
+  } | null;
   try {
     const [currentRow, collidingRow] = await Promise.all([
       env.DB.prepare(
-        `SELECT account_id, installation_id, registration_version, generation, expires_at_ms
+        `SELECT account_id, slot, installation_id, registration_version, generation, expires_at_ms
          FROM ghost_poll_grants
-         WHERE account_id = ?1`
+         WHERE account_id = ?1
+           AND slot = ?2`
       )
-        .bind(official.id)
+        .bind(official.id, slot)
         .first<ExistingPollGrantRow>(),
       env.DB.prepare(
-        `SELECT account_id, expires_at_ms
+        `SELECT account_id, slot, expires_at_ms
          FROM ghost_poll_grants
          WHERE installation_id = ?1
-           AND account_id != ?2`
+           AND NOT (account_id = ?2 AND slot = ?3)`
       )
-        .bind(installationId, official.id)
-        .first<{ account_id: string; expires_at_ms: number }>()
+        .bind(installationId, official.id, slot)
+        .first<{
+          account_id: string;
+          slot: GhostPollSlot;
+          expires_at_ms: number;
+        }>()
     ]);
     current = currentRow;
     colliding = collidingRow;
@@ -278,7 +304,7 @@ export async function registerPollGrant(
   if (colliding !== null && colliding.expires_at_ms > now) {
     throw apiError(
       'push_device_conflict',
-      'Installation is actively registered to another account',
+      'Installation is actively registered to another account or slot',
       { details: { reason: 'installation_in_use' } }
     );
   }
@@ -321,10 +347,10 @@ export async function registerPollGrant(
     statements.push(
       env.DB.prepare(
         `DELETE FROM ghost_poll_grants
-         WHERE account_id != ?1
-           AND installation_id = ?2
-           AND expires_at_ms <= ?3`
-      ).bind(official.id, installationId, now)
+         WHERE installation_id = ?1
+           AND NOT (account_id = ?2 AND slot = ?3)
+           AND expires_at_ms <= ?4`
+      ).bind(installationId, official.id, slot, now)
     );
   }
 
@@ -334,11 +360,12 @@ export async function registerPollGrant(
     statements.push(
       env.DB.prepare(
         `INSERT INTO ghost_poll_grants (
-           account_id, installation_id, token_hash,
+           account_id, slot, installation_id, token_hash,
            registration_version, registered_at_ms, generation, expires_at_ms, revoke_hash
-         ) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7)`
+         ) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8)`
       ).bind(
         official.id,
+        slot,
         installationId,
         tokenHash,
         now,
@@ -352,38 +379,41 @@ export async function registerPollGrant(
       env.DB.prepare(
         `DELETE FROM ghost_poll_grants
          WHERE account_id = ?1
-           AND installation_id = ?2
-           AND revoke_hash = ?3
+           AND slot = ?2
+           AND installation_id = ?3
+           AND revoke_hash = ?4
            AND EXISTS (
              SELECT 1 FROM ghost_poll_revocations
-             WHERE installation_id = ?2
-               AND revoke_hash = ?3
-               AND expires_at_ms > ?4
+             WHERE installation_id = ?3
+               AND revoke_hash = ?4
+               AND expires_at_ms > ?5
            )`
-      ).bind(official.id, installationId, revokeHash, now)
+      ).bind(official.id, slot, installationId, revokeHash, now)
     );
   } else {
     statements.push(
       env.DB.prepare(
         `UPDATE ghost_poll_grants
-         SET installation_id = ?2,
-             token_hash = ?3,
-             registration_version = ?4,
-             registered_at_ms = ?5,
-             generation = ?6,
-             expires_at_ms = ?7,
-             revoke_hash = ?8
+         SET installation_id = ?3,
+             token_hash = ?4,
+             registration_version = ?5,
+             registered_at_ms = ?6,
+             generation = ?7,
+             expires_at_ms = ?8,
+             revoke_hash = ?9
          WHERE account_id = ?1
-           AND registration_version = ?9
-           AND generation = ?10
+           AND slot = ?2
+           AND registration_version = ?10
+           AND generation = ?11
            AND NOT EXISTS (
              SELECT 1 FROM ghost_poll_revocations
-             WHERE installation_id = ?2
-               AND revoke_hash = ?8
-               AND expires_at_ms > ?5
+             WHERE installation_id = ?3
+               AND revoke_hash = ?9
+               AND expires_at_ms > ?6
            )`
       ).bind(
         official.id,
+        slot,
         installationId,
         tokenHash,
         registrationVersion,
@@ -495,13 +525,24 @@ export async function revokePollGrant(
 
   if (hasGameClaim) {
     const claim = readGameAccountClaim(body);
+    const slot = readOptionalPollSlot(body, null);
     const official = await verifyGameAccountClaim(claim);
     try {
-      await env.DB.prepare(
-        `DELETE FROM ghost_poll_grants WHERE account_id = ?1`
-      )
-        .bind(official.id)
-        .run();
+      if (slot === null) {
+        await env.DB.prepare(
+          `DELETE FROM ghost_poll_grants WHERE account_id = ?1`
+        )
+          .bind(official.id)
+          .run();
+      } else {
+        await env.DB.prepare(
+          `DELETE FROM ghost_poll_grants
+           WHERE account_id = ?1
+             AND slot = ?2`
+        )
+          .bind(official.id, slot)
+          .run();
+      }
     } catch {
       throw apiError(
         'storage_unavailable',
@@ -511,7 +552,8 @@ export async function revokePollGrant(
     logEvent('push.poll.revoked', {
       request_id: requestId,
       account_hash: await accountHash(official.id),
-      mode: 'game_claim'
+      mode: 'game_claim',
+      ...(slot === null ? {} : { slot })
     });
     return;
   }
@@ -578,6 +620,7 @@ export async function revokePollGrant(
 
 interface PollGrantAuthRow {
   account_id: string;
+  slot: GhostPollSlot;
   generation: string;
   registration_version: number;
   expires_at_ms: number;
@@ -634,7 +677,7 @@ export async function pollGhostInbox(
   let grant: PollGrantAuthRow | null;
   try {
     grant = await env.DB.prepare(
-      `SELECT account_id, generation, registration_version, expires_at_ms
+      `SELECT account_id, slot, generation, registration_version, expires_at_ms
        FROM ghost_poll_grants
        WHERE token_hash = ?1`
     )
@@ -664,12 +707,14 @@ export async function pollGhostInbox(
          FROM ghost_poll_grants
          WHERE token_hash = ?1
            AND account_id = ?2
-           AND generation = ?3
-           AND registration_version = ?4
-           AND expires_at_ms > ?5`
+           AND slot = ?3
+           AND generation = ?4
+           AND registration_version = ?5
+           AND expires_at_ms > ?6`
       ).bind(
         tokenHash,
         grant.account_id,
+        grant.slot,
         grant.generation,
         grant.registration_version,
         now

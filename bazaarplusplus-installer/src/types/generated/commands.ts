@@ -6,6 +6,22 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 export const commands = {
 	getAppBootstrap: () => __TAURI_INVOKE<AppBootstrap>("get_app_bootstrap"),
 	setAppLocale: (locale: string) => __TAURI_INVOKE<null>("set_app_locale", { locale }),
+	beginMainWindowDocument: (generation: number) => __TAURI_INVOKE<MainWindowBootState>("begin_main_window_document", { generation }),
+	syncMainWindowRoute: (generation: number, documentId: number, seq: number, route: string, historySearch: string | null) => __TAURI_INVOKE<null>("sync_main_window_route", { generation, documentId, seq, route, historySearch }),
+	acquireMainWindowKeepMounted: (generation: number, documentId: number) => __TAURI_INVOKE<number>("acquire_main_window_keep_mounted", { generation, documentId }),
+	releaseMainWindowKeepMounted: (leaseId: number) => __TAURI_INVOKE<null>("release_main_window_keep_mounted", { leaseId }),
+	markStartupUpdateCheckSettled: (generation: number, installedVersion: string | null) => __TAURI_INVOKE<null>("mark_startup_update_check_settled", { generation, installedVersion }),
+	getUpdaterInstallStatus: () => __TAURI_INVOKE<UpdaterInstallSnapshot>("get_updater_install_status"),
+	acknowledgeUpdaterInstall: (installId: number) => __TAURI_INVOKE<null>("acknowledge_updater_install", { installId }),
+	checkAppUpdate: (generation: number, documentId: number) => __TAURI_INVOKE<{
+	handleId: number,
+	version: string,
+	body: string | null,
+	rawJson: string,
+	alreadyInstalled: boolean,
+} | null>("check_app_update", { generation, documentId }),
+	dismissAppUpdate: (handleId: number) => __TAURI_INVOKE<null>("dismiss_app_update", { handleId }),
+	installAppUpdate: (generation: number, documentId: number, handleId: number) => __TAURI_INVOKE<InstallAppUpdateResult>("install_app_update", { generation, documentId, handleId }),
 	getInstallState: (gamePath: string | null) => __TAURI_INVOKE<InstallState>("get_install_state", { gamePath }),
 	chooseGameDirectory: () => __TAURI_INVOKE<GameDirectorySelection>("choose_game_directory"),
 	installMod: (gamePath: string) => __TAURI_INVOKE<InstallState>("install_mod", { gamePath }),
@@ -97,6 +113,14 @@ export type AppLinks = {
 	xiaohongshu: string,
 	kofi: string,
 	supporter_list: string,
+};
+
+export type AvailableAppUpdate = {
+	handleId: number,
+	version: string,
+	body: string | null,
+	rawJson: string,
+	alreadyInstalled: boolean,
 };
 
 export type CardCatalogProgress = {
@@ -387,6 +411,8 @@ export type InstallActions = {
 	can_launch: boolean,
 };
 
+export type InstallAppUpdateResult = { outcome: "installed"; installId: number } | { outcome: "already_installed" } | { outcome: "failed"; installId: number; diagnostic: string };
+
 export type InstallGameState = {
 	path_valid: boolean,
 };
@@ -486,6 +512,14 @@ export type LocalStreamFrame = {
 	command: string | null,
 	command_args_json: string | null,
 	responds_to_seq: number | null,
+};
+
+export type MainWindowBootState = {
+	documentId: number,
+	skipStartupUpdateCheck: boolean,
+	installedUpdateVersion: string | null,
+	streamReadOnlyOnMount: boolean,
+	updaterInstall: UpdaterInstallSnapshot,
 };
 
 export type ResetBepinexResult = {
@@ -589,3 +623,5 @@ export type StreamServiceStatus = {
 	active_window_offset: number,
 	db: StreamDbStatus,
 };
+
+export type UpdaterInstallSnapshot = { kind: "idle" } | { kind: "running"; installId: number; version: string } | { kind: "succeeded"; installId: number; version: string } | { kind: "failed"; installId: number; version: string; diagnostic: string };
