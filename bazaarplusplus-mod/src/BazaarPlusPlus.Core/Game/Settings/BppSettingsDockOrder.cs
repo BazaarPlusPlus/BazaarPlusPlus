@@ -45,4 +45,5 @@ public static class BppSettingsDockOrder
     public const int AnimatedSkills = 34;
     public const int HapticFeedback = 35;
     public const int GhostPushNotifications = 36;
+    public const int AtlasStamps = 37;
 }

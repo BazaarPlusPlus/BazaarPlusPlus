@@ -35,14 +35,28 @@ export async function readBoundedText(
   }
 }
 
+function responseHeaders(init: {
+  requestId: string;
+  headers?: HeadersInit;
+}): Headers {
+  const headers = new Headers(init.headers);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Request-Id', init.requestId);
+  if (!headers.has('X-Content-Type-Options')) {
+    headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  if (!headers.has('Referrer-Policy')) {
+    headers.set('Referrer-Policy', 'no-referrer');
+  }
+  return headers;
+}
+
 export function jsonResponse(
   body: unknown,
   init: ResponseInit & { requestId: string }
 ): Response {
-  const headers = new Headers(init.headers);
+  const headers = responseHeaders(init);
   headers.set('Content-Type', 'application/json; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
-  headers.set('X-Request-Id', init.requestId);
 
   return new Response(JSON.stringify(body), {
     ...init,
@@ -54,10 +68,9 @@ export function htmlResponse(
   html: string,
   init: ResponseInit & { requestId: string }
 ): Response {
-  const headers = new Headers(init.headers);
+  const headers = responseHeaders(init);
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
-  headers.set('X-Request-Id', init.requestId);
+  headers.set('X-Frame-Options', 'DENY');
 
   return new Response(html, {
     ...init,
@@ -69,9 +82,7 @@ export function noContentResponse(init: {
   requestId: string;
   headers?: HeadersInit;
 }): Response {
-  const headers = new Headers(init.headers);
-  headers.set('Cache-Control', 'no-store');
-  headers.set('X-Request-Id', init.requestId);
+  const headers = responseHeaders(init);
 
   return new Response(null, {
     status: 204,

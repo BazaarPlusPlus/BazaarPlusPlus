@@ -1305,6 +1305,23 @@ describe('records read from Bundles', () => {
 });
 
 describe('website account API', () => {
+  test.each([
+    'https://attacker.workers.dev',
+    'https://bazaarplusplus-site-preview.attacker.workers.dev'
+  ])('rejects a same-origin POST from %s', async (origin) => {
+    const response = await webPost(
+      makeHarness(),
+      '/api/logout',
+      {},
+      undefined,
+      origin
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'forbidden_origin' }
+    });
+  });
+
   test('serves /api/* only through WebApi, checks Origin on POST, and answers 404 and 405', async () => {
     const harness = makeHarness();
     expect(
@@ -1433,6 +1450,8 @@ describe('website account API', () => {
 
     const run = await webGet(harness, '/api/runs/run-owned', owner.cookie);
     expect(run.status).toBe(200);
+    expect(run.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(run.headers.get('Referrer-Policy')).toBe('no-referrer');
     expect(await run.json()).toEqual({
       run: {
         run_id: 'run-owned',
@@ -1454,6 +1473,8 @@ describe('website account API', () => {
       owner.cookie
     );
     expect(payload.status).toBe(200);
+    expect(payload.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(payload.headers.get('Referrer-Policy')).toBe('no-referrer');
     expect(payload.headers.get('Content-Type')).toBe(
       'application/x-bpp-run-v6'
     );

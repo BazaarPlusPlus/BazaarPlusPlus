@@ -67,4 +67,31 @@ describe('confirmed operation controller', () => {
     expect(controller.dismiss()).toBe(true);
     expect(controller.getSnapshot()).toBeNull();
   });
+
+  it('awaits keep-mounted lease before running, aborts on rejection, and releases in finally', async () => {
+    const release = vi.fn();
+    const acquireKeepMounted = vi
+      .fn<() => Promise<(() => void) | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(release);
+    const controller = createConfirmedOperationController<
+      { kind: 'uninstall' },
+      string
+    >({ acquireKeepMounted });
+    const execute = vi.fn(async () => ({ ok: true as const }));
+
+    controller.request({ kind: 'uninstall' });
+    await expect(controller.run(execute, String)).resolves.toBe(false);
+    expect(execute).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toEqual({
+      phase: 'confirming',
+      target: { kind: 'uninstall' },
+      problem: null
+    });
+
+    await expect(controller.run(execute, String)).resolves.toBe(true);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot()).toBeNull();
+  });
 });

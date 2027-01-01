@@ -14,6 +14,7 @@ import {
 import { AppRoutes } from './App';
 import { commandClient } from './api/commandClient';
 import { SemanticProblemError } from './api/problems';
+import { resetMainWindowBootStateForTest } from './features/shared/windowActivity';
 import { LocaleProvider } from './i18n/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from './i18n/messages';
 import * as fixtures from './test-fixtures/shell/fixtures';
@@ -36,7 +37,6 @@ vi.mock('./api/commandClient', async () => {
   const { nativeCommands } = await import('./api/nativeCommands');
   return { commandClient: createPreviewCommands(nativeCommands) };
 });
-vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }));
 // Every case is a fresh app launch, so the once-per-process startup check is
 // always claimable.
 vi.mock('./features/about/updater', async (importOriginal) => ({
@@ -284,6 +284,7 @@ afterEach(async () => {
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   host.runtime = false;
   host.windows = false;
+  resetMainWindowBootStateForTest();
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -301,16 +302,27 @@ async function settle() {
 }
 
 /** Omit volatile generated markup so dependency and version bumps do not rewrite every snapshot. */
-function normalize(html: string): string {
+function normalize(html: string, version = __FRONTEND_VERSION__): string {
+  const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const versionPattern = new RegExp(
+    `(?<![0-9.])${escapedVersion}(?![0-9.])`,
+    'g'
+  );
   return html
     .replace(/«r[0-9a-z]+»|_r_[0-9a-z]+_|:r[0-9a-z]+:/g, '«id»')
     .replace(
       /(<svg\b[^>]*\bclass="lucide [^"]*"[^>]*>)[\s\S]*?<\/svg>/g,
       '$1</svg>'
     )
-    .replaceAll(__FRONTEND_VERSION__, '«version»')
+    .replace(versionPattern, '«version»')
     .replaceAll('><', '>\n<');
 }
+
+it('normalizes version labels without changing the loopback address', () => {
+  expect(normalize('v7.0.0 <span>7.0.0</span> 127.0.0.1', '7.0.0')).toBe(
+    'v«version» <span>«version»</span> 127.0.0.1'
+  );
+});
 
 describe('shell DOM snapshots', () => {
   it.each(cases)(
@@ -323,12 +335,13 @@ describe('shell DOM snapshots', () => {
       );
       seed?.(commandClient);
       if (update) {
-        const { check } = await import('@tauri-apps/plugin-updater');
-        vi.mocked(check).mockResolvedValue({
-          ...fixtures.availableUpdate,
-          downloadAndInstall: vi.fn(),
-          close: vi.fn()
-        } as unknown as Awaited<ReturnType<typeof check>>);
+        vi.spyOn(commandClient, 'checkAppUpdate').mockResolvedValue({
+          handleId: 1,
+          version: fixtures.availableUpdate.version,
+          body: fixtures.availableUpdate.body,
+          rawJson: JSON.stringify(fixtures.availableUpdate.rawJson),
+          alreadyInstalled: false
+        });
       }
 
       await act(async () =>

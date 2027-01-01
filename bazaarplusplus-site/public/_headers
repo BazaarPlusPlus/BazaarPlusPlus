@@ -1,3 +1,17 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://cdn.bazaarplusplus.com data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.bazaarplusplus.com https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000
+  Cache-Control: no-cache
+
 # Build output carries a content hash in its filenames.
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
+
+/review-icons/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400

@@ -49,14 +49,16 @@ export interface LegacyDataWorkflow {
 }
 
 export function createLegacyDataWorkflow({
-  commands
+  commands,
+  acquireKeepMounted
 }: {
   commands: LegacyDataCommandPort;
+  acquireKeepMounted?: () => Promise<(() => void) | null>;
 }): LegacyDataWorkflow {
   const confirmation = createConfirmedOperationController<
     LegacyDeleteTarget,
     InstallProblem
-  >();
+  >({ acquireKeepMounted });
   const listeners = new Set<() => void>();
   let load: LegacyDataLoad = { phase: 'idle' };
   let notice: LegacyDeleteNotice | null = null;

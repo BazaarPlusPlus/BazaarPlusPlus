@@ -1,4 +1,5 @@
 import type { Env } from '../env';
+import { readBoundedText } from '../http/bounded-text';
 import {
   PUSH_APNS_EXPIRATION_SECONDS,
   PUSH_COOLDOWN_MS,
@@ -27,6 +28,11 @@ const GENERIC_GHOST_ALERT = {
   'loc-key': 'A player faced your ghost board. Tap to watch the replay.'
 } as const;
 const APNS_TIMEOUT_MS = 10_000;
+const PERMANENT_INVALID_TOKEN_REASONS = new Set([
+  'BadDeviceToken',
+  'DeviceTokenNotForTopic',
+  'Unregistered'
+]);
 
 export interface PushDispatchSummary {
   readonly processed: number;
@@ -96,7 +102,6 @@ interface ClaimedDeliveryRow {
   registration_version: number | null;
   registered_at_ms: number | null;
   quota_day: string;
-  quota_used: number;
 }
 
 interface PendingInspectRow {
@@ -170,7 +175,7 @@ async function claimAndSendOne(
         `SELECT i.seq, i.locator, i.receiver_account_id, i.grant_generation,
                 i.expires_at_ms, i.attempts,
                 g.token_hmac, g.token_cipher, g.registration_version, g.registered_at_ms,
-                g.quota_day, g.quota_used
+                g.quota_day
          FROM ghost_inbox AS i
          JOIN push_grants AS g ON g.account_id = i.receiver_account_id
          WHERE i.seq = ?1 AND i.attempt_id = ?2 AND i.delivery_state = 'sending'`
@@ -252,7 +257,7 @@ async function claimAndSendOne(
     claimed.token_hmac === null ||
     claimed.registration_version === null
   ) {
-    await markState(db, seq, attemptId, 'failed', null);
+    await markState(db, seq, attemptId, 'failed');
     return 'failed';
   }
 
@@ -264,14 +269,14 @@ async function claimAndSendOne(
     claimed.token_cipher
   );
   if (deviceToken === null) {
-    await markState(db, seq, attemptId, 'failed', null);
+    await markState(db, seq, attemptId, 'failed');
     logError('push.dispatch.decrypt_failed', { seq });
     return 'failed';
   }
 
   const sendNow = clock();
   if (claimed.expires_at_ms <= sendNow) {
-    await markState(db, seq, attemptId, 'skipped', null);
+    await markState(db, seq, attemptId, 'skipped');
     return 'skipped';
   }
 
@@ -306,14 +311,14 @@ async function claimAndSendOne(
     });
   } catch {
     // Ambiguous transport failure: never auto-resend visible alerts to avoid duplicate chimes.
-    await markState(db, seq, attemptId, 'failed', null);
+    await markState(db, seq, attemptId, 'failed');
     logError('push.dispatch.transport_error', { seq });
     return 'failed';
   }
 
   if (response.status === 200) {
     await response.body?.cancel().catch(() => undefined);
-    await markState(db, seq, attemptId, 'sent', null);
+    await markState(db, seq, attemptId, 'sent');
     return 'sent';
   }
 
@@ -321,13 +326,16 @@ async function claimAndSendOne(
   let reason = 'unknown';
   let apnsTimestampMs: number | null = null;
   try {
-    const body = await response.json<{
-      reason?: unknown;
-      timestamp?: unknown;
-    }>();
-    if (typeof body.reason === 'string') reason = body.reason;
-    if (typeof body.timestamp === 'number' && Number.isFinite(body.timestamp)) {
-      apnsTimestampMs = body.timestamp;
+    const raw = await readBoundedText(response, 16 * 1024);
+    if (raw !== null) {
+      const body = JSON.parse(raw) as { reason?: unknown; timestamp?: unknown };
+      if (typeof body.reason === 'string') reason = body.reason;
+      if (
+        typeof body.timestamp === 'number' &&
+        Number.isFinite(body.timestamp)
+      ) {
+        apnsTimestampMs = body.timestamp;
+      }
     }
   } catch {
     await response.body?.cancel().catch(() => undefined);
@@ -335,8 +343,11 @@ async function claimAndSendOne(
 
   if (response.status === 403) clearApnsJwtCache();
 
-  if (response.status === 410) {
-    // Guard against a stale 410 wiping out a newer registration of the same account.
+  if (
+    response.status === 410 ||
+    (response.status === 400 && PERMANENT_INVALID_TOKEN_REASONS.has(reason))
+  ) {
+    // A delayed token rejection must not clear a newer registration.
     const nextGeneration = generateGrantGeneration();
     const maxRegisteredAt =
       apnsTimestampMs !== null
@@ -379,22 +390,37 @@ async function claimAndSendOne(
       clearedGrant
         ? 'push.dispatch.unregistered'
         : 'push.dispatch.stale_unregistered',
-      { seq, status: 410, reason, cleared_grant: clearedGrant }
+      { seq, status: response.status, reason, cleared_grant: clearedGrant }
     );
     return 'failed';
   }
 
   const retryAt = responseNow + PUSH_RETRY_DELAY_MS;
-  const quotaAllowsRetry =
-    utcQuotaDay(retryAt) !== claimed.quota_day ||
-    claimed.quota_used < PUSH_DAILY_QUOTA;
   if (
     (response.status === 429 || response.status >= 500) &&
     claimed.attempts < PUSH_MAX_ATTEMPTS &&
-    retryAt < claimed.expires_at_ms &&
-    quotaAllowsRetry
+    retryAt < claimed.expires_at_ms
   ) {
-    await markState(db, seq, attemptId, 'pending', retryAt);
+    // Refund only this attempt's reservation. Keep last_sent_at_ms for the APNs cooldown.
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE push_grants
+         SET quota_used = MAX(0, quota_used - 1)
+         WHERE account_id = (
+           SELECT receiver_account_id FROM ghost_inbox
+           WHERE seq = ?1 AND attempt_id = ?2 AND delivery_state = 'sending'
+         ) AND quota_day = ?3`
+        )
+        .bind(seq, attemptId, claimed.quota_day),
+      db
+        .prepare(
+          `UPDATE ghost_inbox
+         SET delivery_state = 'pending', due_at_ms = ?3
+         WHERE seq = ?1 AND attempt_id = ?2 AND delivery_state = 'sending'`
+        )
+        .bind(seq, attemptId, retryAt)
+    ]);
     logEvent('push.dispatch.retry_scheduled', {
       seq,
       status: response.status,
@@ -403,7 +429,7 @@ async function claimAndSendOne(
     return 'retried';
   }
 
-  await markState(db, seq, attemptId, 'failed', null);
+  await markState(db, seq, attemptId, 'failed');
   logError('push.dispatch.rejected', {
     seq,
     status: response.status,
@@ -416,16 +442,15 @@ async function markState(
   db: D1Database,
   seq: number,
   attemptId: string,
-  state: 'sent' | 'pending' | 'skipped' | 'failed',
-  dueAtMs: number | null
+  state: 'sent' | 'skipped' | 'failed'
 ): Promise<void> {
   await db
     .prepare(
       `UPDATE ghost_inbox
-       SET delivery_state = ?3, due_at_ms = ?4
+       SET delivery_state = ?3, due_at_ms = NULL
        WHERE seq = ?1 AND attempt_id = ?2`
     )
-    .bind(seq, attemptId, state, dueAtMs)
+    .bind(seq, attemptId, state)
     .run();
 }
 
@@ -489,10 +514,17 @@ export async function dispatchDueGhostNotifications(
     while (cursor < seqs.length) {
       const seq = seqs[cursor];
       cursor += 1;
-      // oxlint-disable-next-line no-await-in-loop -- bounded worker pool over due queue items
-      const outcome = await claimAndSendOne(env.DB, config!, jwt, seq, clock);
       summary.processed += 1;
-      summary[outcome] += 1;
+      try {
+        const outcome = await claimAndSendOne(env.DB, config!, jwt, seq, clock);
+        summary[outcome] += 1;
+      } catch (error) {
+        summary.failed += 1;
+        logError('push.dispatch.item_error', {
+          seq,
+          error_name: error instanceof Error ? error.name : 'unknown'
+        });
+      }
     }
   }
 

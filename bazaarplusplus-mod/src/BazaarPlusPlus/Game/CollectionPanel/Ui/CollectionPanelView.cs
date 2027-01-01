@@ -91,6 +91,7 @@ internal sealed partial class CollectionPanelView : IDisposable
     private VisualElement? _searchFrame;
     private TextField? _searchField;
     private Label? _searchPlaceholderLabel;
+    private Button? _stampButton;
     private Button? _dayToggleButton;
     private VisualElement? _dayToggleContent;
     private Label? _dayToggleCaption;
@@ -448,6 +449,15 @@ internal sealed partial class CollectionPanelView : IDisposable
             model.EncounteredMerchantSourceKeys,
             model.SourceSelectorEnabled
         );
+        if (_stampButton != null)
+        {
+            _stampButton.style.display = model.StampFilter.HasValue
+                ? DisplayStyle.Flex
+                : DisplayStyle.None;
+            if (model.StampFilter is { } stamp)
+                _stampButton.text = _stampButton.tooltip = CollectionPanelText.StampLabel(stamp);
+        }
+
         if (_dayToggleButton != null)
         {
             RefreshDayToggle(model.DayFilterValue, model.DayFilterActive);

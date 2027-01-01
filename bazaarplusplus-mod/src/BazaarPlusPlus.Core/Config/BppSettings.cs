@@ -57,6 +57,8 @@ public sealed class BppSettings
 
     public ISetting<bool> EnableAnimatedHeroPortraitsConfig { get; }
     public ISetting<bool>? EnableAnimatedSkillsConfig { get; }
+    public ISetting<bool>? EnableAtlasStampsConfig { get; }
+
     public ISetting<bool>? EnableClassicHeroSelectionConfig { get; }
     public ISetting<bool>? EnableHapticFeedbackConfig { get; }
 
@@ -203,6 +205,12 @@ public sealed class BppSettings
                 "Enabled",
                 true,
                 "Animate all skill icons on the board and in skill details."
+            );
+            EnableAtlasStampsConfig = config.Bind(
+                "AtlasStamps",
+                "Enabled",
+                false,
+                "Show Atlas stamps in tooltips and enable stamp filters in the card collection."
             );
             EnableClassicHeroSelectionConfig = config.Bind(
                 "ClassicHeroSelection",

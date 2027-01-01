@@ -58,6 +58,62 @@ public sealed class CollectionViewStateTests
     private CollectionViewState CreateState() => new(grid, catalog, dayTiers, prefs);
 
     [Fact]
+    public void AtlasSkillProgressRefreshesWithoutChangingTheSelectedTab()
+    {
+        var state = CreateState();
+        var skill = Card("Opening", CardTier.Silver, CardType.Skill);
+        var item = Card("Anchor", CardTier.Bronze);
+        state.AcceptCatalog([skill, item]);
+        state.SetActiveTab(CollectionTabKind.Skills);
+        state.SetStamps(new Dictionary<Guid, int> { [skill.Id] = 0, [item.Id] = 0 });
+        state.CycleStamps();
+        Assert.Equal(skill.Id, Assert.Single(grid.LastPublishedCards).Id);
+        state.SetStamps(new Dictionary<Guid, int> { [skill.Id] = 3, [item.Id] = 0 });
+        Assert.Equal(CollectionTabKind.Skills, state.RefreshStamps().Model.ActiveTab);
+        Assert.Empty(grid.LastPublishedCards);
+        state.SetActiveTab(CollectionTabKind.Items);
+        Assert.Equal(item.Id, Assert.Single(grid.LastPublishedCards).Id);
+    }
+
+    [Fact]
+    public void AtlasFiltersRespectTierBoundariesAndIgnoreUnknownCards()
+    {
+        var state = CreateState();
+        var cards = new[] { "none", "bronze", "silver", "gold", "diamond", "legendary", "unknown" }
+            .Select(name => Card(name, CardTier.Bronze))
+            .ToArray();
+        var stamps = new Dictionary<Guid, int>
+        {
+            [cards[0].Id] = 0,
+            [cards[1].Id] = 1,
+            [cards[2].Id] = 2,
+            [cards[3].Id] = 3,
+            [cards[4].Id] = 4,
+            [cards[5].Id] = 5,
+        };
+        state.AcceptCatalog(cards);
+        Assert.Null(state.CycleStamps());
+        state.SetStamps(stamps);
+        string[] Names() =>
+            grid.LastPublishedCards.Select(c => c.DisplayName).OrderBy(n => n).ToArray();
+        state.CycleStamps();
+        Assert.Equal(new[] { "none" }, Names());
+        state.CycleStamps();
+        Assert.Equal(new[] { "bronze", "none", "silver" }, Names());
+        state.CycleStamps();
+        Assert.Equal(new[] { "bronze", "gold", "none", "silver" }, Names());
+        state.CycleStamps();
+        Assert.Equal(7, Names().Length);
+        state.CycleStamps();
+        state.ResetFilters();
+        Assert.Equal(7, Names().Length);
+        state.CycleStamps();
+        state.SetStamps(null);
+        Assert.Null(state.RefreshStamps().Model.StampFilter);
+        Assert.Equal(7, Names().Length);
+    }
+
+    [Fact]
     public void DisposeResetsPendingSearchAndLoadingAfterLocalizationShutdown()
     {
         var state = CreateState();
