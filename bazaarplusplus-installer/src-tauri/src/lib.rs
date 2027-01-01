@@ -1,6 +1,7 @@
 mod card_catalog;
 mod commands;
 mod config;
+mod ghost_push;
 mod headless;
 pub use headless::run as run_headless;
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub fn run() {
             crate::services::selected_game_installation::SelectedGameInstallationState::default(),
         )
         .manage(crate::stream::runtime::StreamRuntime::default())
+        .manage(crate::ghost_push::GhostPushRuntime::default())
         .manage(crate::services::history::CleanupPlans::new(
             maintenance.clone(),
         ))
@@ -104,10 +106,16 @@ pub fn run() {
                 let runtime = app_handle.state::<crate::stream::runtime::StreamRuntime>();
                 let _ = runtime.ensure(app_handle.clone()).await;
             });
+            let ghost_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let runtime = ghost_handle.state::<crate::ghost_push::GhostPushRuntime>();
+                if let Err(error) = runtime.ensure().await {
+                    eprintln!("failed to start desktop ghost push runtime: {error:#}");
+                }
+            });
             Ok(())
         })
-        // Keep the process alive in the tray while OBS still needs the overlay HTTP server,
-        // destroying the WebView unless an active update or maintenance operation requires it.
+        // Ghost Push stays resident even when OBS is stopped. Release the WebView on normal close.
         .on_window_event(|window, event| {
             if window.label() != crate::main_window::MAIN_WINDOW_LABEL {
                 return;
@@ -128,6 +136,7 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit => crate::ghost_push::clear_bridge_file_best_effort(),
         tauri::RunEvent::ExitRequested { api, code, .. }
             if app_handle
                 .state::<crate::main_window::MainWindowState>()

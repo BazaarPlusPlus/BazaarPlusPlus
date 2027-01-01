@@ -24,14 +24,12 @@ const INIT_SCRIPT_STATE_SENTINEL: &str = "/*__BPP_STATE__*/ null";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CloseDisposition {
-    ExitApp,
     HideToTray,
     DestroyToTray,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CloseAction {
-    ExitApp,
     HideToTray,
     DestroyToTray { generation: u64 },
     IgnoreAlreadyClosing,
@@ -39,22 +37,14 @@ pub(crate) enum CloseAction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CloseContext {
-    pub(crate) stream_running: bool,
     pub(crate) keep_mounted: bool,
     pub(crate) preserve_window_state: bool,
 }
 
 pub(crate) fn close_disposition(context: CloseContext) -> CloseDisposition {
-    // Uninterruptible operations (updates, install/reset/cleanup) must not be
-    // killed by a normal window close even when maintenance temporarily stopped
-    // the overlay HTTP server.
-    if context.keep_mounted {
-        CloseDisposition::HideToTray
-    } else if !context.stream_running {
-        CloseDisposition::ExitApp
-    } else if context.preserve_window_state {
-        // Fullscreen and minimized-from-taskbar states are outside
-        // `tauri-plugin-window-state`'s persisted flags; keep the native window.
+    // Ghost Push keeps the tray host alive independently of OBS. Preserve the WebView
+    // for active operations and native window states the window-state plugin cannot restore.
+    if context.keep_mounted || context.preserve_window_state {
         CloseDisposition::HideToTray
     } else {
         CloseDisposition::DestroyToTray
@@ -190,7 +180,6 @@ enum WindowPhase {
         restore_pending: bool,
         authoritative_route: Option<String>,
     },
-    Exiting,
     Closed,
     Creating {
         generation: u64,
@@ -269,10 +258,9 @@ impl MainWindowInner {
     fn current_ready_generation(&self) -> Option<u64> {
         match self.phase {
             WindowPhase::Ready { generation } => Some(generation),
-            WindowPhase::Closing { .. }
-            | WindowPhase::Exiting
-            | WindowPhase::Closed
-            | WindowPhase::Creating { .. } => None,
+            WindowPhase::Closing { .. } | WindowPhase::Closed | WindowPhase::Creating { .. } => {
+                None
+            }
         }
     }
 
@@ -281,7 +269,7 @@ impl MainWindowInner {
             WindowPhase::Ready { generation } | WindowPhase::Creating { generation } => {
                 Some(generation)
             }
-            WindowPhase::Closing { .. } | WindowPhase::Exiting | WindowPhase::Closed => None,
+            WindowPhase::Closing { .. } | WindowPhase::Closed => None,
         }
     }
 
@@ -698,7 +686,6 @@ impl MainWindowState {
 
     pub(crate) fn decide_close(
         &self,
-        stream_running: bool,
         maintenance_busy: bool,
         preserve_window_state: bool,
     ) -> CloseAction {
@@ -707,21 +694,13 @@ impl MainWindowState {
             WindowPhase::Closing { .. } | WindowPhase::Closed | WindowPhase::Creating { .. } => {
                 CloseAction::IgnoreAlreadyClosing
             }
-            WindowPhase::Exiting => CloseAction::ExitApp,
             WindowPhase::Ready { generation } => {
                 let keep_mounted = inner.has_keep_mounted(maintenance_busy);
                 match close_disposition(CloseContext {
-                    stream_running,
                     keep_mounted,
                     preserve_window_state,
                 }) {
                     CloseDisposition::HideToTray => CloseAction::HideToTray,
-                    CloseDisposition::ExitApp => {
-                        // Close admission atomically so queued frontend leases cannot start
-                        // mutations while the app is tearing down to exit.
-                        inner.phase = WindowPhase::Exiting;
-                        CloseAction::ExitApp
-                    }
                     CloseDisposition::DestroyToTray => {
                         inner.phase = WindowPhase::Closing {
                             generation,
@@ -757,7 +736,7 @@ impl MainWindowState {
                 inner.phase = WindowPhase::Closed;
                 None
             }
-            WindowPhase::Exiting | WindowPhase::Closed | WindowPhase::Creating { .. } => None,
+            WindowPhase::Closed | WindowPhase::Creating { .. } => None,
         }
     }
 
@@ -774,7 +753,7 @@ impl MainWindowState {
                 *restore_pending = true;
                 RestorePlan::None
             }
-            WindowPhase::Exiting | WindowPhase::Creating { .. } => RestorePlan::None,
+            WindowPhase::Creating { .. } => RestorePlan::None,
             WindowPhase::Closed => {
                 let (generation, seed) = inner.begin_create();
                 RestorePlan::Create { generation, seed }
@@ -927,10 +906,6 @@ pub(crate) fn hide_to_tray(window: &tauri::Window) {
 }
 
 pub(crate) fn handle_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
-    let stream_running = window
-        .state::<crate::stream::runtime::StreamRuntime>()
-        .snapshot()
-        .running;
     let maintenance_busy = window
         .state::<crate::services::data_maintenance::DataMaintenanceLock>()
         .is_busy();
@@ -938,19 +913,15 @@ pub(crate) fn handle_close_requested(window: &tauri::Window, api: &tauri::CloseR
         window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false);
     let window_state = window.state::<MainWindowState>().inner().clone();
 
-    match window_state.decide_close(stream_running, maintenance_busy, preserve_window_state) {
-        CloseAction::ExitApp => {}
-        CloseAction::IgnoreAlreadyClosing => {
-            api.prevent_close();
-        }
+    api.prevent_close();
+    match window_state.decide_close(maintenance_busy, preserve_window_state) {
+        CloseAction::IgnoreAlreadyClosing => {}
         CloseAction::HideToTray => {
-            api.prevent_close();
             hide_to_tray(window);
         }
         CloseAction::DestroyToTray { generation } => {
             // Hide immediately, capture the live WebView URL off the main thread so a rapid
             // navigation right before close is never lost, then destroy the WebView.
-            api.prevent_close();
             if let Err(_error) = window.hide() {
                 crate::services::debug_log!("failed to hide closing main window: {_error}");
             }
@@ -1162,61 +1133,35 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn close_disposition_protects_active_work_and_special_states() {
-        assert_eq!(
-            close_disposition(CloseContext {
-                stream_running: false,
-                keep_mounted: false,
-                preserve_window_state: false,
-            }),
-            CloseDisposition::ExitApp
-        );
-        // Even if maintenance stopped the stream server (Reset / Tempo migration),
-        // closing the window must hide rather than killing the process mid-operation.
-        assert_eq!(
-            close_disposition(CloseContext {
-                stream_running: false,
-                keep_mounted: true,
-                preserve_window_state: false,
-            }),
-            CloseDisposition::HideToTray
-        );
-        assert_eq!(
-            close_disposition(CloseContext {
-                stream_running: true,
-                keep_mounted: true,
-                preserve_window_state: false,
-            }),
-            CloseDisposition::HideToTray
-        );
-        assert_eq!(
-            close_disposition(CloseContext {
-                stream_running: true,
-                keep_mounted: false,
-                preserve_window_state: true,
-            }),
-            CloseDisposition::HideToTray
-        );
-        assert_eq!(
-            close_disposition(CloseContext {
-                stream_running: true,
-                keep_mounted: false,
-                preserve_window_state: false,
-            }),
-            CloseDisposition::DestroyToTray
-        );
+    fn close_disposition_keeps_the_tray_resident_and_protects_active_work_and_special_states() {
+        for (keep_mounted, preserve_window_state, expected) in [
+            (false, false, CloseDisposition::DestroyToTray),
+            (true, false, CloseDisposition::HideToTray),
+            (false, true, CloseDisposition::HideToTray),
+            (true, true, CloseDisposition::HideToTray),
+        ] {
+            assert_eq!(
+                close_disposition(CloseContext {
+                    keep_mounted,
+                    preserve_window_state
+                }),
+                expected
+            );
+        }
     }
 
     #[test]
-    fn exit_app_closes_lease_admission_without_preventing_exit() {
+    fn normal_close_rejects_new_leases_and_keeps_the_host_alive_until_quit() {
         let state = MainWindowState::default();
         let boot = state.begin_document(1).unwrap();
         assert_eq!(
-            state.decide_close(false, false, false),
-            CloseAction::ExitApp
+            state.decide_close(false, false),
+            CloseAction::DestroyToTray { generation: 1 }
         );
-        // Once ExitApp won, queued frontend leases must be rejected and exit must not be blocked.
         assert!(state.acquire_frontend_lease(1, boot.document_id).is_err());
+        assert!(state.on_destroyed().is_none());
+        assert!(state.should_prevent_exit(None));
+        state.mark_quitting();
         assert!(!state.should_prevent_exit(None));
         assert_eq!(state.plan_restore(), RestorePlan::None);
     }
@@ -1228,11 +1173,11 @@ mod tests {
         assert!(state.sync_route(1, boot1.document_id, 1, "/stream", None));
 
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::IgnoreAlreadyClosing
         );
         assert_eq!(state.plan_restore(), RestorePlan::None);
@@ -1275,7 +1220,7 @@ mod tests {
             Some("?hero=Mak&page=3")
         ));
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
@@ -1294,7 +1239,7 @@ mod tests {
         // Close generation 2 BEFORE main.tsx runs restoreTrayRoute() / begin_document(2).
         // Native webview.url() still reports default `/` — it must NOT overwrite the snapshot.
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 2 }
         );
         assert!(!state.record_closing_url(2, "/"));
@@ -1330,10 +1275,7 @@ mod tests {
         assert!(state.acquire_frontend_lease(1, boot_a.document_id).is_err());
         assert!(!state.sync_route(1, boot_a.document_id, 99, "/about", None));
         assert_eq!(state.active_lease_ids(), HashSet::from([lease_b]));
-        assert_eq!(
-            state.decide_close(false, false, false),
-            CloseAction::HideToTray
-        );
+        assert_eq!(state.decide_close(false, false), CloseAction::HideToTray);
     }
 
     #[test]
@@ -1345,7 +1287,7 @@ mod tests {
 
         // User clicks Run 42 and closes immediately before GlobalShell's route sync reaches Rust.
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.record_closing_url(1, "/history/run-42"));
@@ -1374,7 +1316,7 @@ mod tests {
         assert!(state.sync_route(1, boot1.document_id, 1, "/history?hero=Mak", None));
 
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.record_closing_url(1, "/stream"));
@@ -1395,7 +1337,7 @@ mod tests {
         assert!(!state.should_prevent_exit(None));
 
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
@@ -1408,7 +1350,7 @@ mod tests {
         assert_eq!(generation, 2);
         assert!(state.finish_create(2, true));
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 2 }
         );
         assert!(!state.should_prevent_exit(Some(0)));
@@ -1423,7 +1365,7 @@ mod tests {
     fn finish_create_does_not_clear_subsequent_close_exit_suppression() {
         let state = MainWindowState::default();
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());
@@ -1434,7 +1376,7 @@ mod tests {
         };
         assert!(state.finish_create(generation, true));
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 2 }
         );
         assert!(!state.finish_create(generation, true));
@@ -1455,7 +1397,7 @@ mod tests {
 
         // Destroy + recreate also preserves it.
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         assert!(state.on_destroyed().is_none());

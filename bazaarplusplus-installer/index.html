@@ -26,7 +26,7 @@
         function closeApp() {
           try {
             window.__TAURI_INTERNALS__
-              .invoke('plugin:window|close', { label: 'main' })
+              .invoke('plugin:process|exit', { code: 0 })
               .catch(closeWindow);
           } catch (error) {
             closeWindow();

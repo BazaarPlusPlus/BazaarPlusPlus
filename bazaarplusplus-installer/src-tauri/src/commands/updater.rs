@@ -560,11 +560,8 @@ mod tests {
         assert!(state.try_acquire_native_operation().is_err());
         assert!(state.acquire_frontend_lease(1, boot_b.document_id).is_err());
 
-        // Even with stream stopped and zero UI leases, closing MUST hide instead of ExitApp.
-        assert_eq!(
-            state.decide_close(false, false, false),
-            CloseAction::HideToTray
-        );
+        // An active updater keeps the window mounted even with zero UI leases.
+        assert_eq!(state.decide_close(false, false), CloseAction::HideToTray);
 
         // A second install attempt from doc B is rejected while the first install is in flight.
         let duplicate =
@@ -654,15 +651,15 @@ mod tests {
             UpdaterInstallSnapshot::Idle
         );
 
-        // Maintenance is allowed again once updater finishes, and close with stream stopped exits.
+        // Once the updater finishes, maintenance and WebView destruction are allowed again.
         drop(
             state
                 .try_acquire_native_operation()
                 .expect("maintenance allowed"),
         );
         assert_eq!(
-            state.decide_close(false, false, false),
-            CloseAction::ExitApp
+            state.decide_close(false, false),
+            CloseAction::DestroyToTray { generation: 1 }
         );
     }
 
@@ -723,7 +720,7 @@ mod tests {
         assert_ne!(id1, id2);
         assert_eq!(slot.len(), 1);
         assert_eq!(
-            state.decide_close(true, false, false),
+            state.decide_close(false, false),
             CloseAction::DestroyToTray { generation: 1 }
         );
         let _ = state.on_destroyed();

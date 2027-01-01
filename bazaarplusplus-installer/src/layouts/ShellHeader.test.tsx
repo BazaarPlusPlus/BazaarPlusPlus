@@ -193,7 +193,7 @@ describe('ShellHeader', () => {
       container.querySelector('button[aria-label="最小化窗口"]')
     ).not.toBeNull();
     expect(
-      container.querySelector('button[aria-label="关闭窗口"]')
+      container.querySelector('button[aria-label="隐藏到托盘"]')
     ).not.toBeNull();
 
     await act(async () => {
@@ -312,7 +312,7 @@ describe('ShellHeader', () => {
         )
       );
       expect(getStreamStatus).toHaveBeenCalledOnce();
-      expect(closeLabel()).toBe('关闭窗口');
+      expect(closeLabel()).toBe('隐藏到托盘');
 
       vi.mocked(getStreamStatus).mockResolvedValue({
         ...idleStreamStatus,
@@ -335,7 +335,7 @@ describe('ShellHeader', () => {
         tauriWindow.state.focusHandler?.({ payload: true })
       );
       expect(getStreamStatus).toHaveBeenCalledTimes(3);
-      expect(closeLabel()).toBe('关闭窗口');
+      expect(closeLabel()).toBe('隐藏到托盘');
     } finally {
       await act(async () => root.unmount());
       container.remove();

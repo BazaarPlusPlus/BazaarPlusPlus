@@ -43,11 +43,18 @@ axum = { version = "0.8", default-features = false, features = [
   "query",
   "tokio"
 ] }
+reqwest = { version = "0.13", default-features = false, features = [
+  "json",
+  "rustls-no-provider"
+] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1.53.1", features = [
   "rt-multi-thread",
   "macros",
   "sync",
-  "net"
+  "net",
+  "time"
 ] }
 rusqlite = { workspace = true, features = ["bundled", "backup"] }
 time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
@@ -59,13 +66,41 @@ tauri-specta = { version = "=2.0.0-rc.25", features = ["typescript"] }
 tempfile.workspace = true
 sha2.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = [
+  "NSBundle",
+  "NSDictionary",
+  "NSError",
+  "NSObject",
+  "NSSet",
+  "NSString"
+] }
+objc2-user-notifications = { version = "0.3", features = [
+  "UNNotification",
+  "UNNotificationContent",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSettings",
+  "UNNotificationSound",
+  "UNUserNotificationCenter",
+  "block2"
+] }
+security-framework = "3.7"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
+  "Data_Xml_Dom",
+  "Foundation",
+  "UI_Notifications",
   "Win32_Foundation",
+  "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
-  "Win32_System_Threading"
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging"
 ] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
