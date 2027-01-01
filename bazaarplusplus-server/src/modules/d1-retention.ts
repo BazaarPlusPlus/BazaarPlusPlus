@@ -193,10 +193,10 @@ export async function pruneExpiredPushState(
         db
           .prepare(
             `DELETE FROM ghost_poll_grants
-             WHERE account_id IN (
-               SELECT account_id FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires
+             WHERE (account_id, slot) IN (
+               SELECT account_id, slot FROM ghost_poll_grants INDEXED BY idx_ghost_poll_grants_expires
                WHERE expires_at_ms <= ?1
-               ORDER BY expires_at_ms ASC, account_id ASC
+               ORDER BY expires_at_ms ASC, account_id ASC, slot ASC
                LIMIT ?2
              )
              RETURNING account_id`

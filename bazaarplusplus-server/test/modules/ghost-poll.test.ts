@@ -1302,4 +1302,275 @@ describe('ghost poll grants & bounded polling', () => {
     );
     expect(expiredRes.status).toBe(401);
   });
+
+  test('android and desktop slots coexist independently per account, enforce per-slot single device, and reject cross-slot installation_id reuse', async () => {
+    const accountId = '9007199254741888';
+    const androidSecret = 'a'.repeat(43);
+    const desktopSecret1 = 'd'.repeat(43);
+    const desktopSecret2 = 'e'.repeat(43);
+
+    const invalidSlotRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        slot: 'ios',
+        installation_id: 'dInvalidSlot00000000001',
+        revoke_hash: await sha256Hex(desktopSecret1)
+      }),
+      baseEnv()
+    );
+    expect(invalidSlotRes.status).toBe(400);
+    expect(
+      (await invalidSlotRes.json<{ error: { details?: { field?: string } } }>())
+        .error.details?.field
+    ).toBe('slot');
+
+    const otherAccountId = '9007199254741899';
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId))
+      .mockResolvedValueOnce(sdkOfficialOk(otherAccountId))
+      .mockResolvedValueOnce(sdkOfficialOk(accountId));
+
+    // 1. Default omitted slot registers into the 'android' slot.
+    const androidRegRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        installation_id: 'aPhoneSlot000000000001',
+        revoke_hash: await sha256Hex(androidSecret)
+      }),
+      baseEnv()
+    );
+    expect(androidRegRes.status).toBe(200);
+    const androidReg = await androidRegRes.json<{
+      poll_token: string;
+      initial_cursor: string;
+      generation: string;
+    }>();
+
+    // 2. Same installation_id cannot be reused across the desktop slot while active.
+    const crossSlotCollision = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        slot: 'desktop',
+        installation_id: 'aPhoneSlot000000000001',
+        revoke_hash: await sha256Hex(desktopSecret1),
+        replace: true
+      }),
+      baseEnv()
+    );
+    expect(crossSlotCollision.status).toBe(409);
+    expect(
+      (
+        await crossSlotCollision.json<{
+          error: { details?: { reason?: string } };
+        }>()
+      ).error.details?.reason
+    ).toBe('installation_in_use');
+
+    // 3. Distinct desktop installation coexists with android without replace=true.
+    const desktopRegRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        slot: 'desktop',
+        installation_id: 'dDesktopTray0000000001',
+        revoke_hash: await sha256Hex(desktopSecret1)
+      }),
+      baseEnv()
+    );
+    expect(desktopRegRes.status).toBe(200);
+    const desktopReg = await desktopRegRes.json<{
+      poll_token: string;
+      initial_cursor: string;
+      generation: string;
+    }>();
+    expect(desktopReg.generation).not.toBe(androidReg.generation);
+
+    // 4. A second desktop PC hits 409 other_device_active without replace=true, then replaces desktop while keeping android alive.
+    const desktopConflict = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        slot: 'desktop',
+        installation_id: 'dDesktopTray0000000002',
+        revoke_hash: await sha256Hex(desktopSecret2)
+      }),
+      baseEnv()
+    );
+    expect(desktopConflict.status).toBe(409);
+    expect(
+      (
+        await desktopConflict.json<{
+          error: { details?: { reason?: string } };
+        }>()
+      ).error.details?.reason
+    ).toBe('other_device_active');
+
+    const desktopReplaceRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        slot: 'desktop',
+        installation_id: 'dDesktopTray0000000002',
+        revoke_hash: await sha256Hex(desktopSecret2),
+        replace: true
+      }),
+      baseEnv()
+    );
+    expect(desktopReplaceRes.status).toBe(200);
+    const desktopReplaced = await desktopReplaceRes.json<{
+      poll_token: string;
+      initial_cursor: string;
+    }>();
+
+    // Seed a new battle and confirm BOTH Android and replaced Desktop poll tokens read it independently!
+    await seedBattle({
+      bundleId: '01J00000000000000000000991',
+      uploaderAccountId: '9007199254741889',
+      battleId: 'battle-coexist-1',
+      opponentAccountId: accountId
+    });
+    const enq = await enqueueGhostNotification(
+      env.DB,
+      {
+        source: 'test',
+        eventKey: 'ev-coexist-1',
+        uploaderAccountId: '9007199254741889',
+        battleId: 'battle-coexist-1',
+        bundleId: '01J00000000000000000000991'
+      },
+      NOW
+    );
+    expect(enq.status).toBe('enqueued');
+
+    const oldDesktopPoll = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(desktopReg.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${desktopReg.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(oldDesktopPoll.status).toBe(401);
+
+    const newDesktopPoll = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(desktopReplaced.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${desktopReplaced.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(newDesktopPoll.status).toBe(200);
+    expect(
+      (await newDesktopPoll.json<{ latest: { id: string } | null }>()).latest
+        ?.id
+    ).toBe(enq.status === 'enqueued' ? enq.locator : '');
+
+    const androidPoll = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(androidReg.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${androidReg.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(androidPoll.status).toBe(200);
+    expect(
+      (await androidPoll.json<{ latest: { id: string } | null }>()).latest?.id
+    ).toBe(enq.status === 'enqueued' ? enq.locator : '');
+
+    // 5. Slot-scoped game-claim DELETE revokes desktop without disturbing android.
+    const slotRevoke = await worker.fetch(
+      jsonRequest('/push/poll/register', 'DELETE', {
+        ...sdkClaim(accountId),
+        slot: 'desktop'
+      }),
+      baseEnv()
+    );
+    expect(slotRevoke.status).toBe(204);
+
+    const desktopAfterRevoke = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(desktopReplaced.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${desktopReplaced.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(desktopAfterRevoke.status).toBe(401);
+
+    const androidStillAlive = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(androidReg.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${androidReg.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(androidStillAlive.status).toBe(200);
+
+    // 6. Account-level game-claim DELETE with omitted `slot` revokes all slots for that account
+    //    (matching docs/api-reference.md) without affecting another account's active grant.
+    const desktopReRegRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(accountId),
+        installation_id: 'd' + '2'.repeat(32),
+        revoke_hash: await sha256Hex('desktop-secret-3-0123456789abcdef'),
+        slot: 'desktop'
+      }),
+      baseEnv()
+    );
+    expect(desktopReRegRes.status).toBe(200);
+    const desktopReReg = await desktopReRegRes.json<{
+      poll_token: string;
+      initial_cursor: string;
+    }>();
+
+    const otherAndroidRes = await worker.fetch(
+      jsonRequest('/push/poll/register', 'POST', {
+        ...sdkClaim(otherAccountId),
+        installation_id: 'a' + '9'.repeat(32),
+        revoke_hash: await sha256Hex('other-android-secret-0123456789ab')
+      }),
+      baseEnv()
+    );
+    expect(otherAndroidRes.status).toBe(200);
+    const otherAndroid = await otherAndroidRes.json<{
+      poll_token: string;
+      initial_cursor: string;
+    }>();
+
+    const allSlotsRevoke = await worker.fetch(
+      jsonRequest('/push/poll/register', 'DELETE', {
+        ...sdkClaim(accountId)
+      }),
+      baseEnv()
+    );
+    expect(allSlotsRevoke.status).toBe(204);
+
+    const desktopAfterAllRevoke = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(desktopReReg.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${desktopReReg.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(desktopAfterAllRevoke.status).toBe(401);
+
+    const androidAfterAllRevoke = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(androidReg.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${androidReg.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(androidAfterAllRevoke.status).toBe(401);
+
+    const otherAndroidStillAlive = await worker.fetch(
+      new Request(
+        `${ORIGIN}/ghost-battles/inbox/poll?after=${encodeURIComponent(otherAndroid.initial_cursor)}`,
+        { headers: { Authorization: `Bearer ${otherAndroid.poll_token}` } }
+      ),
+      baseEnv()
+    );
+    expect(otherAndroidStillAlive.status).toBe(200);
+  });
 });
