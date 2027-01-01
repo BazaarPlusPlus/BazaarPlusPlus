@@ -376,6 +376,13 @@
       "producer": "android-app"
     },
     {
+      "path": "lib/arm64-v8a/libBppAttest.so",
+      "host": "melonloader",
+      "ownership": "private",
+      "producer": "android-app",
+      "optional": true
+    },
+    {
       "path": "lib/arm64-v8a/libe_sqlite3.so",
       "host": "melonloader",
       "ownership": "dependency",
