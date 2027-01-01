@@ -2,7 +2,7 @@
   <!-- Generated from release/payload.json by bun release/cli.ts sync. -->
   <Target Name="ValidatePayloadInventoryProjection" BeforeTargets="PrepareForBuild;CollectPayloadFiles">
     <GetFileHash Files="$(MSBuildThisFileDirectory)../payload.json" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_PayloadInventoryHash" /></GetFileHash>
-    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != '5E530AAEC10ACBB1E99AD5761BB25AB165EB830D1437CC403756401D00FF293B'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
+    <Error Condition="'%(_PayloadInventoryHash.FileHash)' != '117A851B9625AE33E05E658FF3D4C46A220A7F2701BC5F6DA8622D43384990EE'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
   </Target>
   <Target Name="CollectPayloadFiles" DependsOnTargets="ValidatePayloadInventoryProjection">
     <PropertyGroup>
