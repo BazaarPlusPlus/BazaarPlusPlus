@@ -364,7 +364,7 @@ public static class MyPluginInfo
   >
     <WriteLinesToFile
       File="$(TargetDir)$(TargetName).version"
-      Lines="$(Version).prod"
+      Lines="$(Version)"
       Overwrite="true"
     />
     <Copy

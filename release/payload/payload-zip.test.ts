@@ -86,7 +86,7 @@ test.each<[TauriBuildPlatform, string, number]>([
     const fixture = fixtureRoot(platform);
     fs.writeFileSync(path.join(fixture.sourceDir, fileName), 'launcher');
     fs.chmodSync(path.join(fixture.sourceDir, fileName), mode);
-    writeStagedModVersion(fixture, '5.6.0.prod');
+    writeStagedModVersion(fixture, '5.6.0');
 
     try {
       const first = preparePayloadZip({
@@ -171,7 +171,7 @@ test.each(['ffmpeg', 'ffmpeg-LICENSE.txt', 'BppReplayRecorder.app'])(
     const plugins = path.join(fixture.sourceDir, 'BepInEx', 'plugins');
     fs.mkdirSync(plugins, { recursive: true });
     fs.writeFileSync(path.join(plugins, fileName), 'retired');
-    writeStagedModVersion(fixture, '5.6.0.prod');
+    writeStagedModVersion(fixture, '5.6.0');
 
     try {
       expect(() =>
@@ -186,26 +186,29 @@ test.each(['ffmpeg', 'ffmpeg-LICENSE.txt', 'BppReplayRecorder.app'])(
   }
 );
 
-test('preparePayloadZip rejects an unparseable staging version', () => {
-  const fixture = fixtureRoot('windows');
-  writeStagedModVersion(fixture, 'not-a-version');
+test.each(['not-a-version', '5.6.0.prod'])(
+  'preparePayloadZip rejects staging version %s',
+  (version) => {
+    const fixture = fixtureRoot('windows');
+    writeStagedModVersion(fixture, version);
 
-  try {
-    expect(() =>
-      preparePayloadZip({
-        ...fixture,
-        requiredStagingPaths: ['BepInEx/plugins/BazaarPlusPlus.version']
-      })
-    ).toThrow(/product version mismatch/);
-  } finally {
-    fs.rmSync(fixture.rootDir, { recursive: true, force: true });
+    try {
+      expect(() =>
+        preparePayloadZip({
+          ...fixture,
+          requiredStagingPaths: ['BepInEx/plugins/BazaarPlusPlus.version']
+        })
+      ).toThrow(/product version mismatch/);
+    } finally {
+      fs.rmSync(fixture.rootDir, { recursive: true, force: true });
+    }
   }
-});
+);
 
 test('prepare and validation reject a compatible but different product version', () => {
   const fixture = fixtureRoot('windows');
   fixture.productVersion = '5.5.0';
-  writeStagedModVersion(fixture, '5.4.0.prod');
+  writeStagedModVersion(fixture, '5.4.0');
   try {
     for (const check of [preparePayloadZip, validatePayloadZip]) {
       expect(() => check({ ...fixture, requiredStagingPaths: [] })).toThrow(
@@ -219,7 +222,7 @@ test('prepare and validation reject a compatible but different product version',
 
 test('preparation rejects a plugin that the installer does not own', () => {
   const fixture = fixtureRoot('windows');
-  writeStagedModVersion(fixture, `${fixture.productVersion}.prod`);
+  writeStagedModVersion(fixture, fixture.productVersion);
   fs.writeFileSync(
     path.join(fixture.sourceDir, 'BepInEx/plugins/Forgotten.dll'),
     'plugin'
@@ -236,7 +239,7 @@ test('preparation rejects a plugin that the installer does not own', () => {
 test('preparePayloadZip rejects a staged mod that writes a Data Root the installer does not read', () => {
   const fixture = fixtureRoot('macos');
   fixture.productVersion = '5.3.0';
-  writeStagedModVersion(fixture, '5.3.0.prod');
+  writeStagedModVersion(fixture, '5.3.0');
   writeStagedHistoryDatabaseContract(fixture, 2, 'BazaarPlusPlusV7');
 
   try {
@@ -259,7 +262,7 @@ test('preparePayloadZip rejects a staged mod that writes a Data Root the install
 test('preparePayloadZip rejects a mod database schema the installer does not support', () => {
   const fixture = fixtureRoot('macos');
   fixture.productVersion = '5.3.0';
-  writeStagedModVersion(fixture, '5.3.0.prod');
+  writeStagedModVersion(fixture, '5.3.0');
   writeStagedHistoryDatabaseContract(fixture, 3);
 
   try {
@@ -284,7 +287,7 @@ test.each(['ffmpeg.exe', 'ffmpeg-LICENSE.txt'])(
     const plugins = path.join(fixture.sourceDir, 'BepInEx', 'plugins');
     fs.mkdirSync(plugins, { recursive: true });
     fs.writeFileSync(path.join(plugins, fileName), 'retired');
-    writeStagedModVersion(fixture, '5.6.0.prod');
+    writeStagedModVersion(fixture, '5.6.0');
     try {
       expect(() =>
         preparePayloadZip({ ...fixture, requiredStagingPaths: [] })
@@ -402,7 +405,7 @@ test.skipIf(process.platform === 'win32')(
     fs.mkdirSync(path.dirname(helper), { recursive: true });
     fs.writeFileSync(helper, 'helper');
     fs.chmodSync(helper, 0o644);
-    writeStagedModVersion(fixture, '5.6.0.prod');
+    writeStagedModVersion(fixture, '5.6.0');
     try {
       expect(() =>
         preparePayloadZip({

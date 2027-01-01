@@ -411,6 +411,9 @@ pub(super) mod tests {
     #[test]
     fn versions_order_like_the_mod() {
         for (installed, bundled, current) in [
+            ("6.9.5", "6.9.4.prod", true),
+            ("6.9.4.prod", "6.9.5", false),
+            ("6.9.5.prod", "6.9.5", true),
             ("6.0.0.prod", "6.0.0.prod", true),
             ("6.1.0.prod", "6.0.0.prod", true),
             ("6.0.10.prod", "6.0.9.prod", true),

@@ -42,6 +42,10 @@
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata
+      Include="BppPayloadRoot"
+      Value="$(MSBuildThisFileDirectory)../../../bazaarplusplus-installer/src-tauri/resources/SourceForBuild"
+    />
+    <AssemblyMetadata
       Include="BppIosMonoMod"
       Value="$(MSBuildThisFileDirectory)../../../bazaarplusplus-installer/src-tauri/resources/SourceForBuild/macos/BepInEx/core/MonoMod.Utils.dll"
     />

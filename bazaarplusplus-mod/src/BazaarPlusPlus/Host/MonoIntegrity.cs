@@ -43,7 +43,7 @@ internal static class MonoIntegrity
                 "org.bepinex.fixes.harmonyinterop",
                 "com.bepis.bepinex.tracefix",
             ],
-            () => HarmonyOwnerAudit.Read().Where(owner => !IsPreloaderFix(owner)),
+            () => HarmonyOwnerAudit.Read(IsPreloaderFix),
             () =>
                 new ManagedPayloadIntegrityVerifier().Verify(
                     Paths.GameRootPath,
@@ -57,19 +57,25 @@ internal static class MonoIntegrity
             .Unexpected(Path.Combine(root, "plugins"), Plugins)
             .Concat(PluginDirectory.Unexpected(Path.Combine(root, "patchers"), Patchers));
 
-    // BepInEx.Preloader.RuntimeFixes calls Harmony.CreateAndPatchAll(Type) for these two
-    // fixes. HarmonyX inserts a process-local counter before the assembly and full type name.
-    internal static bool IsPreloaderFix(string owner)
+    internal static bool IsPreloaderFix(HarmonyLib.Patch patch)
     {
-        const string prefix = "harmony-auto-";
-        if (!owner.StartsWith(prefix, StringComparison.Ordinal))
+        if (!patch.owner.StartsWith("harmony-auto-", StringComparison.Ordinal))
             return false;
-        var end = owner.IndexOf('-', prefix.Length);
-        return end > prefix.Length
-            && owner.Substring(prefix.Length, end - prefix.Length).All(char.IsDigit)
-            && owner.Substring(end)
-                is "-BepInEx.Preloader-BepInEx.Preloader.RuntimeFixes.ConsoleSetOutFix"
-                    or "-BepInEx.Preloader-BepInEx.Preloader.RuntimeFixes.UnityPatches";
+        var type = patch.PatchMethod?.DeclaringType;
+        return IsPreloaderType(type?.Assembly.GetName().Name, type?.FullName);
+    }
+
+    internal static bool IsPreloaderType(string? assembly, string? name)
+    {
+        const string console = "BepInEx.Preloader.RuntimeFixes.ConsoleSetOutFix";
+        const string unity = "BepInEx.Preloader.RuntimeFixes.UnityPatches";
+        return assembly == "BepInEx.Preloader"
+            && name != null
+            && (
+                name is console or unity
+                || name.StartsWith(console + "+", StringComparison.Ordinal)
+                || name.StartsWith(unity + "+", StringComparison.Ordinal)
+            );
     }
 
     internal static EnvironmentIntegrityProbe Ios() =>
@@ -80,7 +86,7 @@ internal static class MonoIntegrity
             () => [],
             () => [],
             [MyPluginInfo.PLUGIN_GUID],
-            HarmonyOwnerAudit.Read,
+            () => HarmonyOwnerAudit.Read(),
             // The embedded payload is covered by the app signature, without a managed manifest.
             () => new([]),
             () =>
