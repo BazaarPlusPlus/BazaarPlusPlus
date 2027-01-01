@@ -6,10 +6,15 @@
  * is not a Payload input.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import {
+  installedManifestPath,
+  parseManagedPayloadManifest
+} from '../../release/payload/managed-payload.ts';
 import { assertBuildOwner } from '../../release/payload/payload.ts';
 import { writeDeterministicZip } from '../../release/payload/payload-zip.ts';
 import {
@@ -457,7 +462,7 @@ function codesignDetails(codePath: string, deps: ResolvedBundleDeps): string {
 export function assertOfficialCodesignTeamId(
   codePath: string,
   depsInput: BundleDeps = {}
-): void {
+): string {
   const deps = resolveDeps(depsInput);
   const details = codesignDetails(codePath, deps);
   const match = /^TeamIdentifier=(.+)$/m.exec(details);
@@ -466,6 +471,74 @@ export function assertOfficialCodesignTeamId(
     throw new Error(
       `Official macOS release code must use TeamIdentifier=${OFFICIAL_APPLE_TEAM_ID}.\nFound TeamIdentifier=${actualTeamId ?? 'missing'} for ${codePath}`
     );
+  }
+  return details;
+}
+
+function verifySealedBinary(
+  filePath: string,
+  rel: string,
+  deps: ResolvedBundleDeps
+): void {
+  try {
+    deps.run('codesign', ['--verify', '--strict', '--verbose=2', filePath], {
+      cwd: deps.installerRoot,
+      env: deps.env
+    });
+    const details = assertOfficialCodesignTeamId(filePath, deps);
+    if (
+      !/^CodeDirectory .*flags=0x[\da-f]+\([^)]*\bruntime\b/im.test(details)
+    ) {
+      throw new Error('Missing hardened runtime flag');
+    }
+  } catch (error) {
+    throw new Error(
+      `Invalid signature for manifest-sealed Mach-O payload binary ${rel}: ${String(error)}`,
+      { cause: error }
+    );
+  }
+}
+
+type ManagedManifestFiles = Map<string, { size: number; sha256: string }>;
+
+function readManagedManifestFiles(payloadDir: string): ManagedManifestFiles {
+  const files: ManagedManifestFiles = new Map();
+  const manifest = path.join(payloadDir, installedManifestPath('macos'));
+  if (!fs.existsSync(manifest)) return files;
+  for (const { path: rel, size, sha256 } of parseManagedPayloadManifest(
+    fs.readFileSync(manifest, 'utf8')
+  ).files) {
+    if (
+      !Number.isSafeInteger(size) ||
+      rel.trim() !== rel ||
+      rel.includes('\\') ||
+      rel.split('/').some((part) => !part || part === '.' || part === '..')
+    ) {
+      throw new Error(`Invalid managed manifest file entry: ${rel}`);
+    }
+    if (files.has(rel))
+      throw new Error(`Duplicate managed manifest path: ${rel}`);
+    files.set(rel, { size, sha256 });
+  }
+  return files;
+}
+
+function verifyManagedFiles(
+  payloadDir: string,
+  files: ManagedManifestFiles
+): void {
+  for (const [rel, expected] of files) {
+    const file = path.join(payloadDir, rel);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile())
+      throw new Error(`Missing managed manifest file: ${rel}`);
+    if (stat.size !== expected.size)
+      throw new Error(`Managed manifest size mismatch: ${rel}`);
+    const digest = createHash('sha256')
+      .update(fs.readFileSync(file))
+      .digest('hex');
+    if (digest !== expected.sha256)
+      throw new Error(`Managed manifest SHA-256 mismatch: ${rel}`);
   }
 }
 
@@ -644,6 +717,7 @@ export function prepareSignedMacosResourceZip(
       ['-x', '-k', resourceZip, payloadDir],
       deps
     );
+    const managedManifestFiles = readManagedManifestFiles(payloadDir);
     assertAdHocReplayRecorderInput(
       path.join(payloadDir, replayRecorderBundle),
       deps
@@ -657,7 +731,11 @@ export function prepareSignedMacosResourceZip(
           .relative(payloadDir, filePath)
           .split(path.sep)
           .join('/');
-        signMacosResourceBinary(filePath, rel, deps);
+        if (managedManifestFiles.has(rel)) {
+          verifySealedBinary(filePath, rel, deps);
+        } else {
+          signMacosResourceBinary(filePath, rel, deps);
+        }
       }
     }
     for (const pluginBundle of pluginBundles) {
@@ -684,6 +762,7 @@ export function prepareSignedMacosResourceZip(
       signMacosBundleInsideOut(payloadDir, appBundle, 'app', deps);
     }
 
+    verifyManagedFiles(payloadDir, managedManifestFiles);
     deps.log('==> Repacking signed macOS resource zip');
     writeDeterministicZip({
       sourceDir: payloadDir,

@@ -1,4 +1,6 @@
 import { expect, test } from 'vite-plus/test';
+import { createHash } from 'node:crypto';
+import { readZipEntries } from '../../release/payload/payload-zip.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +13,7 @@ import {
   installDependencies,
   loadMacosDeveloperIdEnv,
   loadUpdaterSigningEnv,
+  prepareSignedMacosResourceZip,
   runReleasePrechecks
 } from './bundle.ts';
 
@@ -245,4 +248,149 @@ test('bundle.ts refuses to run outside the product build lock or with extra argu
     })
   ).toBe(2);
   expect(errors.at(-1)).toContain('takes no arguments');
+});
+
+const sealed = 'BepInEx/core/sealed.dylib';
+const loose = 'BepInEx/core/loose.dylib';
+const metadata = 'BepInEx/plugins/BazaarPlusPlus.version';
+const sealedDigest =
+  '7a83c704ba44489e5182a6e55892711e24dec97dc0f234c2993a7bf8714007d9';
+const sealedRow = `file ${sealedDigest} 14 ${sealed}`;
+const resourceManifest = `bpp-managed-payload-manifest 1
+version 1.2.3
+platform macos
+history-database-user-version 7
+non-managed-payload-digest ${'a'.repeat(64)}
+${sealedRow}
+file 45447b7afbd5e544f7d0f1df0fccd26014d9850130abd3f020b89ff96b82079f 8 ${metadata}
+`;
+
+function signFixture(
+  dir: string,
+  options: {
+    manifest?: string;
+    invalidSignature?: boolean;
+    team?: string;
+    flags?: string;
+    onSign?: (file: string) => void;
+  } = {}
+) {
+  const zip = path.join(dir, 'BepInEx.zip');
+  fs.writeFileSync(zip, 'original');
+  const calls: string[][] = [];
+  let root = '';
+  prepareSignedMacosResourceZip(zip, {
+    env: { APPLE_SIGNING_IDENTITY: 'Developer ID Application: Fixture' },
+    log: () => {},
+    commandExists: () => true,
+    run(command, args) {
+      if (command === 'ditto') {
+        root = args[3];
+        for (const [rel, content] of Object.entries({
+          [sealed]: 'sealed-content',
+          [loose]: 'unsigned',
+          [metadata]: 'metadata',
+          'BepInEx/plugins/BazaarPlusPlus.managed-manifest.txt':
+            options.manifest ?? resourceManifest
+        })) {
+          const file = path.join(root, rel);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, content);
+        }
+        return;
+      }
+      const file = args.at(-1)!;
+      const rel = path.relative(root, file).split(path.sep).join('/');
+      calls.push([command, ...args.slice(0, -1), rel]);
+      if (args[0] === '--force') {
+        fs.writeFileSync(file, 'signed');
+        options.onSign?.(path.join(root, metadata));
+      }
+      if (rel === sealed && options.invalidSignature)
+        throw new Error('invalid signature');
+    },
+    capture(command, args) {
+      if (command === 'file')
+        return args[0].endsWith('.dylib') ? 'Mach-O' : 'text';
+      if (args[1].endsWith('.bundle'))
+        return 'Signature=adhoc\nTeamIdentifier=not set';
+      expect([command, args[0], args[1]]).toEqual([
+        'codesign',
+        '-dvvv',
+        path.join(root, sealed)
+      ]);
+      return `CodeDirectory v=20500 size=271 flags=${options.flags ?? '0x10000(runtime)'} hashes=3+7 location=embedded
+Authority=Developer ID Application: Fixture
+TeamIdentifier=${options.team ?? '9Z44S3N293'}`;
+    }
+  });
+  return { calls, entries: readZipEntries(fs.readFileSync(zip)) };
+}
+
+test('verifies a manifest-sealed Mach-O payload binary and signs only loose unsealed code', () => {
+  withTempDir({}, (dir) => {
+    const { calls, entries } = signFixture(dir);
+    expect(calls.filter((call) => call.at(-1) === sealed)).toEqual([
+      ['codesign', '--verify', '--strict', '--verbose=2', sealed]
+    ]);
+    expect(calls.filter((call) => call.includes('--force'))).toEqual([
+      [
+        'codesign',
+        '--force',
+        '--options',
+        'runtime',
+        '--timestamp',
+        '--sign',
+        'Developer ID Application: Fixture',
+        loose
+      ]
+    ]);
+    const bytes = entries.find((entry) => entry.name === sealed)!.data;
+    expect(bytes).toEqual(Buffer.from('sealed-content'));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(sealedDigest);
+    expect(entries.find((entry) => entry.name === loose)?.data.toString()).toBe(
+      'signed'
+    );
+  });
+});
+
+test.each([
+  [{ invalidSignature: true }, 'invalid signature'],
+  [{ team: 'OTHERTEAM1' }, 'TeamIdentifier'],
+  [{ flags: '0x0(none)' }, 'hardened runtime']
+] as const)('rejects invalid sealed code %j', (options, reason) => {
+  withTempDir({}, (dir) => {
+    expect(() => signFixture(dir, options)).toThrow(
+      new RegExp(`${sealed}.*${reason}`)
+    );
+  });
+});
+
+test.each([
+  ['SHA-256 mismatch', (file: string) => fs.writeFileSync(file, 'changed!')],
+  ['size mismatch', (file: string) => fs.appendFileSync(file, '!')],
+  ['Missing managed manifest file', (file: string) => fs.unlinkSync(file)]
+] as const)(
+  'checks every managed file after signing for %s',
+  (reason, onSign) => {
+    withTempDir({}, (dir) => {
+      expect(() => signFixture(dir, { onSign })).toThrow(
+        `${reason}: ${metadata}`
+      );
+      expect(fs.readFileSync(path.join(dir, 'BepInEx.zip'), 'utf8')).toBe(
+        'original'
+      );
+    });
+  }
+);
+
+test.each([
+  ['file broken', 'Invalid Managed Payload Manifest line'],
+  [sealedRow, 'Duplicate managed manifest path']
+])('rejects invalid managed manifest row %s', (row, reason) => {
+  withTempDir({}, (dir) => {
+    expect(() =>
+      signFixture(dir, { manifest: resourceManifest + row + '\n' })
+    ).toThrow(reason);
+  });
 });

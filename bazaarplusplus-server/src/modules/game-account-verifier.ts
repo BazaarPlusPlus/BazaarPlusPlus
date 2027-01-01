@@ -1,12 +1,14 @@
 import { validIdentifier } from '../bundle/manifest';
 import { apiError } from '../errors';
 import { readBoundedText } from '../http/bounded-text';
+import { logEvent } from '../observability';
 
 // Hardcoded upstream origins and read-only paths; never accept a client-supplied URL.
 export const OFFICIAL_ACCOUNT_SUMMARY_URL =
   'https://enter.playthebazaar.com/api/Accounts/me/summary';
 export const OFFICIAL_SDK_ACCOUNT_URL = 'https://api.playthebazaar.com/account';
 
+export const OFFICIAL_API_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const OFFICIAL_API_TIMEOUT_MS = 10_000;
 const LEGACY_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -175,7 +177,37 @@ function parseSdkAccountId(rawJson: string, parsedId: unknown): string | null {
   return null;
 }
 
+type VerificationFailure =
+  | 'timeout_or_network'
+  | 'unexpected_status'
+  | 'response_too_large'
+  | 'body_read_failed'
+  | 'invalid_json'
+  | 'invalid_payload'
+  | 'missing_identity'
+  | 'token_rejected';
+
+function failureLogger(provider: GameAuthProvider) {
+  const start = Date.now();
+  return (
+    reason: VerificationFailure,
+    status?: number,
+    details?:
+      | { has_id: boolean; has_username: boolean }
+      | { max_bytes: number; content_length?: number }
+  ) => {
+    logEvent('game_api.verify_failed', {
+      auth_provider: provider,
+      reason,
+      upstream_status: status,
+      duration_ms: Math.max(0, Date.now() - start),
+      ...details
+    });
+  };
+}
+
 async function fetchOfficialJsonText(
+  logFailure: ReturnType<typeof failureLogger>,
   url: string,
   headers: Record<string, string>
 ): Promise<string> {
@@ -188,6 +220,7 @@ async function fetchOfficialJsonText(
       signal: AbortSignal.timeout(OFFICIAL_API_TIMEOUT_MS)
     });
   } catch {
+    logFailure('timeout_or_network');
     throw apiError(
       'game_api_unavailable',
       'Official game API is unavailable or timed out'
@@ -197,41 +230,60 @@ async function fetchOfficialJsonText(
   if (response.status !== 200)
     await response.body?.cancel().catch(() => undefined);
   if (response.status === 401 || response.status === 403) {
+    logFailure('token_rejected', response.status);
     throw apiError(
       'game_token_rejected',
       'Official game API rejected the game access token'
     );
   }
   if (response.status !== 200) {
+    logFailure('unexpected_status', response.status);
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an unexpected status'
     );
   }
 
+  let raw: string | null;
   try {
-    const raw = await readBoundedText(response, 64 * 1024);
-    if (raw === null) throw new Error('Oversized game API response');
-    return raw;
+    raw = await readBoundedText(response, OFFICIAL_API_MAX_RESPONSE_BYTES);
   } catch {
+    logFailure('body_read_failed', response.status);
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an invalid response'
     );
   }
+  if (raw !== null) return raw;
+
+  const header = response.headers.get('Content-Length');
+  const length = header !== null && /^\d+$/.test(header) ? Number(header) : NaN;
+  logFailure('response_too_large', response.status, {
+    max_bytes: OFFICIAL_API_MAX_RESPONSE_BYTES,
+    ...(Number.isSafeInteger(length) ? { content_length: length } : {})
+  });
+  throw apiError(
+    'game_api_unavailable',
+    'Official game API returned an invalid response'
+  );
 }
 
-function parseJsonObjectText(rawText: string): Record<string, unknown> {
+function parseJsonObjectText(
+  rawText: string,
+  logFailure: ReturnType<typeof failureLogger>
+): Record<string, unknown> {
   let body: unknown;
   try {
     body = JSON.parse(rawText);
   } catch {
+    logFailure('invalid_json', 200);
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an invalid response'
     );
   }
   if (!isPlainObject(body)) {
+    logFailure('invalid_payload', 200);
     throw apiError(
       'game_api_unavailable',
       'Official game API returned an unexpected payload'
@@ -245,17 +297,23 @@ async function verifyLegacyGameAccount(input: {
   readonly platform: string;
   readonly flavor: string;
 }): Promise<OfficialGameAccount> {
-  const rawText = await fetchOfficialJsonText(OFFICIAL_ACCOUNT_SUMMARY_URL, {
-    Authorization: `Bearer ${input.gameToken}`,
-    'X-Platform': input.platform,
-    'X-ClientFlavor': input.flavor,
-    Accept: 'application/json'
-  });
-  const record = parseJsonObjectText(rawText);
+  const logFailure = failureLogger('legacy');
+  const rawText = await fetchOfficialJsonText(
+    logFailure,
+    OFFICIAL_ACCOUNT_SUMMARY_URL,
+    {
+      Authorization: `Bearer ${input.gameToken}`,
+      'X-Platform': input.platform,
+      'X-ClientFlavor': input.flavor,
+      Accept: 'application/json'
+    }
+  );
+  const record = parseJsonObjectText(rawText, logFailure);
   const id = typeof record.id === 'string' ? record.id.trim() : '';
   const rawUserName =
     typeof record.userName === 'string' ? record.userName.trim() : '';
   if (!validIdentifier(id) || rawUserName.length === 0) {
+    logFailure('missing_identity', 200);
     throw apiError(
       'game_api_unavailable',
       'Official game API response lacked account identity'
@@ -272,11 +330,16 @@ async function verifyLegacyGameAccount(input: {
 async function verifySdkGameAccount(input: {
   readonly gameToken: string;
 }): Promise<OfficialGameAccount> {
-  const rawText = await fetchOfficialJsonText(OFFICIAL_SDK_ACCOUNT_URL, {
-    Authorization: `Bearer ${input.gameToken}`,
-    Accept: 'application/json'
-  });
-  const record = parseJsonObjectText(rawText);
+  const logFailure = failureLogger('sdk');
+  const rawText = await fetchOfficialJsonText(
+    logFailure,
+    OFFICIAL_SDK_ACCOUNT_URL,
+    {
+      Authorization: `Bearer ${input.gameToken}`,
+      Accept: 'application/json'
+    }
+  );
+  const record = parseJsonObjectText(rawText, logFailure);
   const id = parseSdkAccountId(rawText, record.id);
   const player = isPlainObject(record.player) ? record.player : null;
   const profile =
@@ -285,7 +348,13 @@ async function verifySdkGameAccount(input: {
     profile !== null && typeof profile.username === 'string'
       ? profile.username.trim()
       : '';
-  if (id === null || !validIdentifier(id) || rawUserName.length === 0) {
+  const hasId = id !== null && validIdentifier(id);
+  const hasUsername = rawUserName.length > 0;
+  if (!hasId || !hasUsername) {
+    logFailure('missing_identity', 200, {
+      has_id: hasId,
+      has_username: hasUsername
+    });
     throw apiError(
       'game_api_unavailable',
       'Official game API response lacked account identity'
