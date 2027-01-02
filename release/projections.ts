@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { WORKSPACE_ROOT, readProductVersion } from './product.ts';
+import {
+  WORKSPACE_ROOT,
+  compareProductVersions,
+  readProductVersion
+} from './product.ts';
 import { UPDATER_ENDPOINTS } from './downloads.ts';
 import {
   collectVersionSnapshot,
@@ -64,12 +68,31 @@ export function synchronizeProductProjections(
   return version;
 }
 
+const V6_MIGRATION = 'bazaarplusplus-v6-migration';
+const V6_MIGRATION_REMOVED_IN = '7.1.0';
+
+function assertV6MigrationRemoved(
+  workspaceRoot: string,
+  version: ProductVersion
+) {
+  if (
+    compareProductVersions(version, V6_MIGRATION_REMOVED_IN) >= 0 &&
+    fs.lstatSync(path.join(workspaceRoot, V6_MIGRATION), {
+      throwIfNoEntry: false
+    })
+  )
+    throw new Error(
+      `Remove ${V6_MIGRATION}/ per #1742 before releasing ${V6_MIGRATION_REMOVED_IN} or later (VERSION is ${version}).`
+    );
+}
+
 export function checkProductProjections(
   workspaceRoot: string = WORKSPACE_ROOT,
   { warn = () => {}, now = new Date() }: CheckProductProjectionsOptions = {}
 ): ProductVersion {
   const rootDir = path.join(workspaceRoot, 'bazaarplusplus-installer');
   const version = readProductVersion(workspaceRoot);
+  assertV6MigrationRemoved(workspaceRoot, version);
   assertVersionsAreAligned(collectVersionSnapshot(rootDir));
   synchronizePayloadProjection(workspaceRoot, { check: true });
   assertPlatformCoherence(rootDir);

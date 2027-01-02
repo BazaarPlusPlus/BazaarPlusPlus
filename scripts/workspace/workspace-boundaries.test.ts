@@ -47,7 +47,9 @@ const RELEASE_ROOTS: Record<string, string[]> = {
     'product-release.test',
     'projections',
     'release-inputs.test'
-  ]
+  ],
+  // Permanent 7.1.0 removal guard per #1736 and #1742.
+  'bazaarplusplus-v6-migration': ['projections', 'cli.test']
 };
 
 // Exact non-contract literals. Keys name the only readers of these paths.
