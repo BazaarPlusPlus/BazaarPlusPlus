@@ -18,6 +18,7 @@ import {
   type Group,
   type QQError
 } from '../../../../scripts/qqbot/client.ts';
+import { resumeFlags, versionMismatch } from './plan.ts';
 
 const CDN = 'https://cdn.bazaarplusplus.com/installer';
 const MAX_FILE_BYTES = 200 * 1024 * 1024; // QQ group file hard limit
@@ -155,14 +156,10 @@ const notes = release
     : null;
 if (args.notes && !notes) fail(`${args.notes} is empty`);
 
+// The dry run stops here too, so the user never approves a plan --send refuses.
+const mismatch = release && versionMismatch(release.version, files);
+if (mismatch) fail(mismatch);
 if (release && !args.send) console.log(notes);
-if (
-  release &&
-  args.send &&
-  files.length &&
-  !files.some((f) => f.version === release.version)
-)
-  fail('Announcement version does not match the published files');
 console.log(`Plan → ${args.target}: ${groups.map((g) => g.name).join('、')}`);
 console.log('Each group gets, in order:');
 let n = 1;
@@ -170,7 +167,7 @@ if (notes)
   console.log(
     `  ${n++}. Markdown notes from ${release?.version ?? args.notes} (${notes.length} chars)`
   );
-else console.log('  -  no notes message (no --notes)');
+else console.log('  -  no notes message');
 for (const f of files)
   console.log(
     `  ${n++}. ${f.name}  ${f.platform} ${f.version}  ${(f.size / 1048576).toFixed(1)} MB  from ${f.url}`
@@ -232,7 +229,7 @@ try {
     const left = files.map((f) => f.platform).filter((p) => !sent.includes(p));
     const remainingNotes = notes && !sent.includes('notes') ? notesFlag : '';
     console.error(
-      `${current.group.name} got: ${current.sent.join(', ') || 'nothing'}. Resume it with --groups "${current.group.name}" --platforms ${left.join(',')}${remainingNotes}`
+      `${current.group.name} got: ${current.sent.join(', ') || 'nothing'}. Resume it with ${resumeFlags(current.group.name, left, remainingNotes)}`
     );
     const rest = groups
       .slice(groups.indexOf(current.group) + 1)

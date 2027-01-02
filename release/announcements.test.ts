@@ -146,7 +146,7 @@ test('version endpoints inclusive, start inclusive, expiry exclusive and dismiss
     )
   ).toEqual([mandatory]);
 });
-test('QQ Markdown follows the template and omits empty groups', () => {
+test('QQ Markdown has a fixed layout and omits empty groups', () => {
   expect(renderQqReleaseMarkdown(release, { androidVersion: '2.9.9' }))
     .toBe(`# BazaarPlusPlus 2.10.1（安卓 2.9.9）
 2027-01-02
@@ -165,7 +165,7 @@ test('QQ Markdown follows the template and omits empty groups', () => {
 - 官网（Win / Mac / 安卓）：[bazaarplusplus.com/download](https://bazaarplusplus.com/download)
 - iOS TestFlight：[加入内测](https://testflight.apple.com/join/3bpgrYy6)（请用 Safari 打开）`);
 });
-test('QQ dry run supports latest, explicit version and legacy notes without fetching files', () => {
+test('QQ dry run supports latest, explicit version and a notes file without fetching files', () => {
   const run = (...args: string[]) =>
     execFileSync(
       'bun',
@@ -186,9 +186,16 @@ test('QQ dry run supports latest, explicit version and legacy notes without fetc
   expect(run('--from-announcements', older.version)).toContain(
     '# BazaarPlusPlus ' + older.version
   );
-  expect(
-    run('--notes', '.agents/skills/qq-announce/assets/notes-template.md')
-  ).toContain('Markdown notes from .agents/');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-notes-'));
+  try {
+    const notes = path.join(dir, 'notes.md');
+    fs.writeFileSync(notes, '# 临时通知\n');
+    expect(run('--notes', notes)).toContain(
+      'Markdown notes from ' + notes + ' (6 chars)'
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 });
 test('dry run and invalid input never write; upload uses public bucket policy then purges', async () => {
   const events: string[] = [];
