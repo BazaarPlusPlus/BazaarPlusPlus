@@ -362,6 +362,7 @@ function publicOrigin(version: string) {
       },
       updater: { ...record('updater', fileName), signature: 'signature' },
       signatureFile: record('updater', `${fileName}.sig`),
+      game: { gameVersion: `1.0.13081-${key}`, managedSha256: 'd'.repeat(64) },
       managedPayload: {
         ...record('managed', `BazaarPlusPlus_${version}_${key}-managed.zip`),
         signature: 'managed-signature'

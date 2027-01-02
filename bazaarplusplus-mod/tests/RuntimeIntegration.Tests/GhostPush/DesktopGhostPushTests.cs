@@ -383,6 +383,10 @@ public sealed class DesktopGhostPushTests
         {
             WriteScratchUtf8(Path.Combine(root.FullName, "ui-state.json"), "{");
             WriteScratchUtf8(
+                Path.Combine(root.FullName, "disable.pending"),
+                """{"opt_out_account_id":"6832"}"""
+            );
+            WriteScratchUtf8(
                 Path.Combine(root.FullName, "disable-1790380800000-abc.pending"),
                 """{"opt_out_account_id":"3751"}"""
             );

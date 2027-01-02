@@ -7,10 +7,10 @@ import {
   verifyGhostSessionToken
 } from '../../src/modules/ghost-session';
 import { makeBundleFixture, uploadRequest } from '../fixtures/bundle';
+import { ghostHeaders } from '../fixtures/ghost';
 
 const allowAllLimiters = {
   GHOST_BATTLE_RATE_LIMITER: { limit: async () => ({ success: true }) },
-  GHOST_UNAUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
   ACCOUNT_RATE_LIMITER: { limit: async () => ({ success: true }) }
 };
 
@@ -59,7 +59,8 @@ describe('GET /ghost-battles', () => {
 
     const response = await worker.fetch(
       new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}&limit=2`
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}&limit=2`,
+        { headers: await ghostHeaders(account) }
       ),
       testEnv()
     );
@@ -175,7 +176,12 @@ describe('GET /ghost-battles', () => {
     const response = await worker.fetch(
       new Request(
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${accountB}`,
-        { headers: { 'CF-Connecting-IP': '203.0.113.9' } }
+        {
+          headers: {
+            ...(await ghostHeaders(accountB)),
+            'CF-Connecting-IP': '203.0.113.9'
+          }
+        }
       ),
       testEnv()
     );
@@ -202,7 +208,7 @@ describe('GET /ghost-battles', () => {
       .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
       .find(({ event }) => event === 'ghost.discovery');
     expect(event).toMatchObject({
-      auth: 'none',
+      auth: 'session',
       row_count: 2,
       limited: false,
       rate_limit_ms: expect.any(Number),
@@ -309,7 +315,8 @@ describe('GET /ghost-battles', () => {
 
     const response = await worker.fetch(
       new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+        { headers: await ghostHeaders(account) }
       ),
       testEnv()
     );
@@ -355,7 +362,8 @@ describe('GET /ghost-battles', () => {
 
     const response = await worker.fetch(
       new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+        { headers: await ghostHeaders(account) }
       ),
       testEnv()
     );
@@ -416,7 +424,8 @@ describe('GET /ghost-battles', () => {
       [accountA, accountB].map(async (account) => {
         const response = await worker.fetch(
           new Request(
-            `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
+            `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+            { headers: await ghostHeaders(account) }
           ),
           testEnv()
         );
@@ -444,7 +453,8 @@ describe('GET /ghost-battles', () => {
 
     const response = await worker.fetch(
       new Request(
-        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=ghost-query-failure'
+        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=ghost-query-failure',
+        { headers: await ghostHeaders('ghost-query-failure') }
       ),
       failingEnv
     );
@@ -481,12 +491,14 @@ describe('GET /ghost-battles', () => {
       .bind(bundleId, account, Date.now(), objectKey)
       .run();
 
+    const headers = await ghostHeaders(account);
     vi.spyOn(crypto.subtle, 'sign').mockRejectedValue(
       new Error('signing failure')
     );
     const response = await worker.fetch(
       new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`
+        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
+        { headers }
       ),
       testEnv()
     );
@@ -498,50 +510,6 @@ describe('GET /ghost-battles', () => {
         retryable: true
       }
     });
-  });
-
-  test('enforces the stricter unauthenticated limiter only on legacy requests in optional mode', async () => {
-    let unauthCalls = 0;
-    const account = 'ghost-unauth-limit-account';
-    const { sessionToken } = await signGhostSessionToken(
-      env.ACCOUNT_CODE_SECRET!,
-      account
-    );
-    const limitedEnv = testEnv({
-      GHOST_AUTH_MODE: 'optional',
-      GHOST_UNAUTH_RATE_LIMITER: {
-        async limit() {
-          unauthCalls += 1;
-          return { success: false };
-        }
-      }
-    });
-
-    const unauthRes = await worker.fetch(
-      new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
-        { headers: { 'CF-Connecting-IP': '198.51.100.44' } }
-      ),
-      limitedEnv
-    );
-    expect(unauthRes.status).toBe(429);
-    expect(unauthRes.headers.get('retry-after')).toBe('60');
-    expect(unauthCalls).toBe(1);
-
-    const authRes = await worker.fetch(
-      new Request(
-        `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${account}`,
-        {
-          headers: {
-            'CF-Connecting-IP': '198.51.100.44',
-            Authorization: `Bearer ${sessionToken}`
-          }
-        }
-      ),
-      limitedEnv
-    );
-    expect(authRes.status).toBe(200);
-    expect(unauthCalls).toBe(1);
   });
 
   test('authenticated session scopes discovery to the verified account and allows omitting player_account_id', async () => {
@@ -571,7 +539,7 @@ describe('GET /ghost-battles', () => {
       new Request('https://mod-api-v6.bazaarplusplus.com/ghost-battles', {
         headers: { Authorization: `Bearer ${sessionToken}` }
       }),
-      testEnv({ GHOST_AUTH_MODE: 'required' })
+      testEnv()
     );
     expect(omittedQuery.status).toBe(200);
     const body = await omittedQuery.json<{
@@ -589,7 +557,7 @@ describe('GET /ghost-battles', () => {
         `https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=${otherAccount}`,
         { headers: { Authorization: `Bearer ${sessionToken}` } }
       ),
-      testEnv({ GHOST_AUTH_MODE: 'required' })
+      testEnv()
     );
     expect(mismatch.status).toBe(409);
     expect(await mismatch.json()).toMatchObject({
@@ -597,7 +565,7 @@ describe('GET /ghost-battles', () => {
     });
   });
 
-  test('rejects invalid, tampered, expired, or wrong-scheme Authorization headers even in optional mode', async () => {
+  test('rejects invalid, tampered, expired, or wrong-scheme Authorization headers', async () => {
     const now = Date.now();
     const { sessionToken } = await signGhostSessionToken(
       env.ACCOUNT_CODE_SECRET!,
@@ -633,7 +601,7 @@ describe('GET /ghost-battles', () => {
           'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=ghost-bad-token-acct',
           { headers: { Authorization: header } }
         ),
-        testEnv({ GHOST_AUTH_MODE: 'optional' })
+        testEnv()
       );
       expect(response.status, `header=${header}`).toBe(401);
       expect(await response.json()).toMatchObject({
@@ -642,18 +610,15 @@ describe('GET /ghost-battles', () => {
     }
   });
 
-  test.each([
-    ['required', 'unknown=1'],
-    [undefined, 'player_account_id=ghost-no-session']
-  ])(
-    'auth mode %s rejects unauthenticated callers before query parsing or D1 access',
-    async (mode, query) => {
+  test.each(['unknown=1', 'player_account_id=ghost-no-session'])(
+    'rejects unauthenticated requests with %s before query parsing or D1 access',
+    async (query) => {
       const prepare = vi.spyOn(env.DB, 'prepare');
       const response = await worker.fetch(
         new Request(
           `https://mod-api-v6.bazaarplusplus.com/ghost-battles?${query}`
         ),
-        testEnv({ GHOST_AUTH_MODE: mode })
+        testEnv()
       );
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({
@@ -662,23 +627,6 @@ describe('GET /ghost-battles', () => {
       expect(prepare).not.toHaveBeenCalled();
     }
   );
-
-  test('invalid GHOST_AUTH_MODE fails closed with internal_error', async () => {
-    const errorLog = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
-    const response = await worker.fetch(
-      new Request(
-        'https://mod-api-v6.bazaarplusplus.com/ghost-battles?player_account_id=account-local'
-      ),
-      testEnv({ GHOST_AUTH_MODE: 'requried' })
-    );
-    expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({
-      error: { code: 'internal_error', retryable: true }
-    });
-    expect(errorLog).toHaveBeenCalledOnce();
-  });
 });
 
 describe('POST /ghost-battles/session', () => {

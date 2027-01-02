@@ -1036,7 +1036,7 @@ test('a Platform Release Manifest without the self-update facts is rejected', ()
   ).toThrow(/self-update facts for 5\.7\.0/);
 });
 
-test('a platform manifest promotes a fragment without game and refuses an invalid game', () => {
+test('desktop fragments and manifests require valid game metadata', () => {
   for (const key of ['windows-x86_64', 'darwin-aarch64'] as const) {
     const expected = JSON.parse(
       fs.readFileSync(
@@ -1064,28 +1064,14 @@ test('a platform manifest promotes a fragment without game and refuses an invali
         sha256: 'c'.repeat(64)
       }
     };
-    const mirror: MirrorRecord = {
-      schemaVersion: 1,
-      version: expected.version,
-      platform: key,
-      url: mainlandUrl!,
-      fileName: decodeURIComponent(
-        path.posix.basename(new URL(installer.url).pathname)
-      ),
-      verified: true
-    };
-    // The fixture simulates a fragment uploaded before desktop game compatibility was tracked.
-    const { game: _game, ...withoutGame } = expected.downloads[key];
-    const older = { ...expected, downloads: { [key]: withoutGame } };
-    expect(
-      buildPlatformManifest({
-        version: expected.version,
-        fragment: { ...fragment, game: undefined },
-        mirror,
-        existing: older,
-        now: new Date(expected.pub_date)
-      })
-    ).toEqual(older);
+    const error = `Invalid ${key} ${expected.version} game`;
+    Reflect.deleteProperty(fragment, 'game');
+    expect(() =>
+      validatePlatformFragment(fragment, expected.version, key)
+    ).toThrow(error);
+    const missing = structuredClone(expected);
+    Reflect.deleteProperty(missing.downloads[key], 'game');
+    expect(() => validatePlatformManifest(missing, key)).toThrow(error);
     expect(() =>
       validatePlatformManifest(
         {

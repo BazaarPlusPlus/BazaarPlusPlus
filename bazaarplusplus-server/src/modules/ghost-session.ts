@@ -186,6 +186,24 @@ export function requireAttestation(env: Env, session: VerifiedGhostSession) {
     throw apiError('attestation_required', 'Client attestation required');
 }
 
+export async function requireGhostSession(
+  request: Request,
+  env: Env,
+  nowMs: number
+): Promise<string> {
+  const bearer = parseBearerToken(request);
+  if (!bearer.present || bearer.token === null) {
+    throw apiError('unauthorized', 'A valid Ghost session token is required');
+  }
+  const secret = requireCodeSecret(env);
+  const verified = await verifyGhostSessionToken(secret, bearer.token, nowMs);
+  if (verified === null) {
+    throw apiError('unauthorized', 'A valid Ghost session token is required');
+  }
+  requireAttestation(env, verified);
+  return verified.gameAccountId;
+}
+
 // Grant routes have their own credentials. An optional Ghost bearer never replaces them.
 export async function checkPresentedGhostSession(request: Request, env: Env) {
   if (!isAttestationEnforced(env)) return;

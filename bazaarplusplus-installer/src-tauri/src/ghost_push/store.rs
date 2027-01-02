@@ -20,7 +20,6 @@ const AAD_CONTEXT: &[u8] = b"bpp-desktop-ghost-push-v1";
 const INSTALLATION_FILE: &str = "installation.id";
 const CREDENTIALS_FILE: &str = "credentials.enc";
 const TAP_FILE: &str = "tap.json";
-const DISABLE_MARKER_FILE: &str = "disable.pending";
 const DISABLE_MARKER_PREFIX: &str = "disable-";
 const DISABLE_MARKER_SUFFIX: &str = ".pending";
 const UI_STATE_HINT_FILE: &str = "ui-state.json";
@@ -76,12 +75,8 @@ pub struct StoredGhostPushState {
     pub opt_out_accounts: Vec<String>,
     #[serde(default)]
     pub daily_quotas: BTreeMap<String, u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quota_account_id: Option<String>,
     #[serde(default)]
     pub quota_day: Option<String>,
-    #[serde(default)]
-    pub quota_used: u32,
     #[serde(default)]
     pub game_path: Option<String>,
     #[serde(default)]
@@ -109,27 +104,13 @@ impl StoredGhostPushState {
         if self.quota_day.as_deref() != Some(today) {
             return 0;
         }
-        if let Some(&used) = self.daily_quotas.get(account_id) {
-            return used;
-        }
-        if self.quota_account_id.as_deref() == Some(account_id) {
-            return self.quota_used;
-        }
-        0
+        self.daily_quotas.get(account_id).copied().unwrap_or(0)
     }
 
     pub fn record_quota_used(&mut self, account_id: &str, today: &str) {
         if self.quota_day.as_deref() != Some(today) {
             self.daily_quotas.clear();
-            self.quota_account_id = None;
-            self.quota_used = 0;
             self.quota_day = Some(today.to_owned());
-        } else if let Some(legacy_acct) = self.quota_account_id.take() {
-            if self.quota_used > 0 {
-                let entry = self.daily_quotas.entry(legacy_acct).or_insert(0);
-                *entry = (*entry).max(self.quota_used);
-            }
-            self.quota_used = 0;
         }
         let count = self.daily_quotas.entry(account_id.to_owned()).or_insert(0);
         *count = count.saturating_add(1);
@@ -642,7 +623,6 @@ impl GhostPushStore {
         let mut claimed = Vec::with_capacity(paths.len());
         for path in paths {
             let opt_out = match fs::read(&path) {
-                Ok(bytes) if matches!(bytes.trim_ascii(), b"" | b"1") => None,
                 Ok(bytes) => {
                     // Both writers use {} for sign-out. A malformed account opt-out must
                     // never be acknowledged as a sign-out and removed.
@@ -763,9 +743,8 @@ impl GhostPushStore {
             let Some(name) = name_os.to_str() else {
                 continue;
             };
-            let is_marker = name == DISABLE_MARKER_FILE
-                || (name.starts_with(DISABLE_MARKER_PREFIX)
-                    && name.ends_with(DISABLE_MARKER_SUFFIX));
+            let is_marker =
+                name.starts_with(DISABLE_MARKER_PREFIX) && name.ends_with(DISABLE_MARKER_SUFFIX);
             if !is_marker {
                 continue;
             }
@@ -904,22 +883,32 @@ mod tests {
     }
 
     #[test]
-    fn malformed_disable_markers_survive_cleanup_while_legacy_sign_out_is_claimed() {
+    fn quota_uses_only_daily_counts_and_resets_on_day_change() {
+        let mut state: StoredGhostPushState = serde_json::from_str(
+            r#"{"quota_day":"2027-01-02","daily_quotas":{"B":2},"quota_account_id":"A","quota_used":7}"#,
+        )
+        .unwrap();
+        assert_eq!(state.quota_used_for("A", "2027-01-02"), 0);
+        state.record_quota_used("A", "2027-01-02");
+        assert_eq!(state.quota_used_for("A", "2027-01-02"), 1);
+        assert_eq!(state.quota_used_for("B", "2027-01-02"), 2);
+        assert_eq!(state.quota_used_for("B", "2027-01-03"), 0);
+        state.record_quota_used("B", "2027-01-03");
+        assert_eq!(state.quota_used_for("B", "2027-01-03"), 1);
+        assert_eq!(state.quota_used_for("A", "2027-01-03"), 0);
+    }
+
+    #[test]
+    fn malformed_disable_markers_survive_cleanup() {
         let dir = tempfile::tempdir().unwrap();
         let store = GhostPushStore::new(
             dir.path().to_path_buf(),
             Box::new(AesGcmCipher::new_random().unwrap()),
         );
-        let legacy = dir.path().join("disable.pending");
         let damaged = dir.path().join("disable-account-a.pending");
-        for bytes in [b"".as_slice(), b"1\n", b"{}"] {
-            fs::write(&legacy, bytes).unwrap();
-            let scan = store.read_pending_disables();
-            assert!(!scan.has_unreadable);
-            assert_eq!(scan.claimed.len(), 1);
-            assert_eq!(scan.claimed[0].opt_out_account_id, None);
-        }
         for text in [
+            "",
+            "1",
             r#"{"opt_out_account_id":"acct-A"#,
             r#"{"opt_out_account_id":43}"#,
             r#"{"opt_out_account_id":null}"#,
@@ -962,11 +951,11 @@ mod tests {
         // Subsequent sign-out marker (None) and another account opt-out ("9008") MUST NOT overwrite "9007"!
         store.mark_pending_disable(None).unwrap();
         store.mark_pending_disable(Some("9008")).unwrap();
-        fs::write(dir.path().join(DISABLE_MARKER_FILE), b"1").unwrap();
+        fs::write(dir.path().join("disable.pending"), b"{}").unwrap();
 
         let scan = store.read_pending_disables();
         assert!(!scan.has_unreadable);
-        assert_eq!(scan.claimed.len(), 4);
+        assert_eq!(scan.claimed.len(), 3);
         let opt_outs: Vec<Option<String>> = scan
             .claimed
             .iter()

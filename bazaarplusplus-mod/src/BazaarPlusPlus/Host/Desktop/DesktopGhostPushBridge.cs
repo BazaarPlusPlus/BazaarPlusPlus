@@ -17,7 +17,6 @@ internal sealed class DesktopGhostPushBridge : IExternalGhostPushBridge
     private const string BridgeFileName = "bridge.json";
     private const string TapFileName = "tap.json";
     private const string UiStateHintFileName = "ui-state.json";
-    private const string LegacyDisableMarkerFileName = "disable.pending";
     private const string DisableMarkerPrefix = "disable-";
     private const string DisableMarkerSuffix = ".pending";
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(1500);
@@ -510,11 +509,8 @@ internal sealed class DesktopGhostPushBridge : IExternalGhostPushBridge
                 {
                     var name = Path.GetFileName(path);
                     var isMarker =
-                        string.Equals(name, LegacyDisableMarkerFileName, StringComparison.Ordinal)
-                        || (
-                            name.StartsWith(DisableMarkerPrefix, StringComparison.Ordinal)
-                            && name.EndsWith(DisableMarkerSuffix, StringComparison.Ordinal)
-                        );
+                        name.StartsWith(DisableMarkerPrefix, StringComparison.Ordinal)
+                        && name.EndsWith(DisableMarkerSuffix, StringComparison.Ordinal);
                     if (!isMarker)
                         continue;
                     var rawMarker = ReadSmallUtf8File(path);
@@ -571,11 +567,8 @@ internal sealed class DesktopGhostPushBridge : IExternalGhostPushBridge
                 {
                     var name = Path.GetFileName(path);
                     var isMarker =
-                        string.Equals(name, LegacyDisableMarkerFileName, StringComparison.Ordinal)
-                        || (
-                            name.StartsWith(DisableMarkerPrefix, StringComparison.Ordinal)
-                            && name.EndsWith(DisableMarkerSuffix, StringComparison.Ordinal)
-                        );
+                        name.StartsWith(DisableMarkerPrefix, StringComparison.Ordinal)
+                        && name.EndsWith(DisableMarkerSuffix, StringComparison.Ordinal);
                     if (!isMarker)
                         continue;
 
@@ -591,7 +584,7 @@ internal sealed class DesktopGhostPushBridge : IExternalGhostPushBridge
                     }
                     catch
                     {
-                        // Legacy non-JSON marker or unreadable payload fails closed as global sign-out.
+                        // An unreadable payload fails closed as global sign-out.
                         return GhostTapCommitValidity.Invalidated;
                     }
 

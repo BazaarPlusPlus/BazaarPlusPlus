@@ -598,18 +598,6 @@
       "expiresAt": null
     },
     {
-      "name": "GHOST_AUTH_MODE",
-      "kind": "worker-runtime-binding",
-      "tier": "O1",
-      "owner": "platform",
-      "permissions": "binding metadata only",
-      "concurrency": "worker-scoped",
-      "retention": "runtime-managed",
-      "slo": "binding present",
-      "pairedWith": [],
-      "expiresAt": null
-    },
-    {
       "name": "ATTEST_MODE",
       "kind": "worker-runtime-binding",
       "tier": "O1",
@@ -815,18 +803,6 @@
     },
     {
       "name": "GHOST_BATTLE_RATE_LIMITER",
-      "kind": "worker-runtime-binding",
-      "tier": "O1",
-      "owner": "platform",
-      "permissions": "binding metadata only",
-      "concurrency": "worker-scoped",
-      "retention": "runtime-managed",
-      "slo": "binding present",
-      "pairedWith": [],
-      "expiresAt": null
-    },
-    {
-      "name": "GHOST_UNAUTH_RATE_LIMITER",
       "kind": "worker-runtime-binding",
       "tier": "O1",
       "owner": "platform",

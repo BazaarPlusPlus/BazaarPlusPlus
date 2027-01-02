@@ -374,9 +374,7 @@ public static class RunLogSchema
             using var transaction = connection.BeginTransaction(deferred: false);
             // Re-read under the write lock: another process may have initialized this DB meanwhile.
             var versionInsideTransaction = ReadUserVersion(connection, transaction);
-            if (versionInsideTransaction == 1)
-                AddPeakRatings(connection, transaction);
-            else if (
+            if (
                 versionInsideTransaction != 0
                 && versionInsideTransaction != LocalDatabaseSchemaVersion
             )
@@ -387,27 +385,6 @@ public static class RunLogSchema
             Execute(connection, transaction, BootstrapSql);
             transaction.Commit();
         }
-    }
-
-    private static void AddPeakRatings(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "PRAGMA table_info(runs);";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-                columns.Add(reader.GetString(1));
-        }
-
-        foreach (var column in new[] { "player_peak_rating", "final_player_peak_rating" })
-            if (!columns.Contains(column))
-                Execute(
-                    connection,
-                    transaction,
-                    $"ALTER TABLE runs ADD COLUMN {column} INTEGER NULL;"
-                );
     }
 
     // CREATE INDEX IF NOT EXISTS leaves changed definitions alone, and History's INDEXED BY

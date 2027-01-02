@@ -101,7 +101,7 @@ describe('the OpenAPI document', () => {
     );
   });
 
-  test('marks Authorization as required on inbox and resolve while keeping legacy discovery optional', async () => {
+  test('marks Authorization as required on discovery, inbox, poll and resolve', async () => {
     const document = (await fetchDocument()) as unknown as {
       paths: Record<
         string,
@@ -124,7 +124,7 @@ describe('the OpenAPI document', () => {
     expect(authParam('/ghost-battles/inbox', 'get')?.required).toBe(true);
     expect(authParam('/ghost-battles/inbox/poll', 'get')?.required).toBe(true);
     expect(authParam('/ghost-battles/resolve', 'post')?.required).toBe(true);
-    expect(authParam('/ghost-battles', 'get')?.required).not.toBe(true);
+    expect(authParam('/ghost-battles', 'get')?.required).toBe(true);
   });
 });
 

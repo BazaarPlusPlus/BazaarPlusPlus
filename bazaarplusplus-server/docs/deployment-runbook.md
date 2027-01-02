@@ -36,7 +36,7 @@ Create an R2 S3 API credential scoped to `bazaarplusplus-bundle-v6` with Object 
 
 ## 3. Configure rate limiting and secrets
 
-`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. `wrangler.toml` owns each V6 limiter's namespace ID and threshold. The upload limit stays far above one mod's three uploads per 180-second pump tick, so players behind a shared NAT stay under it. `GHOST_UNAUTH_RATE_LIMITER` applies only when `GHOST_AUTH_MODE` is switched to the `"optional"` fallback; production runs `"required"`, which rejects unauthenticated Ghost queries with `401 unauthorized`.
+`[[ratelimits]].namespace_id` must be a positive integer unique in the account; sharing an ID would merge two limiters' counters. `1001` is already taken in the account. `wrangler.toml` owns each V6 limiter's namespace ID and threshold. The upload limit stays far above one mod's three uploads per 180-second pump tick, so players behind a shared NAT stay under it. Ghost queries without a valid session return `401 unauthorized`.
 
 Generate two independent service tokens for V6. They must differ from each other and from every other token:
 

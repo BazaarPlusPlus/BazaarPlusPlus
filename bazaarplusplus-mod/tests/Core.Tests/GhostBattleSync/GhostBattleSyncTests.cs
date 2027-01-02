@@ -347,7 +347,7 @@ public sealed class GhostBattleSyncTests
     }
 
     [Fact]
-    public async Task GhostSessionHandlesMissingAuthRateLimitAndNotFoundFallback()
+    public async Task GhostSessionHandlesMissingAuthRateLimitAndNotFound()
     {
         BppGameAuthSnapshot? snapshot = null;
         using (
@@ -396,28 +396,21 @@ public sealed class GhostBattleSyncTests
             );
         }
 
-        var fallbackPaths = new List<string>();
-        using (
-            var fallback = new GhostFixture(
-                request =>
-                {
-                    fallbackPaths.Add(request.RequestUri!.AbsolutePath);
-                    if (request.RequestUri.AbsolutePath == "/ghost-battles/session")
-                        return new HttpResponseMessage(HttpStatusCode.NotFound);
-                    return JsonResponse("""{"battles":[]}""");
-                },
-                () => "account-local",
-                () => BppGameAuthSnapshot.ForSdk("sdk-tok")
-            )
-        )
-        {
-            var ok = await fallback.Service.SyncRecentBattlesAsync(CancellationToken.None);
-            Assert(
-                ok.Succeeded
-                    && fallbackPaths.SequenceEqual(["/ghost-battles/session", "/ghost-battles"]),
-                "404 on /ghost-battles/session must fall back to unauthenticated discovery."
-            );
-        }
+        var paths = new List<string>();
+        using var missingSession = new GhostFixture(
+            request =>
+            {
+                paths.Add(request.RequestUri!.AbsolutePath);
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            },
+            () => "account-local",
+            () => BppGameAuthSnapshot.ForSdk("sdk-tok")
+        );
+        var result = await missingSession.Service.SyncRecentBattlesAsync(CancellationToken.None);
+        Assert(
+            !result.Succeeded && paths.SequenceEqual(["/ghost-battles/session"]),
+            "A missing session endpoint must not trigger anonymous discovery."
+        );
     }
 
     [Fact]

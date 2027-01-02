@@ -636,10 +636,6 @@ public sealed class GhostBattleSyncService
                 );
             }
 
-            // Allow a newer Mod build to degrade cleanly if a server has not enabled /ghost-battles/session yet.
-            if (exchanged.StatusCode == 404)
-                return GhostSessionAcquireResult.NoAuth();
-
             if (exchanged.StatusCode == 429)
                 RecordCooldown(exchanged.RetryAfterSeconds);
 

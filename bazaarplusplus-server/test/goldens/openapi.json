@@ -1233,17 +1233,17 @@
           "Discovery"
         ],
         "summary": "Discover Ghost Battles against a player",
-        "description": "Per-client rate limited before parsing. Accepts a `Bearer` session token from `POST /ghost-battles/session` (mandatory when `GHOST_AUTH_MODE=required`; legacy unauthenticated callers under `GHOST_AUTH_MODE=optional` are capped by a stricter rate limiter). Looks back exactly five days and signs 15-minute R2 download URLs. An unknown account returns an empty list.",
+        "description": "Per-client rate limited before parsing. Requires a `Bearer` session token from `POST /ghost-battles/session`. Looks back exactly five days and signs 15-minute R2 download URLs. An unknown account returns an empty list.",
         "parameters": [
           {
             "in": "query",
             "name": "player_account_id",
             "schema": {
-              "description": "The local player whose Ghosts to find; optional when authenticated via a Ghost session token (must match the token subject if provided), required for legacy unauthenticated requests",
+              "description": "Defaults to the verified Ghost session account. If provided, must match that account.",
               "type": "string",
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
             },
-            "description": "The local player whose Ghosts to find; optional when authenticated via a Ghost session token (must match the token subject if provided), required for legacy unauthenticated requests"
+            "description": "Defaults to the verified Ghost session account. If provided, must match that account."
           },
           {
             "in": "query",
@@ -1259,10 +1259,11 @@
             "in": "header",
             "name": "Authorization",
             "schema": {
-              "description": "Required in production (`GHOST_AUTH_MODE=required`); optional only under the `GHOST_AUTH_MODE=optional` fallback: `Bearer <session_token>` from `POST /ghost-battles/session`",
-              "type": "string"
+              "type": "string",
+              "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
             },
-            "description": "Required in production (`GHOST_AUTH_MODE=required`); optional only under the `GHOST_AUTH_MODE=optional` fallback: `Bearer <session_token>` from `POST /ghost-battles/session`"
+            "required": true,
+            "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
           }
         ],
         "responses": {
@@ -1425,7 +1426,7 @@
           "Discovery"
         ],
         "summary": "Read incremental Ghost Battle inbox cursors",
-        "description": "Per-client rate limited before authentication or D1 access. Always requires a verified `Bearer bppg1.…` Ghost session token regardless of `GHOST_AUTH_MODE`. Returns unexpired opaque locators ordered oldest-first without signing any R2 download URLs.",
+        "description": "Per-client rate limited before authentication or D1 access. Always requires a verified `Bearer bppg1.…` Ghost session token. Returns unexpired opaque locators ordered oldest-first without signing any R2 download URLs.",
         "parameters": [
           {
             "in": "query",
@@ -1453,10 +1454,10 @@
             "name": "Authorization",
             "schema": {
               "type": "string",
-              "description": "Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`"
+              "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
             },
             "required": true,
-            "description": "Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`"
+            "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
           }
         ],
         "responses": {
@@ -1793,10 +1794,10 @@
             "name": "Authorization",
             "schema": {
               "type": "string",
-              "description": "Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`"
+              "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
             },
             "required": true,
-            "description": "Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`"
+            "description": "`Bearer <session_token>` from `POST /ghost-battles/session`"
           }
         ],
         "requestBody": {
