@@ -56,4 +56,11 @@
   <string name="ghost_push_channel_description">当其他玩家遭遇你的幽灵阵容时提醒你。</string>
   <string name="ghost_push_notification_title">新的幽灵战报</string>
   <string name="ghost_push_notification_body">有玩家遭遇了你的幽灵阵容，点击查看回放。</string>
+
+  <string name="release_notes">更新日志</string>
+  <string name="whats_new">v%1$s 更新内容</string>
+  <string name="release_added">新增</string>
+  <string name="release_fixed">修复</string>
+  <string name="release_improved">改进</string>
+  <string name="release_empty">暂无更新日志。</string>
 </resources>

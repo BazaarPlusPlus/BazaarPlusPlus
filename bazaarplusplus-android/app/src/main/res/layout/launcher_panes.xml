@@ -45,6 +45,8 @@
             android:orientation="vertical"
             android:showDividers="middle">
 
+          <include layout="@layout/launcher_notice" />
+
           <include layout="@layout/launcher_title" />
 
           <include android:id="@+id/rows" layout="@layout/launcher_info" />

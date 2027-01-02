@@ -1,3 +1,6 @@
+import { AnnouncementsProvider } from '../features/announcements/AnnouncementsProvider';
+import { AnnouncementNoticeBanner } from '../features/announcements/AnnouncementNoticeBanner';
+import { WhatsNewModal } from '../features/announcements/WhatsNewModal';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -33,7 +36,9 @@ export default function GlobalShell() {
       <UpdaterProvider>
         <ToastProvider>
           <ModalCoordinatorProvider>
-            <GlobalShellContent />
+            <AnnouncementsProvider>
+              <GlobalShellContent />
+            </AnnouncementsProvider>
           </ModalCoordinatorProvider>
         </ToastProvider>
       </UpdaterProvider>
@@ -169,11 +174,13 @@ function GlobalShellContent() {
         />
         <main ref={mainRef} tabIndex={-1} className="bpp-main">
           <div className="bpp-main-inner">
+            <AnnouncementNoticeBanner />
             <RouteOutlet />
           </div>
         </main>
       </div>
 
+      <WhatsNewModal />
       <ModalSource
         id="shell:payment"
         open={showPaymentModal}

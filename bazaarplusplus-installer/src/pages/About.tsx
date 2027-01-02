@@ -1,3 +1,4 @@
+import { ChangelogSection } from '../features/announcements/ChangelogSection';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { buttonClassName } from '@bazaarplusplus/ui';
 import { PageShell } from '../components/ui/PageShell';
@@ -107,6 +108,7 @@ function AboutBootstrapContent({ bootstrap }: { bootstrap: AppBootstrap }) {
         </div>
       </section>
 
+      <ChangelogSection />
       <section className="flex flex-col gap-2">
         <h3 className="bpp-section-title m-0">{t('aboutCredits')}</h3>
         <div className="bpp-panel">

@@ -33,15 +33,23 @@ import com.bazaarplusplus.android.diag.AppLog;
 import com.bazaarplusplus.android.game.GameSession;
 import com.bazaarplusplus.android.game.GhostPushBridge;
 import com.bazaarplusplus.android.game.InstalledGame;
+import com.bazaarplusplus.android.release.Announcements;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class LauncherActivity extends Activity implements LauncherSession.Listener {
     static final String TAG = "BppLauncher";
     private static final float PANES_MAX_FONT_SCALE = 1.3f;
     private static final String PREFERENCES = "launcher";
     private static final String REMINDED_VERSION = "reminded_version";
+
+    private static final String DISMISSED = "dismissed_notices";
+    private static final String SEEN = "last_seen_release_version";
 
     private final LauncherSession session = LauncherSession.get();
     private LauncherLayout layout;
@@ -51,6 +59,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
     private PopupMenu menu;
     private Dialog dialog;
     private boolean devLoginStarted;
+    private final Runnable refreshNotice = this::renderNotice;
     private boolean resumed;
     private boolean autoLaunchCheckInFlight;
 
@@ -61,6 +70,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) getWindow().setDecorFitsSystemWindows(false);
         inflate(0);
         session.attach(this);
+        session.loadAnnouncements(this);
         session.loadCover(this, getResources().getDisplayMetrics().heightPixels * 3 / 5);
     }
 
@@ -79,6 +89,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
 
     @Override
     protected void onPause() {
+        findViewById(R.id.notice).removeCallbacks(refreshNotice);
         resumed = false;
         super.onPause();
     }
@@ -97,6 +108,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         super.onConfigurationChanged(config);
         if (menu != null) menu.dismiss();
         ScrollView scroll = findViewById(R.id.scroll);
+        findViewById(R.id.notice).removeCallbacks(refreshNotice);
         inflate(scroll == null ? 0 : scroll.getScrollY());
     }
 
@@ -115,13 +127,18 @@ public final class LauncherActivity extends Activity implements LauncherSession.
             return;
         }
         if (!devLoginStarted && screen != null && !screen.busy) {
-            if (screen.failure != null || screen.primary != LauncherScreen.Action.PLAY) {
+            if (screen.failure != null || (!resumed && screen.primary != LauncherScreen.Action.PLAY)) {
                 GhostPushBridge.clearPendingAutoLaunch();
             } else if (resumed && !autoLaunchCheckInFlight) {
+                // Wait for the Ghost decision before prompting, even when PLAY is unavailable.
                 autoLaunchCheckInFlight = true;
                 GhostPushBridge.consumePendingAutoLaunchAsync(shouldLaunch -> {
                     autoLaunchCheckInFlight = false;
-                    if (shouldLaunch && resumed && !isFinishing() && !isDestroyed()) {
+                    if (!shouldLaunch) {
+                        maybeShowWhatsNew();
+                        return;
+                    }
+                    if (resumed && !isFinishing() && !isDestroyed()) {
                         LauncherScreen current = session.screen();
                         if (current != null && !current.busy && current.failure == null
                                 && current.primary == LauncherScreen.Action.PLAY) {
@@ -212,6 +229,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         LaunchCheck check = session.check();
 
         renderCover();
+        renderNotice();
         renderStatus(screen);
         renderFailure(screen);
         renderSource(screen.source, check);
@@ -319,6 +337,91 @@ public final class LauncherActivity extends Activity implements LauncherSession.
                 getString(R.string.size_mb, progress.received / 1e6), getString(R.string.size_mb, progress.total / 1e6)));
     }
 
+    private String localized(Announcements.LocalizedText text) {
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return Announcements.resolveText(text, !"en".equals(language));
+    }
+
+    private void renderNotice() {
+        Announcements.Feed feed = session.announcements();
+        if (feed == null) return;
+        SharedPreferences prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        Set<String> dismissed = prefs.getStringSet(DISMISSED, Collections.emptySet());
+        List<Announcements.Notice> active = feed.activeNotices(BuildConfigFacts.versionName(this), Instant.now(), dismissed);
+        View banner = findViewById(R.id.notice);
+        banner.removeCallbacks(refreshNotice);
+        if (resumed && !feed.notices().isEmpty()) banner.postDelayed(refreshNotice, 30_000);
+        banner.setVisibility(active.isEmpty() ? View.GONE : View.VISIBLE);
+        if (active.isEmpty()) return;
+        Announcements.Notice notice = active.get(0);
+        TextView title = findViewById(R.id.notice_title);
+        title.setText(localized(notice.title()));
+        title.setTextColor(getColor(switch (notice.severity()) {
+            case URGENT -> R.color.bpp_danger_text;
+            case WARN -> R.color.bpp_warning;
+            case INFO -> R.color.bpp_accent;
+        }));
+        ((TextView) findViewById(R.id.notice_body)).setText(localized(notice.body()));
+        Button action = findViewById(R.id.notice_action);
+        action.setVisibility(notice.action() == null ? View.GONE : View.VISIBLE);
+        if (notice.action() != null) {
+            action.setText(localized(notice.action().label()));
+            action.setOnClickListener(v -> open(notice.action().url()));
+        }
+        Button dismiss = findViewById(R.id.notice_dismiss);
+        dismiss.setVisibility(notice.dismissible() ? View.VISIBLE : View.GONE);
+        dismiss.setOnClickListener(v -> {
+            Set<String> next = new HashSet<>(dismissed);
+            next.add(notice.id());
+            prefs.edit().putStringSet(DISMISSED, next).apply();
+            renderNotice();
+        });
+    }
+
+    private void maybeShowWhatsNew() {
+        Announcements.Feed feed = session.announcements();
+        LauncherScreen screen = session.screen();
+        if (feed == null || screen == null || screen.busy || screen.failure != null
+                || screen.primary == LauncherScreen.Action.UPDATE_APP || !resumed || isFinishing() || isDestroyed()
+                || autoLaunchCheckInFlight || devLoginStarted || DevOverrides.loginRequested(this)
+                || menu != null || (dialog != null && dialog.isShowing())) return;
+        SharedPreferences prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        String seen = prefs.getString(SEEN, null);
+        LaunchCheck check = session.check();
+        String current = Announcements.currentVersion(BuildConfigFacts.versionName(this),
+                check == null ? null : check.installedModsVersion);
+        Announcements.Release release = feed.whatsNewRelease(current, seen);
+        if (release == null) {
+            Announcements.Release latest = feed.latestEligible(current);
+            if (seen == null && latest != null) prefs.edit().putString(SEEN, latest.version()).apply();
+            return;
+        }
+        showReleases(getString(R.string.whats_new, release.version()), Collections.singletonList(release));
+        dialog.setOnDismissListener(d -> prefs.edit().putString(SEEN, release.version()).apply());
+    }
+
+    private void showReleases(String title, List<Announcements.Release> releases) {
+        StringBuilder body = new StringBuilder();
+        for (Announcements.Release release : releases) {
+            if (body.length() > 0) body.append("\n\n");
+            body.append(getString(R.string.version_value, release.version())).append(" · ")
+                    .append(release.publishedAt());
+            String headline = release.headline() == null ? "" : localized(release.headline());
+            if (!headline.isEmpty()) body.append("\n").append(headline);
+            appendBullets(body, R.string.release_added, release.added());
+            appendBullets(body, R.string.release_fixed, release.fixed());
+            appendBullets(body, R.string.release_improved, release.improved());
+        }
+        showDialog(title, body.length() == 0 ? getString(R.string.release_empty) : body.toString(),
+                R.string.close, 0, null);
+    }
+
+    private void appendBullets(StringBuilder body, int heading, List<Announcements.Bullet> bullets) {
+        if (bullets.isEmpty()) return;
+        body.append("\n\n").append(getString(heading));
+        for (Announcements.Bullet bullet : bullets) body.append("\n• ").append(localized(bullet.text()));
+    }
+
     private void remind(LauncherScreen screen) {
         if (screen.busy || screen.primary == LauncherScreen.Action.UPDATE_APP) return;
         LauncherScreen.AppUpdate update = screen.appUpdate;
@@ -336,7 +439,11 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         menu = new PopupMenu(this, anchor);
         menu.inflate(R.menu.launcher_more);
         menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.menu_diagnostics) {
+            if (item.getItemId() == R.id.menu_release_notes) {
+                Announcements.Feed feed = session.announcements();
+                showReleases(getString(R.string.release_notes),
+                        feed == null ? Collections.emptyList() : feed.releasesForAndroid());
+            } else if (item.getItemId() == R.id.menu_diagnostics) {
                 session.exportDiagnostics(this, getString(R.string.diagnostics_exported),
                         getString(R.string.diagnostics_failed));
             } else {

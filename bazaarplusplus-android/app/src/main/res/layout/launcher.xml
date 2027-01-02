@@ -36,6 +36,8 @@
           android:paddingTop="@dimen/bpp_space_24"
           android:showDividers="middle">
 
+        <include layout="@layout/launcher_notice" />
+
         <include layout="@layout/launcher_title" />
 
         <!-- At accessibility text sizes LauncherActivity swaps in launcher_info's rows. -->

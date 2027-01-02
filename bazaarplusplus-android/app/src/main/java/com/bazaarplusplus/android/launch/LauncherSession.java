@@ -7,12 +7,17 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.bazaarplusplus.android.BuildConfigFacts;
+import com.bazaarplusplus.android.DevOverrides;
 import com.bazaarplusplus.android.diag.AppLog;
 import com.bazaarplusplus.android.diag.Diagnostics;
 import com.bazaarplusplus.android.game.GameSession;
 import com.bazaarplusplus.android.game.InstalledGame;
+import com.bazaarplusplus.android.release.AnnouncementCache;
+import com.bazaarplusplus.android.release.Announcements;
 import com.bazaarplusplus.android.release.PlatformManifest;
+import com.bazaarplusplus.android.release.ReleaseOrigin;
 
+import java.io.File;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,6 +49,8 @@ final class LauncherSession {
     private boolean exporting;
     private CoverArt.Images cover;
     private boolean coverRequested;
+    private boolean announcementsRequested;
+    private Announcements.Feed announcements;
 
     static final class Export {
         final String message;
@@ -106,6 +113,28 @@ final class LauncherSession {
                 post(() -> show(LauncherScreen.checkFailed(String.valueOf(t.getMessage()), installed)));
             }
         });
+    }
+
+    Announcements.Feed announcements() {
+        return announcements;
+    }
+
+    void loadAnnouncements(Context context) {
+        if (announcementsRequested) return;
+        announcementsRequested = true;
+        Context app = context.getApplicationContext();
+        // Never queue the launch check or PLAY behind the feed download.
+        ExecutorService download = Executors.newSingleThreadExecutor();
+        download.execute(() -> {
+            ReleaseOrigin dev = DevOverrides.origin(app);
+            File cache = new File(app.getCacheDir(), dev == null ? "announcements-cache.json" : "announcements-dev.json");
+            Announcements.Feed feed = AnnouncementCache.load(dev == null ? ReleaseOrigin.PUBLIC : dev, cache);
+            post(() -> {
+                announcements = feed;
+                notifyChanged();
+            });
+        });
+        download.shutdown();
     }
 
     void loadCover(Context context, int minHeight) {

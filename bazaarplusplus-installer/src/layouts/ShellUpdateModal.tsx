@@ -1,3 +1,5 @@
+import { useAnnouncements } from '../features/announcements/useAnnouncements';
+import { ReleaseNotes } from '../features/announcements/ChangelogSection';
 import { CloudDownload, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { hasTauriRuntime } from '../api/runtime';
@@ -33,6 +35,9 @@ export function ShellUpdateModal({
   presentation
 }: ShellUpdateModalProps) {
   const { locale, t } = useI18n();
+  const release = useAnnouncements()?.releases.find(
+    (item) => item.version === updater.version
+  );
   const dismissible = presentation.dismissalPolicy === 'dismissible';
   const modalDismissible = useActiveModalDismissalPolicy() !== 'blocked';
   const action = presentation.action;
@@ -85,15 +90,21 @@ export function ShellUpdateModal({
                   hintKey="updateMainlandDownloadHint"
                 />
               )}
-              {updater.notes && (
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-bpp-text-3 text-sm font-semibold">
-                    {t('updateNotesLabel')}
-                  </p>
-                  <p className="bpp-confirm-target max-h-44 overflow-y-auto whitespace-pre-wrap font-bpp-sans text-bpp-body leading-6 text-bpp-text-2">
-                    {updater.notes}
-                  </p>
+              {release ? (
+                <div className="max-h-44 overflow-y-auto">
+                  <ReleaseNotes release={release} />
                 </div>
+              ) : (
+                updater.notes && (
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-bpp-text-3 text-sm font-semibold">
+                      {t('updateNotesLabel')}
+                    </p>
+                    <p className="bpp-confirm-target max-h-44 overflow-y-auto whitespace-pre-wrap font-bpp-sans text-bpp-body leading-6 text-bpp-text-2">
+                      {updater.notes}
+                    </p>
+                  </div>
+                )
               )}
             </>
           )}
