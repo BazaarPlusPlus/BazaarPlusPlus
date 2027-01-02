@@ -5,7 +5,8 @@ public readonly record struct NativeHudState(
     bool HasPopup,
     bool IsInspectingCard,
     bool IsEndOfRun,
-    bool IsChangingScene
+    bool IsChangingScene,
+    bool IsCoveredByTransition = false
 );
 
 public static class HudVisibility
@@ -44,7 +45,8 @@ public static class HudVisibility
         && !native.IsEndOfRun
         && !panelOpen
         && !native.HasPopup
-        && !native.IsChangingScene;
+        && !native.IsChangingScene
+        && !native.IsCoveredByTransition;
 
     public static bool DesktopDockButton(
         bool endOfRun,
@@ -59,5 +61,6 @@ public static class HudVisibility
         && !panelOpen
         && !native.HasPopup
         && !native.IsInspectingCard
-        && !native.IsChangingScene;
+        && !native.IsChangingScene
+        && !native.IsCoveredByTransition;
 }
