@@ -97,11 +97,15 @@ windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
+  "Win32_System_Com",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_UI_Notifications",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging"
 ] }
+windows-core = "0.62"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

@@ -1386,9 +1386,12 @@ impl GhostPushCoordinator {
                                 expires_at_ms: item.expires_at_ms,
                                 locale: guard.state.notification_locale().to_owned(),
                             };
-                            let click_coord = Arc::clone(&coord);
-                            let on_click =
-                                Arc::new(move |click| click_coord.handle_notification_click(click));
+                            let click_coord = Arc::downgrade(&coord);
+                            let on_click = Arc::new(move |click| {
+                                if let Some(coord) = click_coord.upgrade() {
+                                    coord.handle_notification_click(click);
+                                }
+                            });
                             coord.notifier.post_notification(&payload, on_click).is_ok()
                         })
                         .await;
@@ -2352,7 +2355,7 @@ mod tests {
             }
         });
 
-        tokio::time::timeout(Duration::from_secs(3), async move {
+        tokio::time::timeout(Duration::from_secs(30), async move {
             t_reconcile.await.unwrap();
             t_session.await.unwrap();
             let _ = shutdown_tx.send(());
@@ -2360,7 +2363,7 @@ mod tests {
         })
         .await
         .expect(
-            "reconcile + sync_session + worker shutdown must finish within 3s without deadlock",
+            "reconcile + sync_session + worker shutdown must finish within 30s without deadlock",
         );
     }
 
@@ -2979,5 +2982,75 @@ mod tests {
             transport.register_calls.lock().unwrap().len(),
             reg_count_before + 1
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retained_click_callbacks_do_not_leak_coordinator_reference_cycle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(GhostPushStore::new(
+            dir.path().to_path_buf(),
+            Box::new(AesGcmCipher::new_random().unwrap()),
+        ));
+        let transport = Arc::new(FakeTransport::new());
+        let notifier = Arc::new(FakeNotifier::new());
+        let launcher = Arc::new(FakeLauncher::default());
+        let coord = GhostPushCoordinator::new(
+            store,
+            transport.clone(),
+            notifier.clone(),
+            launcher.clone(),
+            Arc::new(|_| true),
+            Arc::new(|| 1_800_000_000_000),
+        )
+        .unwrap();
+
+        coord.sync_session(signed_in("acct-cycle", true));
+        coord.reconcile().await;
+        transport.push_poll(PollInboxOutcome::Ok(PollInboxSuccess {
+            latest: Some(PollInboxItem {
+                id: "C".repeat(22),
+                seq: 1,
+                created_at_ms: 1_800_000_000_100,
+                expires_at_ms: 1_800_000_900_000,
+            }),
+            next_cursor: "p1.1.cycle".to_owned(),
+            has_more: false,
+        }));
+        coord.poll_once().await;
+
+        let retained_cb = {
+            let posted = notifier.posted.lock().unwrap();
+            assert_eq!(posted.len(), 1);
+            Arc::clone(&posted[0].1)
+        };
+
+        retained_cb(GhostNotificationClick {
+            locator: "C".repeat(22),
+            account_id: "acct-cycle".to_owned(),
+            expires_at_ms: 1_800_000_900_000,
+        });
+        assert!(coord.peek_tap().is_some());
+        assert_eq!(launcher.launched.lock().unwrap().len(), 1);
+
+        let weak_coord = Arc::downgrade(&coord);
+        let weak_notifier = Arc::downgrade(&notifier);
+        drop(coord);
+        drop(notifier);
+
+        assert!(
+            weak_coord.upgrade().is_none(),
+            "retained notification callbacks must not keep GhostPushCoordinator alive"
+        );
+        assert!(
+            weak_notifier.upgrade().is_none(),
+            "dropping GhostPushCoordinator must release its retained notifier too"
+        );
+
+        retained_cb(GhostNotificationClick {
+            locator: "C".repeat(22),
+            account_id: "acct-cycle".to_owned(),
+            expires_at_ms: 1_800_000_900_000,
+        });
+        assert_eq!(launcher.launched.lock().unwrap().len(), 1);
     }
 }

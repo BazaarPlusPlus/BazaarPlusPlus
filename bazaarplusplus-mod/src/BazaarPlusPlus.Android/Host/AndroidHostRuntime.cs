@@ -11,10 +11,12 @@ using BazaarPlusPlus.Android.Settings;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
+using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Lobby;
 using BazaarPlusPlus.Game.OverlayPanels;
+using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.Infrastructure.Logging;
@@ -24,6 +26,7 @@ using BazaarPlusPlus.Mobile.History;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Mobile.NativeAdjustment;
 using BazaarPlusPlus.Mobile.Previews;
+using BazaarPlusPlus.Storage.Paths;
 using HarmonyLib;
 using Il2CppTheBazaar.Tooltips;
 using MelonLoader;
@@ -68,6 +71,7 @@ internal sealed class AndroidHostRuntime
     private Game.AndroidRenderScale? _renderScale;
     private Game.Screenshots.AndroidEndOfRunCapture? _endOfRunCapture;
     private TouchHistoryEntry? _historyPanel;
+    private TouchGhostLobbyNoticeSource? _ghostLobbyNotice;
     private AndroidGhostPushObserver? _ghostPushObserver;
     private AndroidOverlayPanels? _overlayPanels;
     private readonly AndroidCardTemplateIndex _templates = new();
@@ -354,12 +358,16 @@ internal sealed class AndroidHostRuntime
     private void OnPauseChanged(bool paused)
     {
         _frameStats?.Discard();
+        if (!paused)
+            _ghostLobbyNotice?.NotifyAppResumed();
         _interaction.PauseChanged(paused);
     }
 
     private void OnFocusChanged(bool focused)
     {
-        if (!focused)
+        if (focused)
+            _ghostLobbyNotice?.NotifyAppResumed();
+        else
         {
             _touchUi?.OnAppFocusLost();
             _haptics?.OnAppSuspended();
@@ -414,6 +422,10 @@ internal sealed class AndroidHostRuntime
 
     private void StopHistory()
     {
+        if (_historyPanel != null && _ghostLobbyNotice != null)
+            _historyPanel.PanelShown -= _ghostLobbyNotice.NotifyHistoryOpened;
+        _ghostLobbyNotice?.Dispose();
+        _ghostLobbyNotice = null;
         _ghostPushObserver?.Dispose();
         _ghostPushObserver = null;
         _historyPanel?.Dispose();
@@ -557,7 +569,8 @@ internal sealed class AndroidHostRuntime
                         AndroidPaths.DataRoot(melonBase),
                         runContext
                     ),
-                    _composition == null ? null : () => shared.ShowNetworkLatencyConfig.Value
+                    _composition == null ? null : () => shared.ShowNetworkLatencyConfig.Value,
+                    _ghostLobbyNotice
                 );
                 AndroidSettingsDock.Install(
                     shared,
@@ -650,6 +663,10 @@ internal sealed class AndroidHostRuntime
                 panels.SetTooltipPreview(null);
                 _touchUi?.Dispose();
                 _touchUi = null;
+                if (_historyPanel != null && _ghostLobbyNotice != null)
+                    _historyPanel.PanelShown -= _ghostLobbyNotice.NotifyHistoryOpened;
+                _ghostLobbyNotice?.Dispose();
+                _ghostLobbyNotice = null;
                 _ghostPushObserver?.Dispose();
                 _ghostPushObserver = null;
                 _historyPanel?.Dispose();
@@ -734,6 +751,72 @@ internal sealed class AndroidHostRuntime
                                 id => _historyPanel?.TrackImportedGhostBattle(id)
                             )
                     );
+
+                    if (UploadPumpBootstrap.CanActivate(composition.Services.GameBuild.Channel))
+                    {
+                        Guarded(
+                            "ghost_lobby_notice_start",
+                            () =>
+                            {
+                                var gameStateProbe = new AndroidGameStateProbe();
+                                var notice = new TouchGhostLobbyNoticeSource(
+                                    dependencies.GhostSyncService,
+                                    new GhostLobbyNoticeStore(
+                                        PathConstants.GhostLobbyNoticeState(
+                                            composition.Services.Paths.RequireDataRoot()
+                                        )
+                                    ),
+                                    AndroidHistoryPorts.ProfileAccountId,
+                                    () => _replayRuntime?.SavedReplays,
+                                    composition.CombatReplayDirectory,
+                                    () =>
+                                    {
+                                        var inGameRun =
+                                            composition.RunContext.IsInGameRun
+                                            || IsAndroidInGameRunOrSpectating(gameStateProbe);
+                                        var accountId = AndroidHistoryPorts
+                                            .ProfileAccountId()
+                                            ?.Trim();
+                                        var native = ReadAndroidNativeHudFailClosed();
+                                        var hasNativeObstruction =
+                                            native.HasPopup
+                                            || native.IsInspectingCard
+                                            || native.IsEndOfRun
+                                            || native.IsChangingScene
+                                            || native.IsCoveredByTransition;
+                                        return new GhostLobbyNoticeLaunchReadiness(
+                                            IsInGameRun: inGameRun,
+                                            IsLobbyActive: IsAndroidLobbyActiveWithoutTransition(),
+                                            HasSavedReplaySession: _replayRuntime?.SavedReplays
+                                                is { HasSavedReplaySession: true },
+                                            IsFullRunReplayActive: _fullRunReplay?.Active == true,
+                                            AccountId: string.IsNullOrEmpty(accountId)
+                                                ? null
+                                                : accountId,
+                                            HasOpenPanel: _overlayPanels?.OpenPanelId != null,
+                                            HasNativeObstruction: hasNativeObstruction
+                                        );
+                                    },
+                                    isSafeInLobby: () =>
+                                        IsAndroidLobbyActiveWithoutTransition()
+                                        && !composition.RunContext.IsInGameRun
+                                        && !IsAndroidInGameRunOrSpectating(gameStateProbe),
+                                    isReplaySessionActive: () =>
+                                        _replayRuntime?.SavedReplays
+                                            is { HasSavedReplaySession: true },
+                                    readNativeHudFailClosed: ReadAndroidNativeHudFailClosed,
+                                    openGhostSection: () =>
+                                        _historyPanel?.OpenGhostSection("ghost_lobby_notice")
+                                        == true,
+                                    onBattleImported: id =>
+                                        _historyPanel?.TrackImportedGhostBattle(id),
+                                    beforeReplay: () => _historyPanel?.Close("ghost_replay")
+                                );
+                                _ghostLobbyNotice = notice;
+                                _historyPanel.PanelShown += notice.NotifyHistoryOpened;
+                            }
+                        );
+                    }
                 }
                 BppLog.InfoEvent(
                     new BppLogEvent(BppLogFeatureScope.Android, "android.history.composed")
@@ -741,6 +824,10 @@ internal sealed class AndroidHostRuntime
             },
             () =>
             {
+                if (_historyPanel != null && _ghostLobbyNotice != null)
+                    _historyPanel.PanelShown -= _ghostLobbyNotice.NotifyHistoryOpened;
+                _ghostLobbyNotice?.Dispose();
+                _ghostLobbyNotice = null;
                 _ghostPushObserver?.Dispose();
                 _ghostPushObserver = null;
                 _historyPanel?.Dispose();
@@ -753,6 +840,74 @@ internal sealed class AndroidHostRuntime
                     exception
                 )
         );
+    }
+
+    private static bool IsAndroidLobbyActiveWithoutTransition()
+    {
+        try
+        {
+            return AndroidLobbyScene.IsActive() && !Il2Cpp.SceneLoader.IsTransitioning;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsAndroidInGameRunOrSpectating(AndroidGameStateProbe probe)
+    {
+        try
+        {
+            return probe.ComputeIsInGameRun() || AndroidGameStateProbe.IsSpectatingOrFailClosed();
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static NativeHudState ReadAndroidNativeHudFailClosed()
+    {
+        var hasPopup = true;
+        var inspecting = true;
+        var endOfRun = true;
+        var changingScene = true;
+        var covered = true;
+        try
+        {
+            hasPopup = AndroidNativeHud.HasPopup;
+        }
+        catch { }
+        try
+        {
+            // Read raw card inspection directly without the left-docked tooltip exemption used for run shortcuts.
+            inspecting = AndroidNativeHud.IsInspectingCard;
+        }
+        catch { }
+        try
+        {
+            endOfRun =
+                Il2CppTheBazaar.AppState.CurrentState is { } state
+                && Il2CppTheBazaar.DataExtensions.IsEndOfRunState(state);
+        }
+        catch { }
+        try
+        {
+            var loading =
+                Il2CppTheBazaar.Data.LoadingScreenController?.TryCast<Il2CppTheBazaar.LoadingScreenController>();
+            changingScene =
+                Il2Cpp.SceneLoader.IsTransitioning
+                || (loading != null && loading.isActiveAndEnabled && loading.FadeAlpha < 1f);
+        }
+        catch { }
+        try
+        {
+            covered =
+                Il2Cpp.SearchOpponentTransition.IsInTransition
+                || Il2CppTheBazaar.Data.NewDayTransitionController?.IsActive == true;
+        }
+        catch { }
+        return new NativeHudState(hasPopup, inspecting, endOfRun, changingScene, covered);
     }
 
     private static void OpenAppDownload(AndroidUpdate update)

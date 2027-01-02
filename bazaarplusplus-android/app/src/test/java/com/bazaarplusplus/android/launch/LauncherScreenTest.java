@@ -238,7 +238,7 @@ public class LauncherScreenTest {
     }
 
     @Test
-    public void aNewerAppIsOnlyAReminderAndNeverForADevelopmentBuild() {
+    public void aNewerAppWithADifferentRuntimeReplacesPlayExceptForDevelopmentInterop() {
         String own = "a".repeat(64);
         String other = "b".repeat(64);
         assertNull(LauncherScreen.appUpdate(own, 6020000, other, 6020000, "6.2.0", null));
@@ -249,11 +249,19 @@ public class LauncherScreenTest {
         assertNull(LauncherScreen.appUpdate(null, 1, other, 6030000, "6.3.0", null));
 
         LauncherScreen.AppUpdate update = LauncherScreen.appUpdate(own, 6020000, other, 6030000, "6.3.0", "https://x");
-        LauncherScreen screen = LauncherScreen.ready(new LauncherScreen.Facts(decision(installed(12825, true),
-                LaunchGateTest.RELEASE), "1.0.12825", "1.0.12825", false, false, false,
-                update, true, true));
-        assertEquals("the reminder takes nothing away", Action.PLAY, screen.primary);
+        LauncherScreen screen = LauncherScreen.ready(new LauncherScreen.Facts(decision(Tier.NORMAL, false),
+                "1.0.12825", "1.0.12825", true, true, false, update, true, true));
+        assertEquals(Status.APP_UPDATE, screen.status);
+        assertEquals(Action.UPDATE_APP, screen.primary);
+        assertEquals(Action.OPEN_OFFICIAL, screen.source);
+        assertEquals(List.of(Note.UPDATE_APP, Note.FROM_CACHE), screen.notes);
         assertEquals("6.3.0", screen.appUpdate.version);
+
+        LauncherScreen development = LauncherScreen.ready(new LauncherScreen.Facts(decision(Tier.NORMAL, true),
+                "1.0.12825", "1.0.12825", false, true, false, update, true, true));
+        assertEquals(Status.READY, development.status);
+        assertEquals(Action.PLAY, development.primary);
+        assertEquals(List.of(Note.DEV_INTEROP), development.notes);
     }
 
     @Test

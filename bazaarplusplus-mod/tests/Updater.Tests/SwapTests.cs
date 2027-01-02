@@ -1,6 +1,7 @@
 #nullable enable
 using System.Security.Cryptography;
 using System.Text;
+using BazaarPlusPlus.Infrastructure.Integrity;
 using BazaarPlusPlus.ManagedPayload;
 using BazaarPlusPlus.TestSupport;
 using BazaarPlusPlus.Updater;
@@ -105,6 +106,64 @@ public sealed class SwapTests : IDisposable
             )
         );
         Assert.Equal("old", TestInputs.Scratch(Path.Combine(old, "history")));
+    }
+
+    [Theory]
+    [InlineData(Platform, Plugins)]
+    [InlineData(UpdaterRun.AndroidPlatformKey, "MelonLoader/Mods/")]
+    public void Installs_and_replaces_the_signed_manifest(string platform, string directory)
+    {
+        var android = platform == UpdaterRun.AndroidPlatformKey;
+        var manifest = InstallPath(directory + "BazaarPlusPlus.managed-manifest.txt");
+        var verifier = new ManagedPayloadIntegrityVerifier(TestSigner.Default.MinisignKey);
+        var launch = Path.Combine(_root, "launch.json");
+        File.WriteAllText(launch, LaunchRecordTests.Golden());
+
+        foreach (var version in new[] { "6.0.9", "6.1.0" })
+        {
+            var stage = Stage(version, TestSigner.Default, platform, directory, ("A.dll", version));
+            var bytes = TestInputs.ScratchBytes(Path.Combine(stage, "manifest.txt"));
+            var signature = TestInputs.ScratchBytes(Path.Combine(stage, "manifest.txt.minisig"));
+
+            Assert.Equal(SwapOutcome.Applied, Run(platform: platform));
+            Assert.Equal(bytes, TestInputs.ScratchBytes(manifest));
+            Assert.Equal(signature, TestInputs.ScratchBytes(manifest + ".minisig"));
+        }
+
+        var result = android
+            ? verifier.VerifyAndroid(InstallRoot, "6.1.0", launch, 12345)
+            : verifier.Verify(InstallRoot, "6.1.0");
+        Assert.True(result.HasMinisignVerification);
+        Assert.Empty(result.Findings);
+    }
+
+    [Theory]
+    [InlineData(Platform, Plugins, false)]
+    [InlineData(Platform, Plugins, true)]
+    [InlineData(UpdaterRun.AndroidPlatformKey, "MelonLoader/Mods/", false)]
+    [InlineData(UpdaterRun.AndroidPlatformKey, "MelonLoader/Mods/", true)]
+    public void Manifest_copy_failure_rolls_back_the_signature(
+        string platform,
+        string directory,
+        bool upgrade
+    )
+    {
+        var manifest = directory + "BazaarPlusPlus.managed-manifest.txt";
+        var signature = manifest + ".minisig";
+        if (upgrade)
+        {
+            WriteInstall(directory + "BazaarPlusPlus.version", "6.0.0");
+            WriteInstall(signature, "previous signature");
+        }
+        // Block the manifest copy after the signature has been placed.
+        Directory.CreateDirectory(InstallPath(manifest));
+        Stage("6.0.1", TestSigner.Default, platform, directory, ("A.dll", "new"));
+
+        Assert.Equal(SwapOutcome.RolledBack, Run(platform: platform));
+        if (upgrade)
+            Assert.Equal("previous signature", ReadInstall(signature));
+        else
+            Assert.False(File.Exists(InstallPath(signature)));
     }
 
     [Fact]
@@ -343,8 +402,10 @@ public sealed class SwapTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(Updates));
     }
 
-    [Fact]
-    public void An_interrupted_swap_is_rolled_back_on_the_next_start()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_interrupted_swap_is_rolled_back_on_the_next_start(bool hadSignature)
     {
         Install("6.0.0", ("A.dll", "a-old"));
         var swap = Path.Combine(Updates, ".swap");
@@ -354,14 +415,24 @@ public sealed class SwapTests : IDisposable
             Path.Combine(swap, "backup", "BepInEx", "plugins", "A.dll")
         );
         WriteInstall(Plugins + "A.dll", "a-half");
+        const string signature = Plugins + "BazaarPlusPlus.managed-manifest.txt.minisig";
+        if (hadSignature)
+            File.WriteAllText(Path.Combine(swap, "backup", signature), "previous signature");
+        WriteInstall(signature, "partial signature");
         File.WriteAllText(
             Path.Combine(swap, "journal.txt"),
             $"swap 6.0.1\naside {Plugins}A.dll\nplaced {Plugins}A.dll\n"
+                + (hadSignature ? $"aside {signature}\n" : "")
+                + $"placed {signature}\n"
         );
 
         Assert.Equal(SwapOutcome.NothingStaged, Run());
 
         Assert.Equal("a-old", ReadInstall(Plugins + "A.dll"));
+        if (hadSignature)
+            Assert.Equal("previous signature", ReadInstall(signature));
+        else
+            Assert.False(File.Exists(InstallPath(signature)));
         Assert.False(Directory.Exists(swap));
         Assert.Contains(
             _log,
@@ -435,12 +506,14 @@ public sealed class SwapTests : IDisposable
             );
     }
 
-    private SwapOutcome Run(string? runtimeDigest = null) =>
+    private SwapOutcome Run(string? runtimeDigest = null, string platform = Platform) =>
         new ManagedPayloadSwap(
             InstallRoot,
             Path.Combine(InstallRoot, UpdaterRun.DataRootDirectoryName),
-            ManagedPayloadHost.BepInEx,
-            Platform,
+            platform == UpdaterRun.AndroidPlatformKey
+                ? ManagedPayloadHost.MelonLoader
+                : ManagedPayloadHost.BepInEx,
+            platform,
             TestSigner.Default.MinisignKey,
             new UpdaterLog(_log.Add, _log.Add, _log.Add),
             runtimeDigest

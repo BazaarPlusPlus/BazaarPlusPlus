@@ -192,7 +192,8 @@ internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPan
             TouchNativeHud.IsInspectingCard,
             TheBazaar.AppState.CurrentState is { } state
                 && TheBazaar.DataExtensions.IsEndOfRunState(state),
-            TouchNativeHud.IsChangingScene
+            TouchNativeHud.IsChangingScene,
+            TouchNativeHud.IsCoveredByTransition
         );
 
     public TouchPlayState PlayState() =>

@@ -69,7 +69,7 @@ public class BppLaunchTest {
     static final String USER_DATA = "MelonLoader/UserData/BazaarPlusPlus.cfg";
     static final String SNAPSHOT = "5".repeat(64);
     static final LaunchRecord.App APP = new LaunchRecord.App("com.bazaarplusplus.android", RELEASE, 6009000,
-            "6".repeat(64));
+            "7".repeat(64));
     static final long PID = 4242;
     static final KeyPair KEY = generate();
     static final KeyPair OTHER_KEY = generate();
@@ -233,6 +233,7 @@ public class BppLaunchTest {
     static final class FakeHost implements LaunchHost {
         final List<String> events = new ArrayList<>();
         final Release release;
+        LaunchRecord.App app = APP;
         boolean prepared;
         Exception prepareFails;
         File preparedWith;
@@ -296,7 +297,7 @@ public class BppLaunchTest {
 
         @Override public LaunchRecord.App app() {
             events.add("app");
-            return APP;
+            return app;
         }
 
         @Override public void prepareGame(File interopDir, LongConsumer runtimeRead) throws Exception {
@@ -454,6 +455,36 @@ public class BppLaunchTest {
         assertArrayEquals("the loader deployment state is unchanged", loaderState, read(dirs.loaderDeployment));
         assertFalse("no Launch Record", record().exists());
         assertNull("the game is not prepared", host.preparedWith);
+    }
+
+    FakeHost mismatchedRuntime() throws Exception {
+        FakeHost host = new FakeHost(new Release());
+        host.app = new LaunchRecord.App(APP.packageName, APP.versionName, APP.versionCode, "6".repeat(64));
+        return host;
+    }
+
+    @Test
+    public void incompatibleRuntimeStopsSchemaReplacementBeforeDownloadsOrFileChanges() throws Exception {
+        earlierLaunch();
+        installPreviousSchema();
+        FakeHost host = mismatchedRuntime();
+        Map<String, String> before = tree();
+        IOException error = assertThrows(IOException.class, () -> prepare(host, inputs(host, "6.6.7")));
+        assertTrue(error.getMessage().contains("runtime digest mismatch"));
+        assertEquals(List.of(), host.sources());
+        assertEquals(before, tree());
+        assertNull(host.preparedWith);
+    }
+
+    @Test
+    public void differentRuntimeAllowsLaunchWhenNoPayloadNeedsStaging() throws Exception {
+        earlierLaunch();
+        installMods(RELEASE);
+        FakeHost host = mismatchedRuntime();
+        prepare(host, inputs(host, RELEASE));
+        assertEquals(interopTree(host.release.interop), host.preparedWith);
+        assertEquals(MODS_KEPT, installedMods());
+        assertEquals(List.of(), names(dirs().updates));
     }
 
     @Test
@@ -859,7 +890,7 @@ public class BppLaunchTest {
 
         String manifestTxt = "bpp-managed-payload-manifest 1\nversion " + RELEASE
                 + "\nplatform android-aarch64\nhistory-database-user-version 2\nnon-managed-payload-digest "
-                + "e".repeat(64) + "\n"
+                + APP.nonManagedPayloadDigest + "\n"
                 + "file " + sha256(modNew) + " " + modNew.length + " MelonLoader/Mods/BazaarPlusPlus.Core.dll\n"
                 + "file " + sha256(shared) + " " + shared.length + " MelonLoader/UserLibs/Shared.dll\n";
         String sigTxt = "untrusted comment: test\nRW...\n";

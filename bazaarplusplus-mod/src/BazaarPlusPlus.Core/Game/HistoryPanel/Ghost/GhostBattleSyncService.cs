@@ -65,8 +65,13 @@ public sealed class GhostBattleSyncService
         _gameAuthReader = gameAuthReader;
     }
 
-    public async Task<GhostBattleSyncResult> SyncRecentBattlesAsync(
+    public Task<GhostBattleSyncResult> SyncRecentBattlesAsync(
         CancellationToken cancellationToken
+    ) => SyncRecentBattlesAsync(cancellationToken, forceRefresh: false);
+
+    public async Task<GhostBattleSyncResult> SyncRecentBattlesAsync(
+        CancellationToken cancellationToken,
+        bool forceRefresh
     )
     {
         // A cancelled sync can still be unwinding when the next session starts. Resume on the caller's context for the game profile read.
@@ -82,7 +87,8 @@ public sealed class GhostBattleSyncService
                 );
 
             if (
-                _lastSyncedUtcTicks.TryGetValue(playerAccountId!, out var syncedAt)
+                !forceRefresh
+                && _lastSyncedUtcTicks.TryGetValue(playerAccountId!, out var syncedAt)
                 && now.UtcTicks - syncedAt < SyncTtl.Ticks
             )
                 return GhostBattleSyncResult.UpToDate();

@@ -45,9 +45,47 @@ internal sealed class TouchHistoryEntry : IDisposable
 
     public bool IsVisible => _handle.IsVisible;
 
+    public event Action? PanelShown
+    {
+        add => _panel.PanelShown += value;
+        remove => _panel.PanelShown -= value;
+    }
+
     public void Close(string reason) => _handle.RequestClose(reason);
 
     public void TrackImportedGhostBattle(string id) => _panel.TrackImportedGhostBattle(id);
+
+    public bool OpenGhostSection(string source)
+    {
+        var opened = false;
+        UiActions.Run(
+            "history_open_ghost",
+            () =>
+            {
+                _panel.RequestGhostSectionOnNextOpen();
+                var outcome = _handle.RequestOpen(source);
+                if (
+                    outcome
+                    is OverlayRequestOutcome.Executed
+                        or OverlayRequestOutcome.AlreadyInState
+                )
+                {
+                    opened = _panel.IsVisible;
+                    if (!opened)
+                        _panel.ClearPendingGhostSectionRequest();
+                    return;
+                }
+
+                _panel.ClearPendingGhostSectionRequest();
+                if (outcome == OverlayRequestOutcome.SuppressedByCombat)
+                    BppLog.InfoEvent(
+                        new BppLogEvent(BppLogFeatureScope.Touch, "touch.history.open_skipped"),
+                        ("reason_code", "combat_active")
+                    );
+            }
+        );
+        return opened;
+    }
 
     public BppLogField[] Summary() => _panel.Summary();
 

@@ -6,6 +6,33 @@ namespace SettingsDockCore.Tests;
 public sealed class HudVisibilityTests
 {
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void Scene_loads_and_in_scene_transitions_independently_hide_the_hud(
+        bool changingScene,
+        bool covered,
+        bool visible
+    )
+    {
+        var native = new NativeHudState(
+            HasPopup: false,
+            IsInspectingCard: false,
+            IsEndOfRun: false,
+            IsChangingScene: changingScene,
+            IsCoveredByTransition: covered
+        );
+
+        Assert.Equal(visible, HudVisibility.TouchCombatClock(native, false, true));
+        Assert.Equal(visible, HudVisibility.TouchShortcuts(native, false, false, true));
+        Assert.Equal(visible, HudVisibility.TouchNetworkLatency(native, false, true, true));
+        Assert.Equal(
+            visible,
+            HudVisibility.DesktopNetworkLatency(native, false, true, true, false)
+        );
+    }
+
+    [Theory]
     [InlineData(true, false, false, false)]
     [InlineData(false, true, false, false)]
     [InlineData(false, false, true, false)]
@@ -75,5 +102,62 @@ public sealed class HudVisibilityTests
     public void Desktop_buttons_keep_their_own_setting_and_layout()
     {
         Assert.True(HudVisibility.DesktopDockButton(false, false, true, true));
+    }
+
+    [Theory]
+    [InlineData(false, false, true, true, false, false, false)]
+    [InlineData(true, true, true, true, false, false, false)]
+    [InlineData(true, false, false, true, false, false, false)]
+    [InlineData(true, false, true, false, false, false, false)]
+    [InlineData(true, false, true, true, true, false, false)]
+    [InlineData(true, false, true, true, false, true, false)]
+    [InlineData(true, false, true, true, false, false, true)]
+    public void Ghost_lobby_notice_fails_closed_outside_clean_lobby(
+        bool inLobby,
+        bool panelOpen,
+        bool anchorAvailable,
+        bool hasVisibleNotice,
+        bool screenshotSuppressed,
+        bool fullRunReplayActive,
+        bool replaySessionActive
+    )
+    {
+        Assert.False(
+            HudVisibility.GhostLobbyNotice(
+                default,
+                inLobby,
+                panelOpen,
+                anchorAvailable,
+                hasVisibleNotice,
+                screenshotSuppressed,
+                fullRunReplayActive,
+                replaySessionActive
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, false, false, false, true)]
+    public void Ghost_lobby_notice_hides_on_any_native_obstruction(
+        bool hasPopup,
+        bool isInspectingCard,
+        bool isEndOfRun,
+        bool isChangingScene,
+        bool isCoveredByTransition
+    )
+    {
+        var native = new NativeHudState(
+            hasPopup,
+            isInspectingCard,
+            isEndOfRun,
+            isChangingScene,
+            isCoveredByTransition
+        );
+        Assert.False(HudVisibility.GhostLobbyNotice(native, true, false, true, true));
+        Assert.True(HudVisibility.GhostLobbyNotice(default, true, false, true, true));
     }
 }

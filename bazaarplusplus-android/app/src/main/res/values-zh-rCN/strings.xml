@@ -7,6 +7,7 @@
   <string name="status_ready">可以开始</string>
   <string name="status_waiting">等待适配</string>
   <string name="status_game_update">需要更新游戏</string>
+  <string name="status_app_update">需要更新启动器</string>
   <string name="status_not_installed">未安装</string>
   <string name="status_replace">需要更换</string>
   <string name="status_offline">离线</string>
@@ -15,6 +16,7 @@
   <string name="native_launch">打开官方游戏</string>
   <string name="install_from_play">从 Google Play 安装</string>
   <string name="update_from_play">从 Google Play 更新</string>
+  <string name="update_app">更新 BazaarPlusPlus</string>
   <string name="download_from_publisher">从发行商下载</string>
   <string name="retry">重试</string>
   <string name="download">下载</string>
@@ -24,6 +26,7 @@
   <string name="release_from_cache">离线：使用本机保存的发布版本。</string>
   <string name="game_not_adapted">BPP 尚未适配游戏 %1$s，适配版本发布前只能原版启动。</string>
   <string name="update_game">请先把游戏更新到 %1$s。</string>
+  <string name="update_app_note">请先将 BazaarPlusPlus 更新到 v%1$s 才能安装新版插件。</string>
   <string name="last_install_failed">上次安装插件失败。这次启动会重新安装；如果再次失败，请导出诊断信息。</string>
   <string name="runtime_missing">这个构建还没有 BPP 运行时。</string>
   <string name="dev_interop">正在使用开发 interop。</string>

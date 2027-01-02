@@ -37,6 +37,10 @@ internal sealed class TouchHudIcons : IDisposable
 
     public Sprite PopoverEdge { get; }
 
+    public Sprite Plate { get; }
+
+    public Sprite PlatePressed { get; }
+
     public Sprite? SignalLitFor(int bars) =>
         bars switch
         {
@@ -63,6 +67,8 @@ internal sealed class TouchHudIcons : IDisposable
             SignalErrorMark = Load("NetworkLatency.signal-error-mark.png");
             PopoverGround = Load("DesktopKit.ground.png", KitBorderPixels);
             PopoverEdge = Load("DesktopKit.edge.png", KitBorderPixels);
+            Plate = Load("DesktopKit.plate.png", KitBorderPixels);
+            PlatePressed = Load("DesktopKit.plate-pressed.png", KitBorderPixels);
         }
         catch
         {

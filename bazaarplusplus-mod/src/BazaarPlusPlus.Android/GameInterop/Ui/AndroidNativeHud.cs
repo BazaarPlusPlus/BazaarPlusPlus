@@ -39,6 +39,22 @@ internal static class AndroidNativeHud
     public static bool IsInspectingCard =>
         Il2CppTheBazaar.Data.TooltipParentComponent?.CardTooltipController?.CurrentCard != null;
 
+    public static bool IsCoveredByTransition
+    {
+        get
+        {
+            try
+            {
+                return Il2Cpp.SearchOpponentTransition.IsInTransition
+                    || Il2CppTheBazaar.Data.NewDayTransitionController?.IsActive == true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     // SceneLoader can finish transitioning while the gameplay loading screen still covers the live
     // settings button.
     public static bool IsChangingScene

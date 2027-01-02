@@ -138,6 +138,16 @@
       Link="Resources/DesktopKit/edge.png"
       LogicalName="BazaarPlusPlus.Resources.DesktopKit.edge.png"
     />
+    <EmbeddedResource
+      Include="../BazaarPlusPlus/Resources/DesktopKit/plate.png"
+      Link="Resources/DesktopKit/plate.png"
+      LogicalName="BazaarPlusPlus.Resources.DesktopKit.plate.png"
+    />
+    <EmbeddedResource
+      Include="../BazaarPlusPlus/Resources/DesktopKit/plate-pressed.png"
+      Link="Resources/DesktopKit/plate-pressed.png"
+      LogicalName="BazaarPlusPlus.Resources.DesktopKit.plate-pressed.png"
+    />
   </ItemGroup>
 
   <PropertyGroup>

@@ -30,6 +30,7 @@ internal sealed class AndroidTouchUi
     private readonly AndroidCollectionCatalog _collectionCatalog;
     private readonly TouchLiveBuildEntry? _liveBuild;
     private readonly TouchHud _hud;
+    private readonly TouchGhostLobbyNoticeSource? _ghostLobbyNotice;
 
     private readonly AndroidVoiceSubtitles _subtitles;
 
@@ -48,10 +49,12 @@ internal sealed class AndroidTouchUi
         TouchPreviewSwitches? previews,
         TouchScreenFill? screenFill,
         AndroidVoiceSubtitles subtitles,
-        Func<bool>? networkLatency = null
+        Func<bool>? networkLatency = null,
+        TouchGhostLobbyNoticeSource? ghostLobbyNotice = null
     )
     {
         _subtitles = subtitles;
+        _ghostLobbyNotice = ghostLobbyNotice;
         _panels = panels ?? throw new ArgumentNullException(nameof(panels));
         _collectionCatalog =
             collectionCatalog ?? throw new ArgumentNullException(nameof(collectionCatalog));
@@ -80,7 +83,8 @@ internal sealed class AndroidTouchUi
                 clock,
                 previews,
                 screenFill,
-                networkLatency
+                networkLatency,
+                ghostLobbyNotice
             )
         );
     }
@@ -167,7 +171,8 @@ internal sealed class AndroidTouchUi
                 HistoryPanelText.Title,
                 _hud.Shortcuts.Icons.History,
                 offered,
-                open
+                open,
+                _ghostLobbyNotice == null ? null : () => _ghostLobbyNotice.BadgeText
             );
             _historyFightMenu = new AndroidFightMenuEntry(
                 "History",

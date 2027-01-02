@@ -96,6 +96,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _current = this;
     }
 
+    internal static bool IsPopoverOpen => _current is { _shown: true, _popoverOpen: true };
+
     internal static IDisposable? BeginScreenshotSuppression() =>
         _current?.BeginInstanceScreenshotSuppression();
 
@@ -186,7 +188,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             TouchNativeHud.HasPopup,
             TouchNativeHud.IsInspectingCard,
             AppState.CurrentState is { } state && state.IsEndOfRunState(),
-            TouchNativeHud.IsChangingScene
+            TouchNativeHud.IsChangingScene,
+            TouchNativeHud.IsCoveredByTransition
         );
         var panelOpen = _overlayPanels?.Invoke()?.OpenPanelId != null;
 
