@@ -84,7 +84,7 @@ pre-commit:
 
     - name: site
       glob:
-        - '{bazaarplusplus-site/**,release/**,justfile}'
+        - '{bazaarplusplus-site/**,release/**,governance/announcements.ts,justfile}'
         - *web
         - *webconfig
         - *cardart

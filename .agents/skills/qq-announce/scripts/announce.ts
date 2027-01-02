@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import {
+  readAnnouncementsFile,
+  renderQqReleaseMarkdown
+} from '../../../../release/announcements.ts';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -56,10 +60,16 @@ const PLATFORMS: Record<PlatformName, PlatformSpec> = {
   }
 };
 
+const argv = process.argv.slice(2);
+const from = argv.indexOf('--from-announcements');
+if (from >= 0 && (!argv[from + 1] || argv[from + 1].startsWith('-')))
+  argv.splice(from + 1, 0, 'latest');
 const { values: args } = parseArgs({
+  args: argv,
   options: {
     target: { type: 'string' },
     notes: { type: 'string' },
+    'from-announcements': { type: 'string' },
     platforms: { type: 'string', default: Object.keys(PLATFORMS).join(',') },
     groups: { type: 'string' },
     send: { type: 'boolean', default: false }
@@ -83,6 +93,20 @@ const selected = Object.keys(PLATFORMS).filter((p): p is PlatformName =>
   wanted.includes(p)
 );
 
+const requested = args['from-announcements'];
+if (requested !== undefined && args.notes !== undefined)
+  fail('Choose --notes or --from-announcements');
+const releases =
+  requested === undefined ? [] : readAnnouncementsFile().releases;
+const release =
+  requested === 'latest'
+    ? releases[0]
+    : releases.find((r) => r.version === requested);
+if (requested !== undefined && !release)
+  fail('Unknown announcement version ' + requested);
+const notesFlag = release
+  ? ' --from-announcements ' + release.version
+  : ' --notes ' + args.notes;
 const groupsConfig = loadGroups();
 let groups: Group[] =
   args.target === 'test' ? [groupsConfig.test] : groupsConfig.release;
@@ -122,15 +146,29 @@ for (const p of selected) {
     sha256: entry.sha256
   });
 }
-const notes = args.notes ? fs.readFileSync(args.notes, 'utf8').trim() : null;
+const notes = release
+  ? renderQqReleaseMarkdown(release, {
+      androidVersion: files.find((f) => f.platform === 'android')?.version
+    })
+  : args.notes
+    ? fs.readFileSync(args.notes, 'utf8').trim()
+    : null;
 if (args.notes && !notes) fail(`${args.notes} is empty`);
 
+if (release && !args.send) console.log(notes);
+if (
+  release &&
+  args.send &&
+  files.length &&
+  !files.some((f) => f.version === release.version)
+)
+  fail('Announcement version does not match the published files');
 console.log(`Plan → ${args.target}: ${groups.map((g) => g.name).join('、')}`);
 console.log('Each group gets, in order:');
 let n = 1;
 if (notes)
   console.log(
-    `  ${n++}. Markdown notes from ${args.notes} (${notes.length} chars)`
+    `  ${n++}. Markdown notes from ${release?.version ?? args.notes} (${notes.length} chars)`
   );
 else console.log('  -  no notes message (no --notes)');
 for (const f of files)
@@ -192,10 +230,9 @@ try {
   if (current) {
     const { sent } = current;
     const left = files.map((f) => f.platform).filter((p) => !sent.includes(p));
-    const notesFlag =
-      notes && !current.sent.includes('notes') ? ` --notes ${args.notes}` : '';
+    const remainingNotes = notes && !sent.includes('notes') ? notesFlag : '';
     console.error(
-      `${current.group.name} got: ${current.sent.join(', ') || 'nothing'}. Resume it with --groups "${current.group.name}" --platforms ${left.join(',')}${notesFlag}`
+      `${current.group.name} got: ${current.sent.join(', ') || 'nothing'}. Resume it with --groups "${current.group.name}" --platforms ${left.join(',')}${remainingNotes}`
     );
     const rest = groups
       .slice(groups.indexOf(current.group) + 1)

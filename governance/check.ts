@@ -116,8 +116,8 @@ function checkCdn(): void {
 function checkContracts(): void {
   const registry = readJson<ContractsRegistry>('governance/contracts.json');
   assert(
-    registry.contracts.length === 22,
-    `expected 22 contracts, found ${registry.contracts.length}`
+    registry.contracts.length === 23,
+    `expected 23 contracts, found ${registry.contracts.length}`
   );
   assertUnique(
     registry.contracts.map((contract) => contract.id),

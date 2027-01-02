@@ -29,6 +29,13 @@ import {
   type GameStatus,
   type LatestInstaller
 } from './installer';
+import {
+  groups,
+  loadAnnouncements,
+  visibleNotices,
+  resolveLocalizedText,
+  type AnnouncementsFeed
+} from './announcements';
 import { formatFileSize } from './file-size';
 import {
   androidIconDataUri,
@@ -454,6 +461,83 @@ function FailureFallback({ copy }: { copy: DownloadPageCopy }) {
   );
 }
 
+const platformNames = {
+  windows: 'Windows',
+  macos: 'macOS',
+  android: 'Android',
+  ios: 'iOS'
+};
+const noticeTone = { urgent: 'error', warn: 'warning', info: 'info' } as const;
+
+function ReleaseNotes({
+  releases,
+  locale
+}: {
+  releases: AnnouncementsFeed['releases'];
+  locale: Locale;
+}) {
+  const copy = getSiteCopy(locale).download;
+  return (
+    <section className="bpp-panel min-w-0 p-6">
+      <SectionHeading>{copy.releaseNotes}</SectionHeading>
+      <div className="divide-y divide-bpp-line">
+        {releases.slice(0, 5).map((r) => (
+          <article
+            key={r.version}
+            className="flex flex-col gap-3 py-5 last:pb-0"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <h3>
+                <Badge tone="accent" dot={false}>
+                  v{r.version}
+                </Badge>
+              </h3>
+              <time className="mr-2 text-sm tabular-nums text-bpp-text-3">
+                {r.publishedAt}
+              </time>
+              {r.platforms.map((p) => (
+                <Badge key={p} dot={false}>
+                  {platformNames[p]}
+                </Badge>
+              ))}
+            </div>
+            {r.headline && (
+              <p className="font-medium text-bpp-text-1">
+                {resolveLocalizedText(r.headline, locale)}
+              </p>
+            )}
+            {groups.map((group) => {
+              const items = r.sections[group];
+              if (!items?.length) return null;
+              return (
+                <div key={group} className="grid gap-1 sm:grid-cols-[6rem_1fr]">
+                  <h4 className="text-bpp-body font-medium text-bpp-text-2">
+                    {copy[group]}
+                  </h4>
+                  <ul className="list-disc space-y-1 pl-5 text-bpp-body text-bpp-text-2">
+                    {items.map((item, i) => (
+                      <li key={i}>
+                        {item.platforms && (
+                          <span className="mr-2 text-bpp-text-3">
+                            {item.platforms
+                              .map((p) => platformNames[p])
+                              .join(' / ')}
+                          </span>
+                        )}
+                        {resolveLocalizedText(item, locale)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function DownloadPage({
   location
 }: {
@@ -461,6 +545,12 @@ export default function DownloadPage({
 }) {
   const { locale } = location;
   const copy = getSiteCopy(locale).download;
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const { data: feed, dataUpdatedAt } = useQuery({
+    queryKey: ['announcements'],
+    queryFn: ({ signal }) => loadAnnouncements(signal),
+    refetchInterval: 60000
+  });
   const { data, isLoading, isError } = useQuery({
     queryKey: ['latest-installer'],
     queryFn: ({ signal }) => loadLatestInstaller(signal)
@@ -485,9 +575,54 @@ export default function DownloadPage({
     queryFn: ({ signal }) => loadAndroidGameStatus(signal)
   });
 
+  const notices = feed
+    ? visibleNotices(
+        feed,
+        {
+          windows: data?.downloads.windows?.version,
+          macos: data?.downloads.mac?.version,
+          android: android?.version
+        },
+        dataUpdatedAt
+      )
+    : [];
   return (
     <InfoPageShell location={location} title={copy.title} intro={copy.intro}>
       <section className="flex flex-col gap-4">
+        {notices.map((n) =>
+          n.dismissible && dismissed.includes(n.id) ? null : (
+            <StatusBanner
+              key={n.id}
+              tone={noticeTone[n.severity]}
+              message={
+                <div className="space-y-1">
+                  <strong>{resolveLocalizedText(n.title, locale)}</strong>
+                  <p>
+                    {resolveLocalizedText(n.body, locale)}{' '}
+                    {n.action && (
+                      <a
+                        className="underline underline-offset-4"
+                        href={n.action.url}
+                      >
+                        {resolveLocalizedText(n.action.label, locale)}
+                      </a>
+                    )}
+                  </p>
+                </div>
+              }
+              actions={
+                n.dismissible ? (
+                  <Button
+                    size="sm"
+                    onClick={() => setDismissed((ids) => [...ids, n.id])}
+                  >
+                    {copy.dismissNotice}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        )}
         {isError ? <FailureFallback copy={copy} /> : null}
         <div className="grid gap-4 md:grid-cols-2">
           {DOWNLOAD_PLATFORMS.map((platform) => (
@@ -510,6 +645,9 @@ export default function DownloadPage({
         />
       </section>
 
+      {feed?.releases.length ? (
+        <ReleaseNotes releases={feed.releases} locale={locale} />
+      ) : null}
       <section className="bpp-panel min-w-0 flex flex-col gap-3 p-6">
         <h2 className="text-bpp-body font-semibold text-bpp-text-1">
           {copy.desktopNoteTitle}

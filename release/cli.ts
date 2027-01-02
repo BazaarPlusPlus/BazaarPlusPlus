@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import {
+  publishAnnouncements,
+  readAnnouncementsFile
+} from './announcements.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -93,6 +97,8 @@ export interface ReleaseMainOptions {
 }
 
 const usage = `Product release commands (run from any directory):
+  bun release/cli.ts announcements check
+  bun release/cli.ts announcements publish [--upload]
   bun release/cli.ts sync                         Project VERSION into toolchain files
   bun release/cli.ts check                        Check product source projections, mod/installer Data Root and schema agreement, the Snapshot Lock and release configuration
   bun release/cli.ts prepare --platform macos      Build and validate one platform Payload
@@ -277,6 +283,21 @@ export async function main(
     now = new Date()
   }: ReleaseMainOptions = {}
 ): Promise<void> {
+  if (args[0] === 'announcements') {
+    const [, action, flag] = args;
+    if (
+      (action !== 'check' && action !== 'publish') ||
+      (args.length !== 2 &&
+        !(args.length === 3 && action === 'publish' && flag === '--upload'))
+    )
+      throw new Error(usage);
+    await publishAnnouncements({
+      filePath: path.join(workspaceRoot, 'release', 'announcements.json'),
+      upload: flag === '--upload',
+      log
+    });
+    return;
+  }
   const {
     command,
     platform,
@@ -342,6 +363,9 @@ export async function main(
     now
   });
   if (command === 'check') {
+    readAnnouncementsFile(
+      path.join(workspaceRoot, 'release', 'announcements.json')
+    );
     log(
       `Product ${version}: version, inventory, badges, Data Root, history schema, Snapshot Lock and release configuration aligned`
     );

@@ -6,9 +6,13 @@ set working-directory := '..'
 sync:
     bun release/cli.ts sync
 
-# Check product version and Payload Inventory alignment without changing them.
+# Check announcements, product version and Payload Inventory alignment without changing them.
 check:
     bun release/cli.ts check
+
+# Validate the public feed locally or publish it with --upload.
+publish-announcements *args:
+    if [[ "$*" == "--upload" ]]; then bun scripts/workspace.ts run release -- bun release/cli.ts announcements publish "$@"; else bun release/cli.ts announcements publish "$@"; fi
 
 # Run the root-owned Product Release tests without remote publishing.
 test:
