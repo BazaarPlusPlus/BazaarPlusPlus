@@ -576,11 +576,13 @@ internal sealed class DesktopComposition : IDisposable
 
     public void OnApplicationFocus(bool focused)
     {
-        if (!focused)
+        if (focused)
         {
-            _touchHudMount?.OnAppSuspended();
-            _mobileHaptics?.OnAppSuspended();
+            _touchHudMount?.OnAppResumed();
+            return;
         }
+        _touchHudMount?.OnAppSuspended();
+        _mobileHaptics?.OnAppSuspended();
     }
 
     private static string? TryResolveEncounterPreviewSeedPath()

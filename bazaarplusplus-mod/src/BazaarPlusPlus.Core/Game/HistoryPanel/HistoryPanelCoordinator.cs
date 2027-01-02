@@ -28,9 +28,14 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     private readonly HistoryPanelReplayReturnPort _replayReturn;
     private readonly HistoryPanelSessionScope _session = new();
     private string? _importedGhostBattle;
+    private bool _openGhostSectionOnNextShow;
+    private bool _forceGhostSyncOnNextShow;
+    private int _ghostNavigationEpoch;
     private bool _replayReturnPending;
     private bool _launchingRun;
     private readonly Func<string, Task<bool>>? _launchFullRunReplay;
+
+    public event Action? PanelShown;
 
     // Poll only once a second while open. Showing the panel or using the account-link row checks immediately.
     private const float AccountObserveInterval = 1f;
@@ -72,6 +77,8 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _detailReads.Clear();
         _maintenanceReads.Clear();
         _favoriteReads.Clear();
+        _openGhostSectionOnNextShow = false;
+        _forceGhostSyncOnNextShow = false;
         _replayReturnPending = false;
         _session.Dispose();
     }
@@ -105,9 +112,37 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     public void TrackImportedGhostBattle(string localBattleId) =>
         _importedGhostBattle = localBattleId;
 
+    public void RequestGhostSectionOnNextOpen(bool forceRefresh = true)
+    {
+        _openGhostSectionOnNextShow = true;
+        _forceGhostSyncOnNextShow = forceRefresh;
+    }
+
+    public void ClearPendingGhostSectionRequest()
+    {
+        _openGhostSectionOnNextShow = false;
+        _forceGhostSyncOnNextShow = false;
+    }
+
+    public void OpenGhostSectionNow(bool forceRefresh = true)
+    {
+        PanelShown?.Invoke();
+        _openGhostSectionOnNextShow = false;
+        _forceGhostSyncOnNextShow = false;
+        _importedGhostBattle = null;
+        _state.SectionMode = HistorySectionMode.Ghost;
+        _state.GhostBattleFilter = GhostBattleFilter.All;
+        _state.GhostDayMin10 = false;
+        ClearDetail();
+        ClearDeleteRunConfirmation();
+        ClearTransientStatus();
+        RefreshSectionOnEntry(forceGhostSync: forceRefresh, resetSelection: true);
+    }
+
     /// <summary>True signals a replay return so the Host can resume the previous selection, filters, and pages.</summary>
     public bool OnPanelShown()
     {
+        PanelShown?.Invoke();
         var resumeSelection = _replayReturnPending;
         _replayReturnPending = false;
         _session.Begin();
@@ -124,7 +159,23 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _state.ReplayActionBattleId = null;
         _state.ReplayFailureMessage = null;
         _state.FavoriteActionInProgress = false;
-        if (_importedGhostBattle is { } imported)
+        // Explicit Ghost notice navigation overrides any stale unconsumed replay target and clears restrictive filters.
+        if (_openGhostSectionOnNextShow)
+        {
+            var forceSync = _forceGhostSyncOnNextShow;
+            _openGhostSectionOnNextShow = false;
+            _forceGhostSyncOnNextShow = false;
+            _importedGhostBattle = null;
+            resumeSelection = false;
+            _state.SectionMode = HistorySectionMode.Ghost;
+            _state.GhostBattleFilter = GhostBattleFilter.All;
+            _state.GhostDayMin10 = false;
+            ClearDetail();
+            ClearDeleteRunConfirmation();
+            ClearTransientStatus();
+            RefreshSectionOnEntry(forceGhostSync: forceSync, resetSelection: true);
+        }
+        else if (_importedGhostBattle is { } imported)
         {
             _importedGhostBattle = null;
             OpenGhostBattleWithoutFullSync(imported);
@@ -185,12 +236,15 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _requestUiRefresh();
     }
 
-    private void RefreshSectionOnEntry()
+    private void RefreshSectionOnEntry(bool forceGhostSync = false, bool resetSelection = false)
     {
-        RefreshData();
+        if (resetSelection)
+            LoadArchive(new(), preserveSelection: false);
+        else
+            RefreshData();
 
         if (_state.SectionMode == HistorySectionMode.Ghost && _dataService.CanSyncGhostBattles)
-            _ = TrySyncGhostBattlesAsync();
+            _ = TrySyncGhostBattlesAsync(forceGhostSync);
         if (_state.SectionMode == HistorySectionMode.Favorites)
             SweepFavoriteCopies();
     }
@@ -204,6 +258,7 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     {
         if (_state.SectionMode == mode)
             return;
+        _ghostNavigationEpoch++;
         _state.SectionMode = mode;
         ClearDetail();
         ClearDeleteRunConfirmation();
@@ -213,12 +268,13 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
 
     /// <summary>
     /// Selects a resolved Ghost Battle in the Ghost tab without triggering the 200-row
-    /// <see cref="TrySyncGhostBattlesAsync"/> discovery sweep.
+    /// <see cref="TrySyncGhostBattlesAsync()"/> discovery sweep.
     /// </summary>
     public void OpenGhostBattleWithoutFullSync(string localBattleId)
     {
         if (string.IsNullOrWhiteSpace(localBattleId))
             return;
+        _ghostNavigationEpoch++;
         _state.SectionMode = HistorySectionMode.Ghost;
         _state.GhostBattleFilter = GhostBattleFilter.All;
         _state.GhostDayMin10 = false;
@@ -232,6 +288,7 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     {
         if (_state.GhostBattleFilter == filter)
             return;
+        _ghostNavigationEpoch++;
         _state.GhostBattleFilter = filter;
         LoadArchive(new(AnchorId: ActiveBattle()?.BattleId), preserveSelection: true);
     }
@@ -252,6 +309,7 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
     {
         if (_state.GhostDayMin10 == value)
             return;
+        _ghostNavigationEpoch++;
         _state.GhostDayMin10 = value;
         LoadArchive(new(AnchorId: ActiveBattle()?.BattleId), preserveSelection: true);
     }
@@ -282,7 +340,10 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
             ClearDeleteRunConfirmation();
         }
         else if (_state.SectionMode == HistorySectionMode.Ghost)
+        {
+            _ghostNavigationEpoch++;
             _state.SelectedGhostBattleIndex = index;
+        }
         else
             _state.SelectedBattleIndex = index;
         LoadSelectedDetail();
@@ -1127,7 +1188,9 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         _requestUiRefresh();
     }
 
-    public async Task TrySyncGhostBattlesAsync()
+    public Task TrySyncGhostBattlesAsync() => TrySyncGhostBattlesAsync(forceRefresh: false);
+
+    public async Task TrySyncGhostBattlesAsync(bool forceRefresh)
     {
         if (_state.GhostSync == GhostSyncPhase.Running)
         {
@@ -1147,13 +1210,14 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
 
         _state.GhostSync = GhostSyncPhase.Running;
         var sessionVersion = _session.Version;
+        var navEpochAtStart = _ghostNavigationEpoch;
         SetStatusMessage(HistoryPanelText.SyncingGhostBattles(), StatusSeverity.Pending);
 
         HistoryPanelAttemptResult syncResult;
         try
         {
             _requestUiRefresh();
-            syncResult = await _dataService.SyncGhostBattlesAsync(_session.Token);
+            syncResult = await _dataService.SyncGhostBattlesAsync(_session.Token, forceRefresh);
         }
         catch (OperationCanceledException ex)
         {
@@ -1228,7 +1292,12 @@ public sealed partial class HistoryPanelCoordinator : IDisposable
         var ghost = _state.SectionMode == HistorySectionMode.Ghost;
         var message = ghost && syncResult.ImportedCount > 0 ? syncResult.StatusMessage : null;
         if (ghost && syncResult.ReasonCode != HistoryPanelGhostSyncReasonCode.UpToDate)
-            RefreshGhostData();
+        {
+            if (forceRefresh && navEpochAtStart == _ghostNavigationEpoch)
+                LoadArchive(new(), preserveSelection: false);
+            else
+                RefreshGhostData();
+        }
         if (message != null || _state.StatusMessage == HistoryPanelText.SyncingGhostBattles())
             SetStatusMessage(message, StatusSeverity.Success);
         _requestUiRefresh();

@@ -210,6 +210,10 @@ internal sealed class GhostBattleClient
 
             return GhostBattleQueryResult.Success(records);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return GhostBattleQueryResult.Failure("request_timeout");
+        }
         catch (OperationCanceledException)
         {
             throw;
@@ -295,6 +299,10 @@ internal sealed class GhostBattleClient
             {
                 return GhostInboxQueryResult.Failure("invalid_response", parsed.StatusCode);
             }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return GhostInboxQueryResult.Failure("request_timeout");
         }
         catch (OperationCanceledException)
         {
@@ -407,6 +415,10 @@ internal sealed class GhostBattleClient
 
             return GhostBattleResolveResult.Failure("invalid_response", parsed.StatusCode);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return GhostBattleResolveResult.Failure("request_timeout");
+        }
         catch (OperationCanceledException)
         {
             throw;
@@ -461,6 +473,10 @@ internal sealed class GhostBattleClient
         catch (GhostDownloadLimitException)
         {
             return GhostBundleDownloadResult.Failure("bundle_too_large");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return GhostBundleDownloadResult.Failure("request_timeout");
         }
         catch (OperationCanceledException)
         {

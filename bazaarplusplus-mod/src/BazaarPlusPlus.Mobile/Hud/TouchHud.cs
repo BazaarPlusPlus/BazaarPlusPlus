@@ -13,7 +13,8 @@ internal sealed record TouchHudData(
     TouchCombatClockData? Clock,
     TouchPreviewSwitches? Previews,
     TouchScreenFill? ScreenFill,
-    Func<bool>? NetworkLatencyEnabled = null
+    Func<bool>? NetworkLatencyEnabled = null,
+    TouchGhostLobbyNoticeSource? GhostLobbyNotice = null
 );
 
 internal sealed class TouchHud : IDisposable
@@ -23,6 +24,7 @@ internal sealed class TouchHud : IDisposable
     private readonly TouchCombatClock? _clock;
     private readonly Func<bool>? _networkLatencyEnabled;
     private readonly TouchNetworkLatencyBadge? _networkLatency;
+    private readonly TouchGhostLobbyNoticePill? _ghostLobbyNotice;
     private readonly TouchPreviewSwitches? _previews;
     private readonly TouchScreenFill? _screenFill;
     private readonly MobilePanelHandle _handle;
@@ -49,6 +51,14 @@ internal sealed class TouchHud : IDisposable
         _networkLatency = data.NetworkLatencyEnabled is { } latency
             ? new TouchNetworkLatencyBadge(latency, Shortcuts.ActiveAnchor, () => Shortcuts.Icons)
             : null;
+        _ghostLobbyNotice = data.GhostLobbyNotice is { } notice
+            ? new TouchGhostLobbyNoticePill(
+                notice,
+                Shortcuts.ActiveAnchor,
+                () => Shortcuts.Icons,
+                () => _networkLatency?.IsPopoverOpen == true
+            )
+            : null;
         _previews = data.Previews;
         // RequestOpen would close the current overlay before the HUD's own open fails (docs/architecture/panels.md).
         _handle = MobilePanelHandle.Register(_ => new OverlayPanelRegistration(
@@ -73,6 +83,7 @@ internal sealed class TouchHud : IDisposable
         Shortcuts.Hide();
         _clock?.Hide();
         _networkLatency?.Hide();
+        _ghostLobbyNotice?.Hide();
     }
 
     public void NotifyAppSuspended() => _networkLatency?.NotifySuspended();
@@ -95,6 +106,7 @@ internal sealed class TouchHud : IDisposable
             deferFirstLayout: _screenFill?.CanvasChangedThisFrame == true
         );
         _networkLatency?.Tick(panelOpen, avoid, wallClock, screen.Key);
+        _ghostLobbyNotice?.Tick(panelOpen, screen);
         AfterTick?.Invoke(this);
     }
 
@@ -135,6 +147,7 @@ internal sealed class TouchHud : IDisposable
         Shortcuts.SceneChanged();
         _clock?.Dispose();
         _networkLatency?.SceneChanged();
+        _ghostLobbyNotice?.SceneChanged();
         _previews?.Clear("scene_changed");
     }
 
@@ -144,6 +157,7 @@ internal sealed class TouchHud : IDisposable
         Shortcuts.Dispose();
         _clock?.Dispose();
         _networkLatency?.Dispose();
+        _ghostLobbyNotice?.Dispose();
         _previews?.Dispose();
     }
 }

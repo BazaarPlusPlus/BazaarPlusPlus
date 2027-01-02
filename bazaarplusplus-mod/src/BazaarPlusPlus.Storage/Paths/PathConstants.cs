@@ -5,6 +5,7 @@ public static class PathConstants
 {
     public const string RunLogDatabaseFileName = "bazaarplusplus.db";
     public const string LiveOverlayStateFileName = "live-overlay.json";
+    public const string GhostLobbyNoticeStateFileName = "ghost-lobby-notice.json";
     public const string DataRootDirectoryName = "BazaarPlusPlusV6";
     private const string RunSkillImpactDirectoryName = "RunSkillImpact";
     private const string CombatReplayDirectoryName = "CombatReplays";
@@ -18,6 +19,9 @@ public static class PathConstants
 
     public static string LiveOverlayState(string dataRoot) =>
         Combine(dataRoot, LiveOverlayStateFileName);
+
+    public static string GhostLobbyNoticeState(string dataRoot) =>
+        Combine(dataRoot, GhostLobbyNoticeStateFileName);
 
     public static string RunSkillImpact(string dataRoot) =>
         Combine(dataRoot, RunSkillImpactDirectoryName);

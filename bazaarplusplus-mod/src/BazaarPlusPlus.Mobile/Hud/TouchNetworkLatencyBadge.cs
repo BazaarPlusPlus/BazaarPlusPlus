@@ -81,6 +81,8 @@ internal sealed class TouchNetworkLatencyBadge : IDisposable
         );
     }
 
+    public bool IsPopoverOpen => _shown && _popoverOpen;
+
     public void Tick(
         bool panelOpen,
         TouchRect? avoid = null,

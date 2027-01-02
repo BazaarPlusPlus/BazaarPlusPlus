@@ -50,6 +50,8 @@ public sealed partial class HistoryPanelCoordinator
 
     public void PageArchive(int direction)
     {
+        if (_state.SectionMode == HistorySectionMode.Ghost)
+            _ghostNavigationEpoch++;
         var (first, last) = _state.SectionMode switch
         {
             HistorySectionMode.Ghost => (_state.GhostPage.First, _state.GhostPage.Last),

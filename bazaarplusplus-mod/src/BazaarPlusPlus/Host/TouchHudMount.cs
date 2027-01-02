@@ -2,6 +2,7 @@
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CollectionPanel;
+using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.LiveBuildPanel;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Tooltips;
@@ -64,7 +65,8 @@ internal sealed class TouchHudMount(
                 ),
                 new TouchPreviewSwitches(new TouchTooltipPreviewHost()),
                 screenFill,
-                () => services.Config.ShowNetworkLatencyConfig.Value
+                () => services.Config.ShowNetworkLatencyConfig.Value,
+                HistoryPanelMount.TouchLobbyNotice
             )
         )
         {
@@ -83,6 +85,8 @@ internal sealed class TouchHudMount(
     }
 
     public void OnAppSuspended() => _hud?.NotifyAppSuspended();
+
+    public void OnAppResumed() => HistoryPanelMount.TouchLobbyNotice?.NotifyAppResumed();
 
     public void Unmount(GameObject host)
     {

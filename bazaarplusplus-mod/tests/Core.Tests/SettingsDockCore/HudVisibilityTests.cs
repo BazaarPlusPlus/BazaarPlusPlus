@@ -103,4 +103,61 @@ public sealed class HudVisibilityTests
     {
         Assert.True(HudVisibility.DesktopDockButton(false, false, true, true));
     }
+
+    [Theory]
+    [InlineData(false, false, true, true, false, false, false)]
+    [InlineData(true, true, true, true, false, false, false)]
+    [InlineData(true, false, false, true, false, false, false)]
+    [InlineData(true, false, true, false, false, false, false)]
+    [InlineData(true, false, true, true, true, false, false)]
+    [InlineData(true, false, true, true, false, true, false)]
+    [InlineData(true, false, true, true, false, false, true)]
+    public void Ghost_lobby_notice_fails_closed_outside_clean_lobby(
+        bool inLobby,
+        bool panelOpen,
+        bool anchorAvailable,
+        bool hasVisibleNotice,
+        bool screenshotSuppressed,
+        bool fullRunReplayActive,
+        bool replaySessionActive
+    )
+    {
+        Assert.False(
+            HudVisibility.GhostLobbyNotice(
+                default,
+                inLobby,
+                panelOpen,
+                anchorAvailable,
+                hasVisibleNotice,
+                screenshotSuppressed,
+                fullRunReplayActive,
+                replaySessionActive
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, false, false, false, true)]
+    public void Ghost_lobby_notice_hides_on_any_native_obstruction(
+        bool hasPopup,
+        bool isInspectingCard,
+        bool isEndOfRun,
+        bool isChangingScene,
+        bool isCoveredByTransition
+    )
+    {
+        var native = new NativeHudState(
+            hasPopup,
+            isInspectingCard,
+            isEndOfRun,
+            isChangingScene,
+            isCoveredByTransition
+        );
+        Assert.False(HudVisibility.GhostLobbyNotice(native, true, false, true, true));
+        Assert.True(HudVisibility.GhostLobbyNotice(default, true, false, true, true));
+    }
 }
