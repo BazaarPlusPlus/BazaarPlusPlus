@@ -7,7 +7,7 @@ mod 编译依赖游戏本身：
 - 桌面对着游戏 `Managed/` 目录里的程序集编译。
 - Android 客户端是 IL2CPP 构建，没有 `Managed/`。Android 宿主对着 Il2CppInterop 生成的代理程序集编译，它们由 `libil2cpp.so` 与 `global-metadata.dat` 生成。运行时还要 LemonLoader 的 Loader Release。
 
-以前 `ManagedPath.props` 从本机 Steam 安装目录找程序集，所以构建只能在装了游戏的专用机器上运行。同一个安装目录轮流挂 `public`、`staging`、`public_test_realm` 三个分支。哪一套程序集参与编译，取决于机器当时挂的分支。构建记录只有 DLL 哈希，查不到游戏版本。[mod ADR 0010](../../bazaarplusplus-mod/docs/adr/0010-compile-against-game-supplied-libraries.md) 把编译器当作兼容性检查，但云端没有一个 job 对着游戏程序集编译。
+如果从本机 Steam 安装目录取程序集，构建就只能在装了游戏的机器上运行。同一个安装目录还轮流挂 `public`、`staging`、`public_test_realm` 三个分支，参与编译的是哪一套取决于当时挂的分支，构建记录也查不到游戏版本。[mod ADR 0010](../../bazaarplusplus-mod/docs/adr/0010-compile-against-game-supplied-libraries.md) 把编译器当作兼容性检查，所以这些输入必须能在任何机器上取到，并能说明来自哪个游戏。
 
 ## 决定
 
@@ -38,7 +38,7 @@ mod 编译依赖游戏本身：
 - 桌面还接受本机 Steam 安装，但只在它的版本串与 `Managed/` 摘要都和锁条目一致时。不一致就报错，并列出两个版本串。这样没有存储凭据的贡献者仍能对着 `online` 构建，而输入仍由锁决定。
 - Steam 路径探测此外只给 `--deploy` 的 `GamePath` 和 `just mod::snapshot` 用。
 - 构建记录写入所用的锁条目（`lockEntry`）。每个产物都能说明它对着哪个平台、渠道和游戏编译。
-- 发布与 Mod 检查因此能在 GitHub 托管的 runner 上运行，不再需要装了游戏的专用机器。
+- 发布与 Mod 检查因此能在 GitHub 托管的 runner 上运行。
 
 ### 每个平台一个 mod
 
@@ -75,7 +75,7 @@ watch 顺带写公开的 Game Status，下载页不必等发布就能显示在�
 - **按渠道各出一个 mod 二进制。** 三个分支共用一个安装目录，installer 不区分渠道，多出的产物只会装错。
 - **只存编译用到的约二十个 DLL。** Assembly-CSharp 的类型解析会牵连其他 Unity 模块，`Managed/` 摘要也覆盖整个目录。省下的体积不值这份不确定。
 - **把快照放进私有 git 仓库或 GitHub Packages。** 每份约 46 MB，每次更新都让历史膨胀。R2 已有凭据和条件写入脚本。
-- **手工采集。** 曾经因为 Steam Guard 在无人值守环境下不可靠，把采集留在挂了对应分支的机器上手工做。结果同一渠道的两个平台相差很多版本，发布也要跳过过期的预览渠道。保存的 refresh token 不经 Steam Guard，所以改为自动采集。
+- **手工采集。** 同一渠道的两个平台会相差很多版本，发布也要跳过过期的预览渠道。保存的 refresh token 不经 Steam Guard，所以能自动采集。
 - **DepotDownloader。** 它把登录存在自己的本地存储里，不能从环境变量读，也不能只读分支状态而不下载。
 - **用 `api.steamcmd.net` 判断版本变化。** 它是第三方服务，也看不到私有分支。
 - **只存 interop，需要 APK 时从发行商 CDN 下载。** 发行商在同一个 URL 原地覆盖文件，锁里的 APK 过后就下载不到了。

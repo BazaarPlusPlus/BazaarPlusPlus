@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-ADR-0012 moves into Core only what compiles without game types. Collection and most of History use the game's card enums as their data model, not in passing: `EHero`, `ETier`, `ECardSize`, `ECardType`, `ECardTag`, `EHiddenTag`, and `EEnchantmentType`. The desktop host binds the Mono enums in `BazaarGameShared`. The Android host binds the interop copies in `Il2CppBazaarGameShared`, which have the same member names and values but are different CLR types. Neither type can cross into Core. The game also renamed a member during a transition: one hero is `Hero8` in some builds and `TheDragons` in others (`TheDragonsHeroId`). Issue #367 §2.3 asks for BPP-owned snapshots at the Core boundary.
+ADR-0012 moves into Core only what compiles without game types. Collection and most of History use the game's card enums as their data model, not in passing: `EHero`, `ETier`, `ECardSize`, `ECardType`, `ECardTag`, `EHiddenTag`, and `EEnchantmentType`. The desktop host binds the Mono enums in `BazaarGameShared`. The Android host binds the interop copies in `Il2CppBazaarGameShared`, which have the same member names and values but are different CLR types. Neither type can cross into Core. The game also renamed a member during a transition: one hero is `Hero8` in some builds and `TheDragons` in others (`TheDragonsHeroId`).
 
 ## Decision
 
@@ -15,7 +15,7 @@ ADR-0012 moves into Core only what compiles without game types. Collection and m
 
    The PvP battle model (`PvpBattleCardSnapshot`) carries facets, and its stored forms keep names. A `battle_snapshots` document stores each facet's member name; a card the game gave no size (its unnamed value 0) stores `"0"`, reads back with no size, and reaches the Bundle as size 0 (`PvpBattleSnapshotsCodec`, `PvpBattleCardDocument.NoSize`). A Bundle card read back into a Ghost manifest maps its integers through the host's names (`IPvpBattleEvidenceBinding.TryCardEnumName`), with size 0 again a card without a size. Ghost and favorite payload files store every enum of their manifest by member name (`MessagePackGzipCodec`'s `enumsAsNames`), so a file written with integers does not decode.
 
-   Amended 2026-10-25: both hosts capture a PvP card through their adapter's `Captured*` methods ([capture](../architecture/capture.md)), Android's included. A type with no facet fails that board to Missing; a size, section or socket with no facet is null.
+   Both hosts capture a PvP card through their adapter's `Captured*` methods ([capture](../architecture/capture.md)), Android's included. A type with no facet fails that board to Missing; a size, section or socket with no facet is null.
 
 5. Item boards (`BppItemBoard`, `BppItemBoardCard`, the slot planner) and the live card snapshot (`LiveCardSnapshot`, `LiveCardSnapshotSet`) live in Core on these facets, with three exceptions for boards:
    - A socket is an `int` position from 0 to 9 on the ten-socket board. It is not a property of a card, so it is not a facet, and it does not mirror the game's enum values. Each host converts it at its boundary. History turns a captured card's `CardSocket` into the index through `CardFacetOrder.SocketRank`.
@@ -24,13 +24,9 @@ ADR-0012 moves into Core only what compiles without game types. Collection and m
 
 ## Guardrails
 
-- Do not add `Unknown = 0` or mirror the game's integers in a facet: a zero member leaks into facet availability and the filter rows. Amended 2026-10-24: the combat facets copy the game's values, for the reason ADR-0019 gives in item 3.
+- Do not add `Unknown = 0` or mirror the game's integers in a facet: a zero member leaks into facet availability and the filter rows. The combat facets are the exception: they copy the game's values, for the reason ADR-0019 gives in item 3.
 - A host adds no switch from game enum to facet. Extend the alias table when the game renames a member, and add the facet member when the pin test names a new game member.
 - Core code that needs a game-build answer takes a port; it never reflects on the game's enums.
-
-## Relationship to ADR-0012
-
-This decision adds no new boundary. It supplies the BPP-owned snapshot types that ADR-0012's guardrail requires before game-enum-typed features can move. Collection is the first consumer. History, LiveBuild, and the Android Collection panel reuse the same facets and adapters.
 
 ## Evidence
 

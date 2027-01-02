@@ -2,13 +2,13 @@
 
 installer、bazaarplusplus.com 与 Android App 共用一套设计系统：跨端设计真源（token、品牌手册、文案规范、品牌标志与游戏内 Kit 贴图）放在仓库根目录的 `design/`，独立可发布的 React 19 + Tailwind 4 Web UI Kit（`@bazaarplusplus/ui`）放在 `packages/ui/`，取值不在本文重复。完成度以 Linear、Steam 与 Discord 客户端为参照。OBS 叠加层 v1（`bazaarplusplus-installer/src-tauri/resources/stream/`）暂时保持原有样式，不在本规范范围内；Overlay v2 已使用 `@bazaarplusplus/ui/game`。
 
+[组件文档](https://ui.bazaarplusplus.com)（`bazaarplusplus-ui-docs/`）提供可操作的组件示例、设计变量与源码，是设计系统的在线预览入口。
+
 游戏内面板的规则见 [`design/README.md` 的 In game 一节](../design/README.md#in-game)。
 
 ## Android App 的启动器
 
 Android App 是启动器，规格见 [`design/components/Launcher/README.md`](../design/components/Launcher/README.md)。
-
-[组件文档](https://ui.bazaarplusplus.com)（`bazaarplusplus-ui-docs/`）提供可操作的组件示例、设计变量与源码，是设计系统的在线预览入口。
 
 ## 设计系统在哪里
 

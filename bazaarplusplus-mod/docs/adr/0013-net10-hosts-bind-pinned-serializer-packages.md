@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-ADR-0012 §5 made Core multi-target and narrowed ADR-0010 to the Mono target for Core's Newtonsoft.Json. Storage and ModApi still built only `netstandard2.1` against the game's `Managed/` copies of Newtonsoft.Json and MessagePack. The Android host runs BPP on CoreCLR beside an IL2CPP game. There the game's serializers are compiled into `libil2cpp.so`, and the interop assemblies (`Il2CppMessagePack.dll`, `Il2CppNewtonsoft.Json.dll`) are proxies over IL2CPP objects that cannot serialize CLR objects. The two runtimes share no managed library, so ADR-0010's one-copy-per-process reason does not apply on that host. The plan is in issue #367 §2.4.
+ADR-0012 §5 multi-targets Core and narrows ADR-0010 to the Mono target. Storage and ModApi have the same problem with Newtonsoft.Json and MessagePack. The Android host runs BPP on CoreCLR beside an IL2CPP game. There the game's serializers are compiled into `libil2cpp.so`, and the interop assemblies (`Il2CppMessagePack.dll`, `Il2CppNewtonsoft.Json.dll`) are proxies over IL2CPP objects that cannot serialize CLR objects. The two runtimes share no managed library, so ADR-0010's one-copy-per-process reason does not apply on that host.
 
 ## Decision
 

@@ -13,7 +13,7 @@ namespace BazaarPlusPlus.Game.ItemEnchantPreview;
 
 /// <summary>
 /// The Mono host's card tooltip for the Mobile UI's enchant preview
-/// (<see cref="TouchEnchantPreview{TTooltip}"/>) on a mobile platform (ADR-0025): the item's other
+/// (<see cref="TouchEnchantPreview{TTooltip}"/>) on a mobile platform: the item's other
 /// enchantments and their effects as the game renders them (<see cref="TouchCardText"/>), and the
 /// upgrade preview, <see cref="TouchUpgradePreview"/>'s. The composition binds
 /// <see cref="Preview"/>, which <c>Patches/Tooltips/TouchEnchantPreviewPatches</c> and

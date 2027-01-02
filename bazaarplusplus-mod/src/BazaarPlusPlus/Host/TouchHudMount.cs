@@ -19,7 +19,7 @@ using CombatClock = BazaarPlusPlus.Game.CombatStatusBar.CombatStatusBar;
 namespace BazaarPlusPlus.Host;
 
 /// <summary>
-/// The Mobile UI's HUD on a mobile platform (ADR-0025), in place of the desktop's dock buttons and
+/// The Mobile UI's HUD on a mobile platform, in place of the desktop's dock buttons and
 /// combat status bar: its shortcuts open the touch Collection and Ten-Win Builds the panel mounts
 /// own, its clock reads the desktop bar's state, which <see cref="CombatClock"/> still feeds, and
 /// its preview switches take the place of the desktop's Shift and Ctrl hold keys in the item

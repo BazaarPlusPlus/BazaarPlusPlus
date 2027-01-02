@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-Until now only the installer updated the mod on desktop, and only a new APK updated it on Android. Most product versions change nothing but BPP's own assemblies, yet each one costs an installer run or an APK reinstall. A loaded assembly cannot be replaced in the process that loaded it, and on Windows the file is locked. The files a release may replace must therefore be swapped before any BPP assembly loads. That happens in a component BPP cannot itself replace in the same way. The plan is in issue #362.
+Most product versions change nothing but BPP's own assemblies, so an installer run or an APK reinstall for each one is a cost without a benefit. A loaded assembly cannot be replaced in the process that loaded it, and on Windows the file is locked. The files a release may replace must therefore be swapped before any BPP assembly loads. That happens in a component BPP cannot itself replace in the same way.
 
 ## Decision
 

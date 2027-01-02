@@ -4,7 +4,7 @@ using BazaarPlusPlus.Core.Config;
 namespace BazaarPlusPlus.Game.Tooltips;
 
 /// <summary>
-/// The upgrade preview on a mobile platform (ADR-0024): a touch screen has no Shift key, so, as
+/// The upgrade preview on a mobile platform: a touch screen has no Shift key, so, as
 /// on the Android host, each item tooltip has its own upgrade switch (the Mobile UI's
 /// <c>TouchPreviewSwitches</c>, through <see cref="TouchTooltipPreviewHost"/>) and the settings
 /// switch, the Mobile UI's <c>[Touch] UpgradePreview</c>, chooses where a new tooltip starts.

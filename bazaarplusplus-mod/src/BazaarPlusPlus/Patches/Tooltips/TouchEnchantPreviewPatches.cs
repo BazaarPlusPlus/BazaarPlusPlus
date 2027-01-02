@@ -11,8 +11,8 @@ using TheBazaar.UI.Tooltips;
 namespace BazaarPlusPlus.Patches.Tooltips;
 
 /// <summary>
-/// The Mobile UI's enchant preview in the native tooltip's main text on a mobile platform
-/// (ADR-0024, ADR-0025), matching the Android host's <c>CardTooltipRenderPatch</c>.
+/// The Mobile UI's enchant preview in the native tooltip's main text on a mobile platform,
+/// matching the Android host's <c>CardTooltipRenderPatch</c>.
 /// </summary>
 [HarmonyPatch(typeof(CardTooltipTypeHandler), nameof(CardTooltipTypeHandler.RenderCardContents))]
 internal static class TouchEnchantPreviewPatches

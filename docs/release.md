@@ -68,20 +68,15 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 
 游戏程序集来自快照锁指向的 online 条目（[ADR 0004](adr/0004-snapshot-lock.md)）：条目为空时 `mod::fetch` 失败并指出要采集哪个快照，不会退回本机 Steam。原生录制插件沿用 `release/desktop/native-recorder-input.ts` 的新鲜度判断：已提交的产物新鲜就直接复用；不新鲜时在 runner 上重建，但重建会改动跟踪文件，工作流随即以具名错误失败并把差异作为 `native-recorder-inputs-<platform>` 产物上传，用 `git apply` 合入提交后重跑，不会上传一个脏构建。
 
-除 `vite-plus-sync.yml` 的 deploy key `VITE_PLUS_SYNC_SSH_KEY`（[ADR 0017](adr/0017-vite-plus.md)）和仓库变量 `ANDROID_UPDATE_ASSIGNEE`（见[Android 发布顺序](#android-发布顺序)）外，每个 GitHub secret 和变量的名字、作用域和本地来源只在 `release/github-secrets.json` 里维护：`release` 环境持有签名 secret、大陆镜像的 SSH 私钥与 Apple 三个标识符变量；仓库级变量 `CLOUDFLARE_ACCOUNT_ID`、仓库级 secret `CLOUDFLARE_API_TOKEN`（操作员 token，所有用到它的工作流共用）放在仓库级。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读同一张表按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。R2 的 S3 密钥对不是 secret：`release/storage/r2-store.ts` 从 `CLOUDFLARE_API_TOKEN` 推导（Access Key ID 是 token id，Secret 是 token 值的 SHA-256）。
+每个 GitHub secret 和变量的名字、作用域、用途和本地来源只在 `release/github-secrets.json` 里维护，没有本地来源的三项例外也列在它的 `$comment` 里。每个平台构建 job 先用 `.github/scripts/release-secrets.ts check` 读这张表，按平台和阶段核对，缺一个就以 `::error` 点名并说明取值来源；签名材料由同一脚本 `stage` 成 `BPP_SIGNING_SECRETS_DIR` 文件布局，与本机 `bun scripts/workspace.ts run signing` 的暂存一致。
 
-| 名字 | GitHub 作用域 | 本地来源 | 用途 |
-|---|---|---|---|
-| `CLOUDFLARE_ACCOUNT_ID` | 仓库变量 | `config.toml` `[cloudflare]` | 所有 R2 桶和 site Workers 的账号 |
-| `CLOUDFLARE_API_TOKEN` | 仓库 secret（Dependabot 另注册一份） | `config.toml` `[cloudflare]`，操作员 token | `mod::fetch`、`release::upload`；其他工作流的用途见 `release/github-secrets.json` |
-| `TAURI_SIGNING_PRIVATE_KEY` | `release` 环境 secret | `keys/tauri-updater.key` 的内容 | updater 签名，两平台；三个平台的 Managed Payload zip 及其清单也用它（minisign） |
-| `MAINLAND_MIRROR_SSH_KEY` | `release` 环境 secret | `keys/mainland-mirror-ssh-key` 的内容（OpenSSH 私钥） | `mirror` 用它请求大陆镜像拉取产物；本机由 `release` profile 原样导出 |
-| `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` | `release` 环境 secret | `keys/android-release.p12`（推送时转 base64）与 `config.toml` `[signing]` 的同名两项 | Android 发布密钥，签 Android App APK 和 interop 声明，永不轮换，见 [ADR 0009](adr/0009-android-release-key.md) |
-| `APPLE_SIGNING_IDENTITY` / `APPLE_API_ISSUER` / `APPLE_API_KEY` | `release` 环境变量 | `config.toml` `[signing]` | macOS 签名与公证 |
-| `APPLE_API_KEY_P8` | `release` 环境 secret | `keys/AuthKey_<APPLE_API_KEY>.p8` 的内容 | macOS 公证 |
-| `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | `release` 环境 secret | `keys/developer-id.p12`（从 Keychain Access 导出的 Developer ID Application 证书含私钥，推送时转 base64）与 `config.toml` `[signing] APPLE_CERTIFICATE_PASSWORD` | 导入 runner 的临时 keychain；`bundle.ts` 在 Tauri 打包前就要 codesign 内嵌资源，所以不能交给 Tauri 自己导入 |
+发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub。人工步骤只有这些：
 
-发版前置条件：`just secrets-check` 的清单两边都不缺。它只列名字；`just secrets-sync` 把本地有值的项写到 GitHub（`--dependabot` 同时给 Dependabot 注册操作员 token）。人工步骤只有这些：在 Cloudflare dashboard 造操作员 token（`release/storage/r2-store.ts` 只接受 Account API Token）填进 `[cloudflare]`，从 Keychain Access 导出证书到 `keys/developer-id.p12` 并把导出密码填进 `[signing]`，把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
+- 在 Cloudflare dashboard 造操作员 token（必须是 Account API Token），填进 `[cloudflare]`。
+- 从 Keychain Access 导出含私钥的 Developer ID Application 证书到 `keys/developer-id.p12`，把导出密码填进 `[signing]`。`bundle.ts` 在 Tauri 打包前就要 codesign 内嵌资源，所以证书由工作流导入 runner 的临时 keychain，不交给 Tauri。
+- 把镜像服务器授权的 SSH 私钥放进 `keys/mainland-mirror-ssh-key`。
+
+Android 发布密钥永不轮换，见 [ADR 0009](adr/0009-android-release-key.md)。环境 secret 会覆盖同名的仓库 secret，所以不要在任何环境里再建仓库 secret 的副本。
 
 大陆镜像是单独的 `mainland-mirror` job：`needs: platform`，在 `ubuntu-latest` 上按同一组平台以 `max-parallel: 1` 串行各跑一次 `just release::mirror <platform> --build "$GITHUB_SHA"`（拉取无需目录锁，串行是为了避免 HTTPS 读回争用约 4 Mbit/s 的带宽；显式传 `--build` 防止后续提交的上传覆盖当前运行的目标候选），只用操作员 token、账号 ID 和 `MAINLAND_MIRROR_SSH_KEY`。它不在构建 job 里，是为了失败后能单独重跑：同一提交重编出的非确定性字节会被该候选目录的不可变上传拒绝。job 级的 `if:` 读不到构建 job 的 `STAGE`，所以按同一规则重算：标签推送时运行，手动触发时只在 `dry_run` 与 `build_only` 都关闭时运行。构建 job 的 secret 检查在正式构建时就要求这把私钥，缺了在构建之前失败。
 
@@ -127,7 +122,7 @@ gh workflow run release.yml -f platform=android -f version="$(cat VERSION)"
 - `CLOUDFLARE_API_TOKEN`：必须是该账号的 Account API Token，User API Token 会被拒绝
 - `CLOUDFLARE_ACCOUNT_ID`
 
-S3 密钥对由 `release/storage/r2-store.ts` 从 token 推导（一次 `GET /accounts/{account_id}/tokens/verify` 取 token id 作 Access Key ID，token 值的 SHA-256 作 Secret），每个进程只验证一次。它们只由 `upload` / `mirror` / `promote` 与 `build --platform android` 读取；不要放入 Git。此流程不使用 Wrangler 登录态，因为该 CLI 没有提供这里需要的 ETag 条件写。
+S3 密钥对由 `release/storage/r2-store.ts` 从 token 推导（见[开发命令](development.md#新-clone-与本地配置)），每个进程只验证一次。它们只由 `upload` / `mirror` / `promote` 与 `build --platform android` 读取；不要放入 Git。此流程不使用 Wrangler 登录态，因为该 CLI 没有提供这里需要的 ETag 条件写。
 
 对应的 just 命令通过 `scripts/workspace.ts` 的 `release` profile 从 `[cloudflare]` 接入这两个变量，并按 `release/github-secrets.json` 原样导出 `keys/` 里的 `MAINLAND_MIRROR_SSH_KEY`；`build` 通过临时签名目录接入 `[signing]` 与 `keys/`。配置初始化、已有环境变量的优先级和本机状态检查见[开发命令](development.md#新-clone-与本地配置)。直接执行 `bun release/cli.ts` 仍要求调用者提供环境。
 
@@ -151,9 +146,9 @@ lockstep 平台（Windows 与 macOS）的 Platform Release Manifest（`latest/<�
 
 ## iOS（TestFlight）
 
-iOS 通过 TestFlight 独立发布，不参与桌面端的锁步发布或 Android 发版。短版本固定为 `CFBundleShortVersionString = 6.8.0`，内嵌模组跟随根目录的 `VERSION`。构建号 `CFBundleVersion` 采用 `<modCode>[.<revision>]`，首段为模组版本编码，同一模组版本再次上传时从 `--revision 1` 开始递增。
+iOS 通过 TestFlight 独立发布，不参与桌面端的锁步发布或 Android 发版。内嵌模组跟随根目录的 `VERSION`，短版本和构建号有自己的规则。
 
-在 Mac 上运行 `just ios::testflight`，完成签名归档、校验和上传。无人值守时可在本机 `config.toml` 的 `[signing]` 中配置 App Store Connect API Key。构建准备、凭据和版本示例见 [iOS 发布指南](../bazaarplusplus-ios/README.md#侧载与-testflight)。
+在 Mac 上运行 `just ios::testflight`，完成签名归档、校验和上传。构建准备、凭据和版本规则见 [iOS 发布指南](../bazaarplusplus-ios/README.md#侧载与-testflight)。
 
 ## Android 发布
 
@@ -241,18 +236,20 @@ Mainland Mirror 是自建服务器上的安装包或 Android App APK 副本，�
 
 记录在该平台提升前可以重写，提升前重跑 `mirror` 无害；提升后 `mirror` 拒绝再写，写入前后都会复查，提升与记录撞车时以已发布的地址为准。`promote` 缺少任一平台的记录时拒绝写入，`--without-mainland-mirror` 显式跳过并打印警告，跳过的平台这个版本不能再补上；确认已发布的版本不需要记录。`verify-mirror` 不需要 R2 凭据，用同样的字节核对：默认复核 VERSION 下 Windows 与 macOS 已记录的镜像，`--platform` 只看一个平台，Android 要用 `--platform android`；`--latest` 逐平台复核线上三个 `latest/<平台键>.json` 里的地址，不限主机，也可加 `--platform`；显式跳过镜像的平台报告为 `waived`，不算失败。发布后的例行核对用 `--latest`，因为 VERSION 通常已经提前推进。
 
-### 切换镜像主机
+### 安装或更新镜像主机
 
-合并前后暂停镜像任务，确认旧任务已结束，保留管理员 SSH 会话。旧发布脚本与新强制命令不兼容。用管理员账号把本次提交的 `release/mirror-server/` 复制到 `1.14.150.142` 的私有目录，在服务器上进入该目录执行以下命令。主机需有 Bash、GNU coreutils、curl、OpenSSH 和 systemd，现有 `bpp-mirror` 账号应能写入 nginx 对应的 `/srv/bpp-mirror/bazaarplusplus`。
+`release/mirror-server/` 改动后，或换到新主机时执行。强制命令与发布脚本要配套更新，所以先暂停镜像任务，确认没有任务在跑，并保留管理员 SSH 会话。主机需有 Bash、GNU coreutils、curl、OpenSSH 和 systemd，`bpp-mirror` 账号应能写入 nginx 对应的 `/srv/bpp-mirror/bazaarplusplus`，它的 `authorized_keys` 里应已有发布公钥。用管理员账号把 `release/mirror-server/` 复制到主机的私有目录，进入该目录执行：
 
 ```bash
 sudo bash ./install.sh
 sudo sshd -T -C user=bpp-mirror,host=localhost,addr=127.0.0.1 | grep -i '^clientalive'
 ```
 
-脚本打印 root 专用备份目录，可重复执行。它只改写一条指向上述根目录的旧 `rrsync -wo -no-del -no-overwrite` 或已迁移的强制命令，保留原公钥，找不到唯一匹配时停止。目标是 `command="/usr/local/bin/bpp-mirror-pull /srv/bpp-mirror/bazaarplusplus",restrict`。脚本在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。无需新增 secret 或开放写入接口。
+脚本打印 root 专用备份目录，可重复执行。它把发布公钥那一行改写为强制命令 `command="/usr/local/bin/bpp-mirror-pull /srv/bpp-mirror/bazaarplusplus",restrict`，只识别已是这个命令或 `rrsync -wo -no-del -no-overwrite` 的行，找不到唯一匹配时停止。它还在 `/etc/ssh/sshd_config.d/bpp-mirror.conf` 为该账号设置 `ClientAliveInterval 15` 和 `ClientAliveCountMax 3`，通过 `sshd -t` 和生效值检查后重载，再原子替换 `authorized_keys`。
 
-确认输出为 15 和 3，再从新版发布端对已上传、尚未提升的候选执行 `just release::mirror android --build <sha>` 和 `just release::verify-mirror --platform android --build <sha>`，看到 `verified` 后恢复任务。旧工作流的重跑仍用旧代码。需要回退时，先暂停任务，恢复首次备份的 `authorized_keys`（属主 `bpp-mirror`、权限 0600）及原配置片段（原来没有则移除），通过 `sshd -t` 后重载 SSH，并配套回退发布端。
+确认输出为 15 和 3，再对已上传、尚未提升的候选执行 `just release::mirror <平台> --build <sha>` 和 `just release::verify-mirror --platform <平台> --build <sha>`，看到 `verified` 后恢复任务。
+
+回退时先暂停任务，恢复备份的 `authorized_keys`（属主 `bpp-mirror`、权限 0600）及原配置片段（原来没有则移除），通过 `sshd -t` 后重载 SSH，并配套回退发布脚本。
 
 ## 验证
 

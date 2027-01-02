@@ -4,7 +4,7 @@ Cloudflare Worker for the BazaarPlusPlus V6 Bundle pipeline, served at `mod-api-
 
 A Bundle is the immutable unit of upload, storage, and delivery — exactly one Run plus at most one optional Screenshot. Three properties shape everything else:
 
-- **Bounded maintenance.** The only maintenance is a scheduled handler that prunes expired D1 rows in bounded batches ([ADR 0002](docs/adr/0002-d1-retention.md), [runbook § 7](docs/deployment-runbook.md#7-d1-retention)). The other triggers only start the analyzer and the QQ daily report workflows on GitHub ([ADR 0005](docs/adr/0005-workflow-dispatch.md)). Uploader assertions remain deployment-lifetime state.
+- **Bounded maintenance.** The only maintenance is a scheduled handler that prunes expired D1 rows in bounded batches ([ADR 0002](docs/adr/0002-d1-retention.md), [runbook § 7](docs/deployment-runbook.md#7-d1-retention)). The other triggers send due APNs notifications and start the analyzer and the QQ daily report workflows on GitHub ([ADR 0005](docs/adr/0005-workflow-dispatch.md)). Uploader assertions remain deployment-lifetime state.
 - **Streaming, not buffering.** Ingest buffers only the fixed prefix and the bounded manifest; Run and Screenshot bytes stream through incremental digest validation into a single conditional R2 PUT and are never decompressed.
 - **No download proxy.** Every consumer downloads the same complete Bundle directly from R2 through a presigned `GET` URL ([lifetimes](docs/api-reference.md#presigned-downloads)).
 
@@ -12,7 +12,7 @@ The routes and their authentication are listed in [docs/api-reference.md](docs/a
 
 ## Architecture
 
-Runtime invariants and retention boundaries are documented in [docs/architecture.md](docs/architecture.md). The design is a small number of deep seams — the route table and its single HTTP exit, Bundle opening, and the atomic Bundle commit — recorded with their owning files in [ADR 0001](docs/adr/0001-deep-module-seams.md). Ghost discovery reads ordinary summary columns plus its parent Bundle's object key ([ADR 0003](docs/adr/0003-ghost-summary-columns.md)).
+Runtime invariants and retention boundaries are documented in [docs/architecture.md](docs/architecture.md). The design is a small number of deep seams — the route table and its single HTTP exit, Bundle opening, and the atomic Bundle commit — listed with their owning files under [Module seams](docs/architecture.md#module-seams). Ghost discovery reads ordinary summary columns plus its parent Bundle's object key ([ADR 0003](docs/adr/0003-ghost-summary-columns.md)).
 
 `test/` mirrors the `src/` layout (`bundle/`, `modules/`), with golden-vector contract tests under `test/contracts/` and route-shell, schema, and root-module tests at the top level. Behavior tests drive the deployed `worker.fetch` and `worker.scheduled` against local D1 and R2. Representative responses are JSON goldens in `test/goldens/`, compared as file snapshots; `test/fixtures/golden.ts` says how to regenerate them, and the diff is the review.
 

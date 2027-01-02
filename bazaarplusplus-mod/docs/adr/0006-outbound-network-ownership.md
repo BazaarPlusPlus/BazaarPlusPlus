@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-Bundle composition and Ghost import once carried different replayability rules, endpoint clients repeated response parsing, transport lifetime leaked through a client bag, and Bundle queue SQL was split across Game workflows. The shared protocol rules needed one owner without collapsing distinct endpoint behavior.
+Bundle composition, Ghost import and the endpoint clients share protocol rules: replayability, response parsing, transport lifetime and queue SQL. Each rule needs one owner without collapsing distinct endpoint behavior.
 
 ## Decision
 

@@ -1,16 +1,14 @@
 # BazaarPlusPlus × BazaarDB Integration (V6)
 
-Last updated: 2026-11-09
-
-This document is the integration contract between BazaarPlusPlus V6 and BazaarDB. It replaces the V5 `claim`/`settle` integration. BazaarPlusPlus 6.0.0 shipped on 2026-10-29: Screenshot-bearing Bundles from 6.0 players reach BazaarDB only through the V6 API described here. A summary of changes from V5 is at the end of this document.
+This document is the integration contract between BazaarPlusPlus V6 and BazaarDB.
 
 ## Overview
 
-The model stays pull-based: **players upload end-of-run Bundles to the BazaarPlusPlus server through the mod, and BazaarDB pulls them from the BazaarPlusPlus server.**
+The model is pull-based: **players upload end-of-run Bundles to the BazaarPlusPlus server through the mod, and BazaarDB pulls them from the BazaarPlusPlus server.**
 
-What changes is who keeps delivery state. V6 has no delivery queue. BazaarDB pages a read-only feed of Screenshot-bearing Bundles ordered by server availability time, and stores its own cursor. There is no claim, lease, settle, attempt counter, or failed state on the BazaarPlusPlus side.
+There is no delivery queue. BazaarDB pages a read-only feed of Screenshot-bearing Bundles ordered by server availability time, and stores its own cursor. There is no claim, lease, settle, attempt counter, or failed state on the BazaarPlusPlus side.
 
-The delivery unit is still the **Bundle**: an immutable binary container holding one Run and, for every Bundle in this feed, one end-of-run Screenshot. The mod includes the Screenshot only while the player has BazaarDB upload enabled, and only Screenshot-bearing Bundles appear in the feed.
+The delivery unit is the **Bundle**: an immutable binary container holding one Run and, for every Bundle in this feed, one end-of-run Screenshot. The mod includes the Screenshot only while the player has BazaarDB upload enabled, and only Screenshot-bearing Bundles appear in the feed.
 
 Every Bundle in the feed has passed structural validation (container prefix, manifest schema, and per-segment digests) at upload.
 
@@ -34,7 +32,7 @@ Base URL:
 https://mod-api-v6.bazaarplusplus.com
 ```
 
-Authentication uses a new V6 delivery token, sent separately by BazaarPlusPlus. The V5 token does not work on V6.
+Authentication uses a V6 delivery token, sent separately by BazaarPlusPlus.
 
 ```http
 Authorization: Bearer <V6 token provided by BazaarPlusPlus>
@@ -42,7 +40,7 @@ Authorization: Bearer <V6 token provided by BazaarPlusPlus>
 
 A missing or unknown token returns `401 unauthorized`; a BazaarPlusPlus token for another service scope returns `403 insufficient_scope`.
 
-All errors use the same envelope as V5:
+All errors use the same envelope:
 
 ```json
 {
@@ -140,7 +138,7 @@ Run the job every 1–5 minutes. BazaarDB keeps one stored value: `cursor_ms`, t
 5. If the round fails part-way, do not advance `cursor_ms`. The next round repeats the same window; deduplication by `bundle_id` absorbs the repeats.
 6. If a single Bundle cannot be accepted (bad digest, parse error), record it on your side and continue. The server does not track per-Bundle outcomes; retrying is your choice, inside the 8-day window.
 
-First run: set `cursor_ms` to any time within the last 8 days. BazaarPlusPlus 6.0.0 shipped on 2026-10-29, so the oldest V6 Bundles start then.
+First run: set `cursor_ms` to any time within the last 8 days.
 
 Monitor `now − cursor_ms`. The server cannot see your progress. If the lag reaches 8 days, older Bundles are deleted and the server answers `410 window_expired`.
 
@@ -153,8 +151,6 @@ Content type: `application/x-bpp-bundle-v6`.
 ```text
 [16-byte prefix][manifest JSON][Run segment][Screenshot segment]
 ```
-
-The layout is the same as V5. Only the version values change.
 
 ### Prefix
 
@@ -213,15 +209,3 @@ Ignore unknown manifest fields. Fields may be added without notice; breaking cha
 - The feed exposes only the Bundle contents described above: the player identity as shown in game, the structured Run, and the end-of-run image.
 - Bundles are kept for **8 days** from upload, then removed by a storage lifecycle rule. Reading a Bundle does not delete it.
 - Bundle metadata is deleted **15 days** after upload. Keep your own deduplication records for as long as you need them.
-
-## Changes from the V5 Integration
-
-- **Base URL and token**: `mod-api-v5.bazaarplusplus.com` → `mod-api-v6.bazaarplusplus.com`, with a new token. The V5 server receives no Bundles from 6.0 players.
-- **V5 shutdown**: the V5 server and `mod-api-v5.bazaarplusplus.com` were shut down on 2026-11-09. The V5 endpoints and token no longer work.
-- **Endpoints**: `POST /bazaardb/deliveries/claim` and `POST /bazaardb/deliveries/settle` → one `GET /bazaardb/bundles`. Nothing is sent back to BazaarPlusPlus.
-- **State**: the lease, 3-attempt cap, retry backoff, `permanent_failure`, and the terminal `failed` state are gone. BazaarDB owns its cursor, retries, and deduplication. A Bundle stays available for the full 8 days whatever happens on your side.
-- **Batching**: `limit` default 50 → 200, maximum 50 → 500. Items keep `bundle_id`, `run_id`, `download_url`, `download_expires_at_ms`, `content_type`, and `sha256`, and add `available_at_ms`. There is no settle deadline.
-- **Data loss signal**: `bundle_expired` / `delivery_attempts_exhausted` → `410 window_expired` when the cursor is older than 8 days.
-- **Bundle**: magic `BPPBNDL5` → `BPPBNDL6`, version `5` → `6`, content type `application/x-bpp-bundle-v6`, `run_format_version` `6`, Run content type `application/x-bpp-run-v6`.
-- **Manifest**: `winner_combatant_id` and `loser_combatant_id` are no longer nullable; both are identifiers. All other fields are unchanged.
-- **Unchanged**: the prefix and segment layout, digest rules, Screenshot fields, 7-day presigned URLs, 8-day Bundle retention, 15-day metadata retention, and the error envelope.
