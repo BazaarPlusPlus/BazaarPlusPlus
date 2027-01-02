@@ -77,7 +77,7 @@ public sealed partial class FullRunReplayTests
     [InlineData(443, 444, 444)]
     [InlineData(int.MaxValue, 444, 444)]
     [InlineData(0, 1, 1)]
-    public void ProgressUsesTheDisplayedStepAndStaysInsideTheTrack(int index, int total, int step)
+    public void DisplayedStepIsClampedToRunBounds(int index, int total, int step)
     {
         var hud = new FullRunReplayHudSnapshot(
             FullRunReplayPhase.Ready,
@@ -88,8 +88,6 @@ public sealed partial class FullRunReplayTests
             null
         );
         Assert.Equal(step, hud.StepNumber);
-        Assert.InRange(hud.StepProgress, 0f, 1f);
-        Assert.Equal(total <= 0 ? 0f : (float)step / total, hud.StepProgress);
     }
 
     [Theory]

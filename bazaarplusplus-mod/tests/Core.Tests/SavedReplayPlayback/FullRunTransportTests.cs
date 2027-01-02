@@ -183,8 +183,6 @@ public sealed partial class FullRunReplayTests
                 {
                     transport.Previous,
                     transport.Next,
-                    transport.NextCombat,
-                    transport.PreviousCombat,
                     () => transport.Day(1),
                     transport.Exit,
                 }

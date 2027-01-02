@@ -113,10 +113,7 @@ public sealed class FullRunReplayStudyController(
     public int Revision { get; private set; }
     public int Matched { get; private set; }
     public int Revealed { get; private set; }
-    public int OrderDifferences { get; private set; }
-    public int Streak { get; private set; }
     public int Answered => answers.Count - Revealed;
-    public int Wrong => Answered - Matched - OrderDifferences;
     public string Score =>
         Answered == 0 ? "0/0" : $"{Matched}/{Answered} · {Math.Round(100d * Matched / Answered)}%";
 
@@ -195,8 +192,6 @@ public sealed class FullRunReplayStudyController(
         return s.TargetHint(chinese, visible);
     }
 
-    public void Toggle() => SetEnabled(!Enabled);
-
     public void SetEnabled(bool enabled)
     {
         if (enabled == Enabled)
@@ -212,7 +207,7 @@ public sealed class FullRunReplayStudyController(
         CancelPending();
         auto.StudyActive = false;
         answers.Clear();
-        Matched = Revealed = OrderDifferences = Streak = 0;
+        Matched = Revealed = 0;
     }
 
     internal void CancelPending()
@@ -266,20 +261,13 @@ public sealed class FullRunReplayStudyController(
         {
             Record(Match, guess);
             Matched++;
-            Streak++;
             advanceIndex = s.CurrentIndex;
             elapsed = 0;
         }
         else if (LaterThisVisit(actual, guess, s.TotalSteps))
-        {
             Record(OrderDifference, guess);
-            OrderDifferences++;
-        }
         else
-        {
             Record(Mismatch, guess);
-            Streak = 0;
-        }
     }
 
     private void Record(FullRunReplayStudyVerdict verdict, FullRunReplayStudyGuess? guess)

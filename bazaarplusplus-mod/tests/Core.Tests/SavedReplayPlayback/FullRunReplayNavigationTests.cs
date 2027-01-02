@@ -80,7 +80,7 @@ public sealed partial class FullRunReplayTests
     }
 
     [Theory]
-    [InlineData("previous", 6)]
+    [InlineData("adjacent", 6)]
     [InlineData("day", 0)]
     [InlineData("seek", 3)]
     [InlineData("combat", 5)]
@@ -92,22 +92,18 @@ public sealed partial class FullRunReplayTests
         var session = runtime.Playback;
         await runtime.Start();
         Assert.Equal([5, 7], session.Snapshot.CombatStepIndices);
-        Assert.False(session.Snapshot.CanJumpToPreviousCombat);
-        Assert.True(session.Snapshot.CanJumpToNextCombat);
-        await session.StepToNextCombatAsync();
+        await session.JumpToStepAsync(5);
         Assert.Equal(5, session.Snapshot.CurrentIndex);
-        await session.StepToNextCombatAsync();
+        await session.JumpToStepAsync(7);
         Assert.Equal(7, session.Snapshot.CurrentIndex);
-        Assert.False(session.Snapshot.CanJumpToNextCombat);
-        Assert.True(session.Snapshot.CanJumpToPreviousCombat);
         runtime.Events.Clear();
         var play = session.StepNextAsync();
         await runtime.Host.Injected.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var jump = command switch
         {
-            "previous" => session.StepPreviousAsync(),
+            "adjacent" => session.JumpToStepAsync(6),
             "day" => session.JumpToDayAsync(1),
-            "combat" => session.StepToPreviousCombatAsync(),
+            "combat" => session.JumpToStepAsync(5),
             _ => session.JumpToStepAsync(3),
         };
         runtime.Host.AllowLeave.TrySetResult();
@@ -120,7 +116,7 @@ public sealed partial class FullRunReplayTests
     }
 
     [Fact]
-    public async Task NextCombatInterruptsMonsterWithoutVisitingTheClosingStep()
+    public async Task SeekingInterruptsMonsterWithoutVisitingTheClosingStep()
     {
         using var storage = new SavedReplayPlaybackHarness();
         using var runtime = new Runtime(storage, new Store());
@@ -139,12 +135,11 @@ public sealed partial class FullRunReplayTests
                 ],
             }
         );
-        await session.StepToNextCombatAsync();
+        await session.JumpToStepAsync(session.Snapshot.CombatStepIndices[0]);
         var play = session.StepNextAsync();
         Assert.Equal(FullRunReplayPhase.PlayingPve, session.Snapshot.Phase);
-        Assert.Equal(3, session.Snapshot.NextCombatStepIndex);
         runtime.Events.Clear();
-        var jump = session.StepToNextCombatAsync();
+        var jump = session.JumpToStepAsync(3);
         runtime.Host.AllowLeave.TrySetResult();
         await Task.WhenAll(play, jump).WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(3, session.Snapshot.CurrentIndex);
@@ -173,8 +168,8 @@ public sealed partial class FullRunReplayTests
             Assert.False(session.Snapshot.CanPlayPvp);
             Assert.False(session.Snapshot.CanStepNext);
             Assert.True(session.Snapshot.HasCompletedCurrentCombat);
-            await session.StepPreviousAsync();
-            await session.StepToNextCombatAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
+            await session.JumpToStepAsync(1);
             Assert.True(session.Snapshot.CanPlayPvp);
         }
         finally

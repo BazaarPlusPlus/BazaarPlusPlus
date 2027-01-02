@@ -176,12 +176,12 @@ public sealed partial class FullRunReplayTests
             Assert.Same(first, host.StorageSteps.Last());
             await session.StepNextAsync();
             Assert.Null(host.StorageSteps.Last());
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.Same(first, host.StorageSteps.Last());
             transport.Reset();
             await session.StepNextAsync();
             Assert.Equal("tool", host.StorageSteps.Last()?.TargetInstanceId);
-            transport.Study.Toggle();
+            transport.Study.SetEnabled(true);
             Assert.Null(host.StorageSteps.Last());
         }
         finally

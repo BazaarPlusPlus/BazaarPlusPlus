@@ -34,7 +34,6 @@ public sealed record FullRunReplayHudSnapshot(
 {
     public IReadOnlyList<FullRunDaySegment> DaySegments { get; init; } = [];
     public int StepNumber => TotalSteps <= 0 ? 0 : Math.Clamp(CurrentIndex, -1, TotalSteps - 1) + 1;
-    public float StepProgress => TotalSteps <= 0 ? 0 : (float)StepNumber / TotalSteps;
     private bool CombatAvailable => !HasCompletedCurrentCombat && !Phase.IsPlayingCombat();
     public bool IsCurrentStepPlayablePvp =>
         CombatAvailable
@@ -47,13 +46,7 @@ public sealed record FullRunReplayHudSnapshot(
     public bool HasCompletedCurrentCombat { get; init; }
     public FullRunReplayStep? LiveStep { get; init; }
     public IReadOnlyList<int> CombatStepIndices { get; init; } = [];
-    public int? NextCombatStepIndex =>
-        CombatStepIndices.Where(i => i > CurrentIndex).Cast<int?>().FirstOrDefault();
-    public int? PreviousCombatStepIndex =>
-        CombatStepIndices.Where(i => i < CurrentIndex).Cast<int?>().LastOrDefault();
     public bool CanNavigate => Phase is Ready or Faulted || Phase.IsPlayingCombat();
-    public bool CanJumpToNextCombat => CanNavigate && NextCombatStepIndex.HasValue;
-    public bool CanJumpToPreviousCombat => CanNavigate && PreviousCombatStepIndex.HasValue;
     public bool CanPlayPve => Phase == Ready && IsCurrentStepPlayablePve;
     public bool CanPlayPvp => Phase == Ready && IsCurrentStepPlayablePvp;
     public bool CanStepNext =>
@@ -212,20 +205,11 @@ public sealed class FullRunReplaySession(IFullRunReplayHost host)
         );
     }
 
-    public Task StepPreviousAsync(CancellationToken ct = default) =>
-        JumpToStepAsync(snapshot.CurrentIndex - 1, ct);
-
     public Task JumpToDayAsync(int day, CancellationToken ct = default) =>
         JumpToStepAsync(
             snapshot.DaySegments.FirstOrDefault(s => s.Day == day)?.StartStepIndex ?? -1,
             ct
         );
-
-    public Task StepToNextCombatAsync(CancellationToken ct = default) =>
-        JumpToStepAsync(snapshot.NextCombatStepIndex ?? -1, ct);
-
-    public Task StepToPreviousCombatAsync(CancellationToken ct = default) =>
-        JumpToStepAsync(snapshot.PreviousCombatStepIndex ?? -1, ct);
 
     public Task JumpToStepAsync(int targetIndex, CancellationToken ct = default)
     {

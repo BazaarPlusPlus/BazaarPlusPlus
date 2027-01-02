@@ -57,7 +57,7 @@ public sealed partial class FullRunReplayTests
                 .ToArray();
             Study = new(() => Snapshot, i => Steps[i], new());
             Go(0);
-            Study.Toggle();
+            Study.SetEnabled(true);
         }
 
         public void Go(int i) =>
@@ -117,7 +117,7 @@ public sealed partial class FullRunReplayTests
             },
         };
         Assert.False(q.Study.Tick(20));
-        q.Study.Toggle();
+        q.Study.SetEnabled(false);
         q.Go(7);
         Assert.False(q.Study.Tick(20));
     }
@@ -141,14 +141,12 @@ public sealed partial class FullRunReplayTests
         Assert.Equal(Mismatch, q.Study.Verdict);
         Assert.Equal("id2", q.Hint);
         Assert.Equal("You: Buy Anchor\nActual: Sell Lens", q.Feedback!.Details);
-        Assert.Equal(0, q.Study.Streak);
         Assert.False(q.Study.Tick(30));
         q.Go(0);
         q.Study.SubmitGuess(new(Reroll, null));
         q.Study.RevealAnswer();
         Assert.Equal(Match, q.Study.Verdict);
         Assert.Equal("1/2 · 50%", q.Study.Score);
-        Assert.Equal(1, q.Study.Wrong);
         Assert.Equal(0, q.Study.Revealed);
     }
 
@@ -323,7 +321,6 @@ public sealed partial class FullRunReplayTests
         Assert.Equal("id1", q.Hint);
         Assert.Equal("Skill Hook", q.Feedback!.Details);
         Assert.Equal(1, q.Study.Revealed);
-        Assert.Equal(0, q.Study.Wrong);
         Assert.Equal(0, q.Study.Answered);
         Assert.False(q.Study.Tick(12));
     }
@@ -331,16 +328,13 @@ public sealed partial class FullRunReplayTests
     [Theory]
     [InlineData(SelectItem)]
     [InlineData(SellCard)]
-    public void StudyLaterInVisitPreservesStreakAndHolds(FullRunReplayStepKind kind)
+    public void StudyLaterInVisitReportsOrderDifferenceAndHolds(FullRunReplayStepKind kind)
     {
         var q = new Quiz(SelectEncounter, SelectItem, MoveItem, kind);
         q.Study.SubmitGuess(new(SelectEncounter, "id1"));
         q.Go(1);
         q.Study.SubmitGuess(new(kind, "id4", "Saw"));
         Assert.Equal(OrderDifference, q.Study.Verdict);
-        Assert.Equal(1, q.Study.OrderDifferences);
-        Assert.Equal(0, q.Study.Wrong);
-        Assert.Equal(1, q.Study.Streak);
         Assert.Equal("id2", q.Hint);
         Assert.Contains("Actual: Buy Lens", q.Feedback!.Details);
         Assert.Contains(kind == SellCard ? "You: Sell Saw" : "You: Buy Saw", q.Feedback!.Details);
@@ -398,7 +392,6 @@ public sealed partial class FullRunReplayTests
         q.Study.SubmitGuess(new(SellCard, "other"), _ => "Boot");
         q.Go(2);
         q.Study.SubmitGuess(new(CommitToPedestal, null));
-        Assert.Equal(3, q.Study.Wrong);
     }
 
     [Fact]
@@ -527,7 +520,7 @@ public sealed partial class FullRunReplayTests
             t.Auto.Toggle();
             Assert.True(t.Auto.Playing);
             Assert.Equal("forge", t.Study.TargetHint(false, _ => true)?.InstanceId);
-            t.Study.Toggle();
+            t.Study.SetEnabled(true);
             t.Study.SubmitGuess(new(SelectEncounter, "forge"));
             t.Scrub(0, false);
             t.Scrub(0, true);

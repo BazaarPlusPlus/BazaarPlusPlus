@@ -204,7 +204,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal("状态更新", FullRunReplayHudText.FormatPreview(session.Snapshot, true));
             await session.StepNextAsync();
             Assert.Equal("Loot", session.Snapshot.CurrentStep!.StateName);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.IsCurrentStepPlayablePve);
             host.Played = null;
             await session.StepNextAsync();
@@ -335,7 +335,7 @@ public sealed partial class FullRunReplayTests
             );
             Assert.Equal(8, session.Snapshot.CurrentIndex);
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.CanPlayPvp);
             await session.StepNextAsync();
             Assert.Equal("battle", host.Played);
@@ -513,7 +513,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(1, session.Snapshot.CurrentIndex);
             Assert.True(session.Snapshot.CanStepPrev);
             if (previous)
-                await session.StepPreviousAsync();
+                await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             else
                 await session.JumpToDayAsync(1);
             Assert.Equal(0, Assert.Single(host.Resets));
@@ -542,7 +542,7 @@ public sealed partial class FullRunReplayTests
         {
             await session.StartAsync(Run());
             await session.JumpToDayAsync(2);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             await session.StepNextAsync();
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
             Assert.NotNull(session.Snapshot.Status);
@@ -708,7 +708,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(7, session.Snapshot.CurrentIndex);
             await session.StepNextAsync();
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.IsCurrentStepPlayablePvp);
         }
         finally
