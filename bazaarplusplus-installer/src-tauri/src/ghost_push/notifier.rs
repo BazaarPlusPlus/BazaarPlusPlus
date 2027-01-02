@@ -1969,7 +1969,7 @@ mod tests {
         use windows::Foundation::TypedEventHandler;
         use windows::Win32::Foundation::ERROR_NOT_FOUND;
         use windows::Win32::System::Com::{
-            CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER,
+            CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
             COINIT_MULTITHREADED,
         };
         use windows::Win32::System::Registry::{
@@ -2171,6 +2171,9 @@ mod tests {
             .unwrap();
 
             // Real COM CoRegisterClassObject + CoCreateInstance + INotificationActivationCallback::Activate round-trip.
+            // `REGCLS_MULTIPLEUSE` also registers the class in-process, so the client resolves it
+            // with `CLSCTX_INPROC_SERVER`. `CLSCTX_LOCAL_SERVER` asks the system-wide COM SCM, which
+            // on a CI runner launches the stub `LocalServer32` instead of finding this process.
             let bridge = Arc::new(ClickBridgeState::<windows_impl::RetainedToast>::new(
                 4,
                 MAX_CLAIMED_CLICK_IDS,
@@ -2204,7 +2207,7 @@ mod tests {
                 }
                 // SAFETY: `test_clsid` is registered in-process via `CoRegisterClassObject`.
                 let activator: INotificationActivationCallback =
-                    unsafe { CoCreateInstance(&test_clsid, None, CLSCTX_LOCAL_SERVER) }.unwrap();
+                    unsafe { CoCreateInstance(&test_clsid, None, CLSCTX_INPROC_SERVER) }.unwrap();
                 let aumid_h = HSTRING::from(&aumid_for_client);
                 let wrong_aumid_h = HSTRING::from("com.other.unrelated.app");
                 let args_h = HSTRING::from(&args_for_client);
@@ -2266,7 +2269,7 @@ mod tests {
                 }
                 // SAFETY: `test_clsid` is still registered via `CoRegisterClassObject`.
                 let activator: INotificationActivationCallback =
-                    unsafe { CoCreateInstance(&test_clsid, None, CLSCTX_LOCAL_SERVER) }.unwrap();
+                    unsafe { CoCreateInstance(&test_clsid, None, CLSCTX_INPROC_SERVER) }.unwrap();
                 let aumid_h = HSTRING::from(&aumid_for_fail);
                 let args_h = HSTRING::from(&args_for_fail);
                 // SAFETY: `HSTRING` buffers remain alive for each `Activate` call.
