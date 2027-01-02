@@ -5,6 +5,7 @@ using BazaarPlusPlus.Game.CollectionPanel.Grid;
 using BazaarPlusPlus.Game.Supporters.Ui;
 using BazaarPlusPlus.GameInterop.Cards;
 using BazaarPlusPlus.GameInterop.Fonts;
+using BazaarPlusPlus.GameInterop.Input;
 using BazaarPlusPlus.GameInterop.TagTypography;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.UiTokens;
@@ -130,6 +131,7 @@ internal sealed partial class CollectionPanelView : IDisposable
     private float _loadingFrameElapsed;
     private int _loadingFrameIndex;
     private int _stagingIdCopyFeedbackGeneration;
+    private NativeTextInputLease? _inputLease;
     private bool _searchFocused;
     private bool _inspectionBlocked;
     private float _searchFocusPulseElapsed;
@@ -251,6 +253,8 @@ internal sealed partial class CollectionPanelView : IDisposable
     public void SetVisible(bool visible)
     {
         _targetOpacity = visible ? 1f : 0f;
+        if (!visible)
+            BlurAndReleaseInput();
         if (_root == null)
             return;
         if (visible)
@@ -269,7 +273,7 @@ internal sealed partial class CollectionPanelView : IDisposable
         _inspectionBlocked = blocked;
         if (blocked)
         {
-            _root?.focusController?.focusedElement?.Blur();
+            BlurAndReleaseInput();
             _controlsDragScroller?.CancelDrag();
             _gridDragScroller?.CancelDrag();
         }
@@ -284,6 +288,7 @@ internal sealed partial class CollectionPanelView : IDisposable
     {
         if (_root == null || deltaSeconds <= 0f)
             return;
+        UpdateInputFocus();
         TickSearchFocusPulse(deltaSeconds);
         if (Mathf.Approximately(_opacity, _targetOpacity))
         {
@@ -639,28 +644,28 @@ internal sealed partial class CollectionPanelView : IDisposable
         _gridContentSpacer.style.minHeight = height;
     }
 
-    internal bool IsTextInputFocused()
-    {
-        var focused = _root?.focusController?.focusedElement as VisualElement;
-        if (focused == null)
-            return false;
+    internal bool IsTextInputFocused() =>
+        UiToolkitTextFocus.HasEditableField(_root?.focusController, _root);
 
-        var textField = focused as TextField ?? focused.GetFirstAncestorOfType<TextField>();
-        return textField != null && IsVisibleAndEnabled(textField);
+    private void UpdateInputFocus()
+    {
+        if (!_searchFocused || _targetOpacity <= 0f || _inspectionBlocked)
+            return;
+        if (_inputLease?.IsCurrent == false)
+            ReleaseInputFocus();
+        _inputLease ??= NativeTextInputLease.TryAcquire();
     }
 
-    private bool IsVisibleAndEnabled(VisualElement element)
+    private void BlurAndReleaseInput()
     {
-        for (var current = element; current != null; current = current.parent)
-        {
-            if (current.style.display.value == DisplayStyle.None || !current.enabledInHierarchy)
-                return false;
+        _root?.focusController?.focusedElement?.Blur();
+        ReleaseInputFocus();
+    }
 
-            if (current == _root)
-                return true;
-        }
-
-        return false;
+    private void ReleaseInputFocus()
+    {
+        _inputLease?.Dispose();
+        _inputLease = null;
     }
 
     public float ReadScrollYPixels()
@@ -672,6 +677,7 @@ internal sealed partial class CollectionPanelView : IDisposable
 
     public void Dispose()
     {
+        BlurAndReleaseInput();
         _stagingIdCopyFeedbackGeneration++;
         _controlsDragScroller?.Dispose();
         _gridDragScroller?.Dispose();
