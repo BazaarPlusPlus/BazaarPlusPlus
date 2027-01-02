@@ -49,7 +49,6 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 last_seq,
                 build_channel,
                 player_account_id,
-                bundle_screenshot_requested,
                 mod_version
             ) VALUES (
                 $runId,
@@ -66,7 +65,6 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
                 0,
                 $buildChannel,
                 $playerAccountId,
-                $bundleScreenshotRequested,
                 $modVersion
             )
             ON CONFLICT(run_id) DO UPDATE SET
@@ -99,10 +97,6 @@ public sealed class RunLogStore : SqliteStoreBase, IRunLogStore
         AddNullableInt32(command, "$hour", request.Hour);
         AddNullableString(command, "$buildChannel", request.BuildChannel);
         AddNullableString(command, "$playerAccountId", NormalizeAccountId(request.PlayerAccountId));
-        command.Parameters.AddWithValue(
-            "$bundleScreenshotRequested",
-            request.BundleScreenshotRequested ? 1 : 0
-        );
         AddNullableString(command, "$modVersion", request.ModVersion);
         command.ExecuteNonQuery();
 

@@ -1273,7 +1273,13 @@ mod tests {
         assert_eq!(read(input)["history_runs"], serde_json::json!([]));
         input.from = None;
         input.settings.v2.show_history = false;
-        db.execute_batch("drop table run_screenshots").unwrap();
+        db.execute_batch(
+            "insert into run_screenshots (
+                screenshot_id, run_id, capture_source, is_primary,
+                image_relative_path, captured_at_ms, captured_utc_offset_minutes
+             ) values (X'80', 'b', 'end_of_run_auto', 1, 'x.png', 1, 0)",
+        )
+        .unwrap();
         assert_eq!(read(input)["history_runs"], serde_json::json!([]));
         input.settings.v2.show_history = true;
         assert!(cache.poll(input, 100_000).is_err());

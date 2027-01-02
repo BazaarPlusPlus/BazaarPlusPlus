@@ -984,7 +984,6 @@ internal sealed class Harness
             Database,
             Scheduler.Schedule,
             playerAccountIdResolver: () => PlayerAccountId,
-            bundleScreenshotRequestedResolver: () => true,
             modVersionResolver: () => "5.0.0",
             subscribeRankRefreshed: observeRankRefresh ? SubscribeRankRefreshed : null,
             gameDataEtagResolver: () => GameDataManifest.ReadGameDataEtag(GameDataCache)

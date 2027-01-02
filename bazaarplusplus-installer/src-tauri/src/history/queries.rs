@@ -100,7 +100,7 @@ fn open_with_retry(
     loop {
         match open_probed(database_path, writability) {
             Ok((conn, user_version)) => {
-                validate_supported_schema(user_version)?;
+                validate_supported_schema(&conn, user_version)?;
                 return Ok(conn);
             }
             Err(err) => {
@@ -157,8 +157,10 @@ fn describe_error(error: &rusqlite::Error) -> String {
     }
 }
 
-fn validate_supported_schema(found: i64) -> Result<(), HistoryReadError> {
-    if crate::config::supported_mod_db_user_versions().contains(&found) {
+fn validate_supported_schema(conn: &Connection, found: i64) -> Result<(), HistoryReadError> {
+    if crate::config::supported_mod_db_user_versions().contains(&found)
+        && super::mod_schema::matches_v7_schema(conn)?
+    {
         return Ok(());
     }
 
@@ -207,12 +209,6 @@ pub fn load_hero_ratings(conn: &Connection) -> anyhow::Result<Vec<HistoryHeroRat
         .into_iter()
         .map(|(hero, rating)| HistoryHeroRating { hero, rating })
         .collect())
-}
-
-fn has_peak_ratings(conn: &Connection) -> rusqlite::Result<bool> {
-    conn.query_row("pragma user_version", [], |row| {
-        Ok(row.get::<_, i64>(0)? >= 2)
-    })
 }
 
 pub fn load_run_ids(
@@ -270,11 +266,7 @@ pub fn load_summary(conn: &Connection, condition: &RunCondition) -> anyhow::Resu
     };
 
     let peak_rating = conn.query_row(
-        if has_peak_ratings(conn)? {
-            "select coalesce(max(final_player_peak_rating), max(final_player_rating)) from runs"
-        } else {
-            "select max(final_player_rating) from runs"
-        },
+        "select coalesce(max(final_player_peak_rating), max(final_player_rating)) from runs",
         [],
         |row| row.get(0),
     )?;
@@ -291,18 +283,9 @@ pub fn load_summary(conn: &Connection, condition: &RunCondition) -> anyhow::Resu
     })
 }
 
-fn run_columns(conn: &Connection) -> rusqlite::Result<String> {
-    let peaks = if has_peak_ratings(conn)? {
-        "player_peak_rating, final_player_peak_rating"
-    } else {
-        "null, null"
-    };
-    Ok(format!(
-        "run_id, hero, game_mode, started_at_ms, ended_at_ms,
-        status, victories, losses, final_day, final_player_rank, final_player_rating,
-        final_player_rating_delta, prestige, {peaks}"
-    ))
-}
+const RUN_COLUMNS: &str = "run_id, hero, game_mode, started_at_ms, ended_at_ms,
+    status, victories, losses, final_day, final_player_rank, final_player_rating,
+    final_player_rating_delta, prestige, player_peak_rating, final_player_peak_rating";
 
 pub fn list_run_rows(
     conn: &Connection,
@@ -315,12 +298,11 @@ pub fn list_run_rows(
     params.push(Value::Integer(offset));
     let mut stmt = conn.prepare(&format!(
         "
-            select {} from runs
+            select {RUN_COLUMNS} from runs
             where {}
             order by {RUN_LIST_TIME} desc, run_id desc
             limit ? offset ?
             ",
-        run_columns(conn)?,
         condition.sql
     ))?;
     let rows = stmt.query_map(params_from_iter(params.iter()), map_run_row_from_statement)?;
@@ -330,7 +312,7 @@ pub fn list_run_rows(
 
 pub fn load_run_row(conn: &Connection, run_id: &str) -> anyhow::Result<Option<RunRow>> {
     conn.query_row(
-        &format!("select {} from runs where run_id = ?1", run_columns(conn)?),
+        &format!("select {RUN_COLUMNS} from runs where run_id = ?1"),
         [run_id],
         map_run_row_from_statement,
     )
@@ -470,8 +452,11 @@ pub fn load_run_id_for_battle(
 
 #[cfg(test)]
 mod tests {
-    use super::{open_connection, open_write_connection, HistoryReadError};
+    use super::{
+        open_cleanup_connection, open_connection, open_write_connection, HistoryReadError,
+    };
     use crate::config::{supported_mod_db_user_versions, supported_mod_db_user_versions_label};
+    use crate::history::mod_schema::{create_legacy_v6_schema, create_mod_schema};
 
     #[test]
     fn open_connection_does_not_create_missing_database() {
@@ -503,14 +488,89 @@ mod tests {
     }
 
     #[test]
+    fn connections_reject_v6_v1_database_without_mutation() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let database_path = temp_dir.path().join("bazaarplusplus.db");
+        {
+            let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_legacy_v6_schema(&conn, false, 1);
+            conn.execute_batch(
+                "insert into runs (
+                    run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode,
+                    player_rating, bundle_screenshot_requested
+                 ) values ('v6-v1', 1711, 1823, 'completed', 'Vanessa', 'Ranked', 937, 1);
+                 insert into bundle_seal_jobs (
+                    run_id, state, screenshot_requested, screenshot_state, input_deadline_at_ms
+                 ) values ('v6-v1', 'waiting', 1, 'waiting', 1949);
+                 insert into bundle_outbox (
+                    bundle_id, run_id, file_name, content_sha256_hex, content_digest,
+                    total_bytes, has_screenshot, sealed_at_ms, status
+                 ) values ('b-v6-v1', 'v6-v1', 'b.bundle', 'aa', 'sha-256=:aa:', 512, 1, 2053, 'pending');",
+            )
+            .unwrap();
+        }
+        let before_bytes = std::fs::read(&database_path).unwrap();
+
+        for error in [
+            open_connection(&database_path).unwrap_err(),
+            open_write_connection(&database_path).unwrap_err(),
+        ] {
+            assert_eq!(
+                error,
+                HistoryReadError::UnsupportedSchema {
+                    found: 1,
+                    supported: supported_mod_db_user_versions_label(),
+                }
+            );
+        }
+        assert!(open_cleanup_connection(&database_path).is_err());
+        assert_eq!(std::fs::read(&database_path).unwrap(), before_bytes);
+    }
+
+    #[test]
+    fn connections_reject_v6_v2_database_without_mutation() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let database_path = temp_dir.path().join("bazaarplusplus.db");
+        {
+            let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_legacy_v6_schema(&conn, true, 2);
+            conn.execute_batch(
+                "insert into runs (
+                    run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode,
+                    player_rating, player_peak_rating, final_player_rating,
+                    final_player_peak_rating, bundle_screenshot_requested
+                 ) values ('v6-v2', 2413, 2597, 'completed', 'Mak', 'Ranked', 1142, 1289, 1173, 1317, 1);",
+            )
+            .unwrap();
+        }
+        let before_bytes = std::fs::read(&database_path).unwrap();
+
+        for error in [
+            open_connection(&database_path).unwrap_err(),
+            open_write_connection(&database_path).unwrap_err(),
+        ] {
+            assert_eq!(
+                error,
+                HistoryReadError::UnsupportedSchema {
+                    found: 2,
+                    supported: supported_mod_db_user_versions_label(),
+                }
+            );
+        }
+        assert!(open_cleanup_connection(&database_path).is_err());
+        assert_eq!(std::fs::read(&database_path).unwrap(), before_bytes);
+    }
+
+    #[test]
     fn connections_open_supported_mod_database_schema_versions() {
         for user_version in supported_mod_db_user_versions() {
             let temp_dir = tempfile::tempdir().unwrap();
             let database_path = temp_dir.path().join("bazaarplusplus.db");
-            rusqlite::Connection::open(&database_path)
-                .unwrap()
-                .execute_batch(&format!("pragma user_version = {user_version};"))
+            let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_mod_schema(&conn);
+            conn.execute_batch(&format!("pragma user_version = {user_version};"))
                 .unwrap();
+            drop(conn);
 
             assert!(open_connection(&database_path).is_ok());
             assert!(open_write_connection(&database_path).is_ok());
@@ -521,10 +581,10 @@ mod tests {
     fn read_connection_still_opens_a_write_protected_database() {
         let temp_dir = tempfile::tempdir().unwrap();
         let database_path = temp_dir.path().join("bazaarplusplus.db");
-        rusqlite::Connection::open(&database_path)
-            .unwrap()
-            .execute_batch("pragma user_version = 1;")
-            .unwrap();
+        {
+            let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_mod_schema(&conn);
+        }
         write_protect(&database_path);
 
         assert!(open_connection(&database_path).is_ok());
@@ -537,10 +597,10 @@ mod tests {
         }
         let temp_dir = tempfile::tempdir().unwrap();
         let database_path = temp_dir.path().join("bazaarplusplus.db");
-        rusqlite::Connection::open(&database_path)
-            .unwrap()
-            .execute_batch("pragma user_version = 1; create table runs (run_id text primary key);")
-            .unwrap();
+        {
+            let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_mod_schema(&conn);
+        }
         write_protect(&database_path);
 
         let error = open_write_connection(&database_path)
@@ -594,26 +654,22 @@ mod tests {
         let database_path = temp_dir.path().join("bazaarplusplus.db");
         {
             let conn = rusqlite::Connection::open(&database_path).unwrap();
+            create_mod_schema(&conn);
             conn.execute_batch(
-                "pragma user_version = 1;
-                 create table parents (id text primary key);
-                 create table children (
-                     id text primary key,
-                     parent_id text not null,
-                     foreign key (parent_id) references parents(id) on delete cascade
-                 );
-                 insert into parents values ('p1');
-                 insert into children values ('c1', 'p1');",
+                "insert into runs (run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode)
+                 values ('r1', 1000, 1000, 'completed', 'Vanessa', 'Ranked');
+                 insert into run_events (run_id, seq, ts_at_ms, kind, payload_json)
+                 values ('r1', 1, 1000, 'run_started', '{}');",
             )
             .unwrap();
         }
 
-        let conn = super::open_cleanup_connection(&database_path).unwrap();
-        conn.execute("delete from parents where id = 'p1'", [])
+        let conn = open_cleanup_connection(&database_path).unwrap();
+        conn.execute("delete from runs where run_id = 'r1'", [])
             .unwrap();
 
         let remaining: i64 = conn
-            .query_row("select count(*) from children", [], |row| row.get(0))
+            .query_row("select count(*) from run_events", [], |row| row.get(0))
             .unwrap();
         assert_eq!(remaining, 0, "cascade must fire on the cleanup connection");
     }

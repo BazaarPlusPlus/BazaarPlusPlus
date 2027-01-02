@@ -184,66 +184,81 @@ mod tests {
     use crate::history::card_names::GameCardNames;
     use crate::history::dto::{HistoryBattleRow, HistoryBattleVideo};
     use crate::history::filter::RunQuery;
-    use crate::history::mod_schema::create_mod_schema;
+    use crate::history::mod_schema::{create_legacy_v6_schema, create_mod_schema};
+    use crate::history::queries::HistoryReadError;
     use crate::services::paths;
 
     #[test]
-    fn ratings_across_schema_versions_and_filtered_pages() {
-        for version in [1, 2] {
+    fn ratings_and_peak_ratings_across_filtered_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE_NAME);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        create_mod_schema(&conn);
+        conn.execute_batch(
+            "insert into runs(run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode,
+                player_peak_rating, final_player_rating, final_player_peak_rating, final_player_rating_delta) values
+            ('a',1,1,'completed','Hero8','Ranked',null,937,null,8),
+            ('b',2,2,'completed','TheDragons','Ranked',961,930,961,-7),
+            ('c',3,3,'completed','Mak','Ranked',930,938,938,8),
+            ('d',4,4,'active','Mak','Ranked',null,null,null,null);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let query = RunQuery {
+            hero: Some("TheDragons".into()),
+            ..RunQuery::default()
+        };
+        let page =
+            list_history_runs(&path, &query, 1, 0, str::to_string, &GameCardNames::none()).unwrap();
+        assert_eq!(page.summary.peak_rating, Some(961));
+        assert_eq!(
+            page.hero_ratings
+                .iter()
+                .map(|r| (r.hero.as_str(), r.rating))
+                .collect::<Vec<_>>(),
+            [("Mak", 938), ("TheDragons", 930)]
+        );
+        assert_eq!(page.runs[0].final_player_peak_rating, Some(961));
+        assert!(!page.runs[0].is_new_peak);
+        let detail = get_history_run_detail(&path, "c", &GameCardNames::none())
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.run.final_player_peak_rating, Some(938));
+        assert!(detail.run.is_new_peak);
+    }
+
+    #[test]
+    fn history_repo_rejects_legacy_v6_v1_and_v6_v2_databases() {
+        for (include_peaks, version) in [(false, 1_i64), (true, 2_i64)] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(DATABASE_FILE_NAME);
             let conn = rusqlite::Connection::open(&path).unwrap();
-            create_mod_schema(&conn);
-            conn.execute_batch(
-                "insert into runs(run_id, started_at_ms, last_seen_at_ms, status, hero, game_mode,
-                    final_player_rating, final_player_rating_delta) values
-                ('a',1,1,'completed','Hero8','Ranked',937,8),
-                ('b',2,2,'completed','TheDragons','Ranked',930,-7),
-                ('c',3,3,'completed','Mak','Ranked',938,8),
-                ('d',4,4,'active','Mak','Ranked',null,null);",
-            )
-            .unwrap();
-            if version == 1 {
-                conn.execute_batch(
-                    "alter table runs drop column player_peak_rating;
-                    alter table runs drop column final_player_peak_rating; pragma user_version=1;",
+            create_legacy_v6_schema(&conn, include_peaks, version);
+            drop(conn);
+
+            assert_eq!(
+                list_history_runs(
+                    &path,
+                    &RunQuery::default(),
+                    10,
+                    0,
+                    str::to_string,
+                    &GameCardNames::none(),
                 )
-                .unwrap();
-            } else {
-                conn.execute_batch("update runs set player_peak_rating=961, final_player_peak_rating=961 where run_id='b';
-                    update runs set player_peak_rating=930, final_player_peak_rating=938 where run_id='c';").unwrap();
-            }
-            let query = RunQuery {
-                hero: Some("TheDragons".into()),
-                ..RunQuery::default()
-            };
-            let page =
-                list_history_runs(&path, &query, 1, 0, str::to_string, &GameCardNames::none())
-                    .unwrap();
-            assert_eq!(
-                page.summary.peak_rating,
-                Some(if version == 1 { 938 } else { 961 })
+                .unwrap_err(),
+                HistoryReadError::UnsupportedSchema {
+                    found: version,
+                    supported: crate::config::supported_mod_db_user_versions_label(),
+                }
             );
             assert_eq!(
-                page.hero_ratings
-                    .iter()
-                    .map(|r| (r.hero.as_str(), r.rating))
-                    .collect::<Vec<_>>(),
-                [("Mak", 938), ("TheDragons", 930)]
+                get_history_run_detail(&path, "a", &GameCardNames::none()).unwrap_err(),
+                HistoryReadError::UnsupportedSchema {
+                    found: version,
+                    supported: crate::config::supported_mod_db_user_versions_label(),
+                }
             );
-            assert_eq!(
-                page.runs[0].final_player_peak_rating,
-                (version == 2).then_some(961)
-            );
-            assert!(!page.runs[0].is_new_peak);
-            let detail = get_history_run_detail(&path, "c", &GameCardNames::none())
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                detail.run.final_player_peak_rating,
-                (version == 2).then_some(938)
-            );
-            assert_eq!(detail.run.is_new_peak, version == 2);
         }
     }
 

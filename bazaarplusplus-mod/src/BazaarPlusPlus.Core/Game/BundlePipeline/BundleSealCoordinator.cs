@@ -4,7 +4,6 @@ using System.Diagnostics;
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
-using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.Game.Upload;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Integrity;
@@ -12,7 +11,6 @@ using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.Storage.BundleQueue;
 using BazaarPlusPlus.Storage.Paths;
-using BazaarPlusPlus.Storage.RunScreenshot;
 using BazaarPlusPlus.Storage.Sqlite;
 
 namespace BazaarPlusPlus.Game.BundlePipeline;
@@ -23,15 +21,11 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     private static readonly TimeSpan OrphanFileRetention = TimeSpan.FromHours(24);
     private readonly IBppServices _services;
     private readonly string _databasePath;
-    private readonly string _screenshotRoot;
     private readonly string _outboxRoot;
     private readonly BundleQueueStore _queueStore;
-    private readonly RunScreenshotSqliteStore _screenshotStore;
     private readonly RunPayloadComposer _composer;
-    private readonly IBundleScreenshotEncoder _screenshotEncoder;
     private readonly UlidGenerator _ulid = new();
     private readonly SemaphoreSlim _wake = new(0);
-    private readonly ConcurrentQueue<ScreenshotCaptureTerminal> _screenshotTerminals = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Action<BundleSealStage, string>? _faultProbe;
     private readonly string? _bundlerVersion;
@@ -46,7 +40,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     private IDisposable? _runInitialized;
     private IDisposable? _runLifecycle;
     private IDisposable? _replayDrained;
-    private IDisposable? _screenshotTerminal;
     private IDisposable? _runCompleted;
     private IDisposable? _jobRecreated;
     private Task? _worker;
@@ -62,7 +55,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     public BundleSealCoordinator(
         IBppServices services,
         RunPayloadComposer composer,
-        IBundleScreenshotEncoder screenshotEncoder,
         Action<BundleSealStage, string>? faultProbe,
         SqliteOpenOptions databaseOptions,
         string? bundlerVersion = null,
@@ -72,8 +64,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _composer = composer ?? throw new ArgumentNullException(nameof(composer));
-        _screenshotEncoder =
-            screenshotEncoder ?? throw new ArgumentNullException(nameof(screenshotEncoder));
         _faultProbe = faultProbe;
         _readEnvironmentIntegrity = readEnvironmentIntegrity;
         _bundlerVersion = string.IsNullOrWhiteSpace(bundlerVersion) ? null : bundlerVersion.Trim();
@@ -83,10 +73,8 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _launchedAtUtc = DateTimeOffset.UtcNow;
         var dataRoot = services.Paths.RequireDataRoot();
         _databasePath = PathConstants.RunLogDatabase(dataRoot);
-        _screenshotRoot = PathConstants.Screenshots(dataRoot);
         _outboxRoot = PathConstants.BundleOutbox(dataRoot);
         _queueStore = new BundleQueueStore(_databasePath, databaseOptions);
-        _screenshotStore = new RunScreenshotSqliteStore(_databasePath, databaseOptions);
     }
 
     private BundleEnvironmentIntegrity? ReadEnvironmentIntegrity()
@@ -131,11 +119,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _replayDrained = _services.EventBus.Subscribe<CombatReplayPersistenceDrained>(_ =>
             Signal()
         );
-        _screenshotTerminal = _services.EventBus.Subscribe<ScreenshotCaptureTerminal>(terminal =>
-        {
-            _screenshotTerminals.Enqueue(terminal);
-            Signal();
-        });
         _runCompleted = _services.EventBus.Subscribe<RunLogRunCompleted>(_ => RequestDiscovery());
         _jobRecreated = _services.EventBus.Subscribe<BundleSealJobRecreated>(_ =>
             RequestDiscovery()
@@ -155,7 +138,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _runInitialized?.Dispose();
         _runLifecycle?.Dispose();
         _replayDrained?.Dispose();
-        _screenshotTerminal?.Dispose();
         _runCompleted?.Dispose();
         _jobRecreated?.Dispose();
         _shutdown.Cancel();
@@ -214,7 +196,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     private async Task<PassResult> RunPassAsync(bool discover, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Maintain(BundleSealStage.ScreenshotTerminal, ApplyScreenshotTerminals);
         // Later file corruption is handled by the upload's length and digest checks.
         if (!_filesRecovered)
             Maintain(BundleSealStage.FileRecovery, RecoverFiles);
@@ -228,7 +209,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         var published = false;
         try
         {
-            var waiting = ListWaitingJobs();
+            var waiting = ListWaitingJobs(probe: true);
             foreach (var key in _replayWaits.Keys)
             {
                 if (!waiting.Any(job => string.Equals(job.RunId, key, StringComparison.Ordinal)))
@@ -265,8 +246,10 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         }
     }
 
-    private IReadOnlyList<BundleSealJobRecord> ListWaitingJobs()
+    private IReadOnlyList<BundleSealJobRecord> ListWaitingJobs(bool probe = false)
     {
+        if (probe)
+            Probe(BundleSealStage.JobRead, string.Empty);
         var jobs = _queueStore.ListWaitingJobs(out var invalidRows);
         foreach (var failure in invalidRows)
             LogFailure(
@@ -392,13 +375,8 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         // Read before any replay file: a completion after this read invalidates the wait below.
         var persistenceGeneration = ReplayPersistenceStateTracker.CompletionGeneration;
         var secondsUntilInputDeadline = (float)(job.InputDeadlineAtUtc - now).TotalSeconds;
-        var jobFacts = new BundleSealJobFacts(
-            job.ScreenshotRequested,
-            job.ScreenshotState == BundleScreenshotState.Unavailable
-        );
         if (
             BundleSealConvergence.Resolve(
-                jobFacts,
                 secondsUntilInputDeadline,
                 BundleSealInputObservation.Availability(
                     BundleSealInputGate.ReplayPersistence,
@@ -411,7 +389,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         {
             if (
                 BundleSealConvergence.Resolve(
-                    jobFacts,
                     secondsUntilInputDeadline,
                     BundleSealInputObservation.RememberedReplayPayload(
                         replayWait.ReplayOmittedCount,
@@ -438,7 +415,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                 if (ex.Code == "player_account_id_missing")
                 {
                     var decision = BundleSealConvergence.Resolve(
-                        jobFacts,
                         secondsUntilInputDeadline,
                         BundleSealInputObservation.Availability(
                             BundleSealInputGate.PlayerAccount,
@@ -450,31 +426,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                 }
                 MarkJobTerminal(runId, ex.Code, ex);
                 return false;
-            }
-
-            stage = BundleSealStage.Screenshot;
-            ScreenshotSource? source = null;
-            if (job.ScreenshotRequested && job.ScreenshotState != BundleScreenshotState.Unavailable)
-            {
-                source = TryReadScreenshot(runId);
-                if (source == null)
-                {
-                    var screenshotDecision = BundleSealConvergence.Resolve(
-                        jobFacts,
-                        secondsUntilInputDeadline,
-                        BundleSealInputObservation.Availability(
-                            BundleSealInputGate.Screenshot,
-                            false
-                        )
-                    );
-                    if (screenshotDecision == BundleSealConvergenceDecision.Wait)
-                        return false;
-                    if (
-                        screenshotDecision
-                        == BundleSealConvergenceDecision.MarkScreenshotTimedOutAndContinue
-                    )
-                        _queueStore.UpdateScreenshotState(runId, BundleScreenshotState.TimedOut);
-                }
             }
 
             stage = BundleSealStage.Composition;
@@ -523,7 +474,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
             var replayOmitted = composition.Payload.Degradation.ReplayOmittedBattleIds.Count;
             if (
                 BundleSealConvergence.Resolve(
-                    jobFacts,
                     secondsUntilInputDeadline,
                     BundleSealInputObservation.ReplayPayload(replayOmitted)
                 ) == BundleSealConvergenceDecision.Wait
@@ -535,31 +485,11 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
             foreach (var (decision, exception) in replayDecisions)
                 LogFailure(decision, exception, runId);
 
-            stage = BundleSealStage.Screenshot;
-            Probe(stage, runId);
-            BundleScreenshotBuildInput? screenshot = null;
-            if (source != null)
-            {
-                screenshot = await _screenshotEncoder
-                    .EncodeAsync(source.AbsolutePath, source.CapturedAtMs, cancellationToken)
-                    .ConfigureAwait(false);
-                _queueStore.UpdateScreenshotState(
-                    runId,
-                    screenshot == null
-                        ? BundleScreenshotState.Unavailable
-                        : BundleScreenshotState.Available
-                );
-            }
-
             stage = BundleSealStage.PayloadEncode;
             Probe(stage, runId);
-            var encodedPayload = _composer.EncodeFinal(
-                composition,
-                screenshotOmitted: job.ScreenshotRequested && screenshot == null
-            );
+            var encodedPayload = _composer.EncodeFinal(composition, screenshotOmitted: false);
             if (
                 BundleSealConvergence.Resolve(
-                    jobFacts,
                     secondsUntilInputDeadline,
                     BundleSealInputObservation.EncodedPayload(
                         encodedPayload.Length > BundleLimits.MaxRunBytes
@@ -597,7 +527,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                     RunFacts = composition.Payload.Run,
                     Battles = composition.Projections,
                     RunPayload = encodedPayload,
-                    Screenshot = screenshot,
+                    Screenshot = null,
                 }
             );
             _ = BundleCodec.Open(built.Bytes);
@@ -617,8 +547,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                         fileName,
                         built.Sha256Hex,
                         built.ContentDigest,
-                        built.Bytes.Length,
-                        screenshot != null
+                        built.Bytes.Length
                     ),
                     DateTimeOffset.UtcNow
                 )
@@ -642,22 +571,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         {
             RecordJobFailure(runId, job, stage, ex);
             return false;
-        }
-    }
-
-    private void ApplyScreenshotTerminals()
-    {
-        while (_screenshotTerminals.TryDequeue(out var terminal))
-        {
-            if (string.IsNullOrWhiteSpace(terminal.RunId))
-                continue;
-            if (terminal.MetadataPersisted)
-                _queueStore.UpdateScreenshotState(terminal.RunId!, BundleScreenshotState.Available);
-            else if (terminal.ArtifactStatus == ScreenshotArtifactStatus.Unavailable)
-                _queueStore.UpdateScreenshotState(
-                    terminal.RunId!,
-                    BundleScreenshotState.Unavailable
-                );
         }
     }
 
@@ -716,8 +629,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                     Path.GetFileName(file),
                     opened.Sha256Hex,
                     opened.ContentDigest,
-                    bytes.Length,
-                    opened.Screenshot != null
+                    bytes.Length
                 ),
                 DateTimeOffset.UtcNow
             );
@@ -777,18 +689,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     {
         if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) >= OrphanFileRetention)
             File.Delete(path);
-    }
-
-    private ScreenshotSource? TryReadScreenshot(string runId)
-    {
-        var artifact = _screenshotStore.TryGetLatestPrimaryForRun(runId);
-        if (artifact == null)
-            return null;
-        var absolute = Path.GetFullPath(Path.Combine(_screenshotRoot, artifact.ImageRelativePath));
-        var root = Path.GetFullPath(_screenshotRoot) + Path.DirectorySeparatorChar;
-        if (!absolute.StartsWith(root, StringComparison.Ordinal) || !File.Exists(absolute))
-            return null;
-        return new ScreenshotSource(absolute, artifact.CapturedAtUtc.ToUnixTimeMilliseconds());
     }
 
     private void MarkJobTerminal(string runId, string code, Exception? exception)
@@ -970,8 +870,6 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         }
         File.Move(tempPath, finalPath);
     }
-
-    private sealed record ScreenshotSource(string AbsolutePath, long CapturedAtMs);
 
     // Discovered also covers passes where discovery was not requested.
     private readonly record struct PassResult(

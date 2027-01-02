@@ -230,7 +230,6 @@ internal sealed class DesktopComposition : IDisposable
             static () => DateTimeOffset.UtcNow,
             PathConstants.RunLogDatabase(_services.Paths.RequireDataRoot()),
             playerAccountIdResolver: BppClientCacheBridge.TryGetProfileAccountId,
-            bundleScreenshotRequestedResolver: () => _services.Config.BazaarDbUploadEnabled.Value,
             modVersionResolver: () => BppPluginVersion.Current,
             subscribeRankRefreshed: BppClientCacheBridge.SubscribeRankRefreshed,
             gameDataEtagResolver: () => GameDataManifest.ReadGameDataEtag(gameDataCache)

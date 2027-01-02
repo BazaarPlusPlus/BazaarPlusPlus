@@ -147,7 +147,6 @@ pub fn plan_screenshot_cleanup(
     let items = eligible_screenshots(&conn, cutoff_ms)?;
     let path_sets = screenshot_relative_path_sets(&conn, &items)?;
     let items = mark_screenshot_file_deletions(items, &path_sets.remaining);
-    let skipped_pending_uploads = pending_upload_count(&conn, cutoff_ms)?;
     let orphan_files = scan_orphan_screenshot_files(
         &screenshots_dir,
         &path_sets.all,
@@ -162,7 +161,7 @@ pub fn plan_screenshot_cleanup(
         items,
         orphan_files,
         estimated_bytes,
-        skipped_pending_uploads,
+        skipped_pending_uploads: 0,
     })
 }
 
@@ -193,7 +192,7 @@ pub(crate) fn execute_screenshot_cleanup_plan(
         for chunk in plan.items.chunks(CLEANUP_CHUNK_SIZE) {
             let transaction = session.conn.transaction()?;
             for item in chunk {
-                if delete_screenshot_if_unprotected(&transaction, &item.screenshot_id)? == 1 {
+                if delete_eligible_screenshot(&transaction, &item.screenshot_id)? == 1 {
                     deleted_rows += 1;
                     candidates.push(item.image_relative_path.clone());
                 }
@@ -342,29 +341,12 @@ fn write_video_unlink_retries(
         .map_err(|err| anyhow!("failed to write the cleanup retry record: {err}"))
 }
 
-/// Cache the formatted SQL to avoid rebuilding it for every screenshot.
-static DELETE_SCREENSHOT_IF_UNPROTECTED_SQL: LazyLock<String> = LazyLock::new(|| {
-    format!(
+fn delete_eligible_screenshot(conn: &Connection, screenshot_id: &str) -> anyhow::Result<usize> {
+    let mut stmt = conn.prepare_cached(
         "delete from run_screenshots
          where screenshot_id = ?1
-           and not (
-               is_primary = 1
-               and exists (
-                   select 1
-                   from runs r
-                   where r.run_id = run_screenshots.run_id
-                     and r.bundle_screenshot_requested = 1
-                     and ({PROTECTED_RUN_PREDICATE})
-               )
-           )"
-    )
-});
-
-fn delete_screenshot_if_unprotected(
-    conn: &Connection,
-    screenshot_id: &str,
-) -> anyhow::Result<usize> {
-    let mut stmt = conn.prepare_cached(&DELETE_SCREENSHOT_IF_UNPROTECTED_SQL)?;
+           and capture_source = 'end_of_run_auto'",
+    )?;
     stmt.execute([screenshot_id]).map_err(anyhow::Error::from)
 }
 
@@ -880,27 +862,16 @@ fn eligible_screenshots(
     conn: &Connection,
     cutoff_ms: Option<i64>,
 ) -> anyhow::Result<Vec<ScreenshotCleanupItem>> {
-    let sql = format!(
+    let mut stmt = conn.prepare(
         "
         select s.screenshot_id, s.image_relative_path
         from run_screenshots s
         where s.capture_source = 'end_of_run_auto'
           and (?1 is null or s.captured_at_ms < ?1)
-          and not (
-              s.is_primary = 1
-              and exists (
-                  select 1
-                  from runs r
-                  where r.run_id = s.run_id
-                    and r.bundle_screenshot_requested = 1
-                    and ({PROTECTED_RUN_PREDICATE})
-              )
-          )
         order by s.captured_at_ms asc, s.screenshot_id asc
-        "
-    );
+        ",
+    )?;
 
-    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![cutoff_ms], |row| {
         Ok(ScreenshotCleanupItem {
             screenshot_id: row.get(0)?,
@@ -910,27 +881,6 @@ fn eligible_screenshots(
     })?;
 
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(anyhow::Error::from)
-}
-
-fn pending_upload_count(conn: &Connection, cutoff_ms: Option<i64>) -> anyhow::Result<i64> {
-    let sql = format!(
-        "
-        select count(*)
-        from run_screenshots s
-        where s.capture_source = 'end_of_run_auto'
-          and s.is_primary = 1
-          and (?1 is null or s.captured_at_ms < ?1)
-          and exists (
-              select 1
-              from runs r
-              where r.run_id = s.run_id
-                and r.bundle_screenshot_requested = 1
-                and ({PROTECTED_RUN_PREDICATE})
-          )
-        "
-    );
-    conn.query_row(&sql, params![cutoff_ms], |row| row.get(0))
         .map_err(anyhow::Error::from)
 }
 
@@ -1294,8 +1244,8 @@ mod tests {
         conn.execute(
             "insert into bundle_outbox (
                 bundle_id, run_id, file_name, content_sha256_hex, content_digest,
-                total_bytes, has_screenshot, sealed_at_ms, status
-             ) values (?1, ?2, ?3, 'sha256', 'digest', 42, 0, 1781085600000, ?4)",
+                total_bytes, sealed_at_ms, status
+             ) values (?1, ?2, ?3, 'sha256', 'digest', 42, 1781085600000, ?4)",
             rusqlite::params![
                 format!("bundle-{run_id}-{status}"),
                 run_id,
@@ -1309,8 +1259,8 @@ mod tests {
     fn insert_seal_job(conn: &rusqlite::Connection, run_id: &str, state: &str) {
         conn.execute(
             "insert into bundle_seal_jobs (
-                run_id, state, screenshot_requested, screenshot_state, input_deadline_at_ms
-             ) values (?1, ?2, 0, 'not_requested', 1781085900000)",
+                run_id, state, input_deadline_at_ms
+             ) values (?1, ?2, 1781085900000)",
             rusqlite::params![run_id, state],
         )
         .unwrap();
@@ -1418,7 +1368,7 @@ mod tests {
             let mut session = super::CleanupSession::open(&fixture.database_path, &probe).unwrap();
             let transaction = session.conn.transaction().unwrap();
             assert_eq!(
-                super::delete_screenshot_if_unprotected(&transaction, "old").unwrap(),
+                super::delete_eligible_screenshot(&transaction, "old").unwrap(),
                 1
             );
             transaction.commit().unwrap();
@@ -1842,7 +1792,7 @@ mod tests {
     }
 
     #[test]
-    fn screenshot_plan_protects_requested_primary_for_a_protected_run() {
+    fn screenshot_plan_deletes_primary_and_non_primary_even_for_a_protected_run() {
         let fixture = create_fixture();
         let conn = Connection::open(&fixture.database_path).unwrap();
         insert_run(
@@ -1852,11 +1802,6 @@ mod tests {
             "ranked",
             "2026-06-16T10:00:00Z",
         );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-protected'",
-            [],
-        )
-        .unwrap();
         insert_screenshot(
             &conn,
             "shot-old",
@@ -1867,10 +1812,10 @@ mod tests {
         );
         insert_screenshot(
             &conn,
-            "shot-protected",
+            "shot-primary",
             Some("run-protected"),
             1,
-            "2026-06-16/protected.png",
+            "2026-06-16/primary.png",
             "2026-06-16T10:00:00Z",
         );
         insert_screenshot(
@@ -1884,6 +1829,7 @@ mod tests {
         drop(conn);
 
         write_screenshot_file(&fixture.screenshots_dir, "2026-06-15/old.png", b"12345");
+        write_screenshot_file(&fixture.screenshots_dir, "2026-06-16/primary.png", b"123");
 
         let cutoff = cutoff("2026-07-01T00:00:00Z", (2026, 7, 1));
         let plan = plan_screenshot_cleanup(
@@ -1899,142 +1845,47 @@ mod tests {
             .iter()
             .map(|item| item.screenshot_id.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(item_ids, vec!["shot-old"]);
-        assert_eq!(plan.skipped_pending_uploads, 1);
-        assert_eq!(plan.estimated_bytes, 5);
-    }
-
-    #[test]
-    fn stale_screenshot_plan_preserves_primary_when_run_becomes_protected() {
-        let fixture = create_fixture();
-        let conn = Connection::open(&fixture.database_path).unwrap();
-        insert_run(
-            &conn,
-            "run-race",
-            "completed",
-            "Ranked",
-            "2026-06-16T10:00:00Z",
-        );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-race'",
-            [],
-        )
-        .unwrap();
-        insert_outbox(&conn, "run-race", "pending");
-        insert_screenshot(
-            &conn,
-            "shot-race",
-            Some("run-race"),
-            1,
-            "2026-06-16/run-race.png",
-            "2026-06-16T10:00:00Z",
-        );
-        drop(conn);
-        let screenshot_file = write_screenshot_file(
-            &fixture.screenshots_dir,
-            "2026-06-16/run-race.png",
-            b"screenshot",
-        );
-
-        let plan = plan_screenshot_cleanup(
-            &fixture.database_path,
-            &fixture.data_root,
-            None,
-            test_today(),
-        )
-        .unwrap();
-        assert_eq!(plan.items.len(), 1);
-        assert_eq!(plan.items[0].screenshot_id, "shot-race");
+        assert_eq!(item_ids, vec!["shot-old", "shot-primary"]);
         assert_eq!(plan.skipped_pending_uploads, 0);
-
-        let conn = Connection::open(&fixture.database_path).unwrap();
-        conn.execute(
-            "update bundle_outbox set status = 'permanent_failure' where run_id = 'run-race'",
-            [],
-        )
-        .unwrap();
-        insert_seal_job(&conn, "run-race", "waiting");
-        drop(conn);
-
-        let result = super::execute_screenshot_cleanup_plan(
-            &fixture.database_path,
-            &fixture.data_root,
-            &plan,
-            &|| Ok(false),
-        )
-        .unwrap();
-
-        assert_eq!(result.deleted_rows, 0);
-        assert_eq!(result.deleted_files, 0);
-        assert_eq!(result.freed_bytes, 0);
-        assert!(screenshot_file.exists());
-
-        let conn = Connection::open(&fixture.database_path).unwrap();
-        assert_eq!(
-            conn.query_row(
-                "select count(*) from run_screenshots where screenshot_id = 'shot-race'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap(),
-            1
-        );
+        assert_eq!(plan.estimated_bytes, 8);
     }
 
     #[test]
-    fn stale_screenshot_plan_preserves_shared_file_when_primary_becomes_protected() {
+    fn stale_screenshot_plan_preserves_shared_file_when_newer_row_references_it() {
         let fixture = create_fixture();
         let conn = Connection::open(&fixture.database_path).unwrap();
-        insert_run(
-            &conn,
-            "run-race",
-            "completed",
-            "Ranked",
-            "2026-06-16T10:00:00Z",
-        );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-race'",
-            [],
-        )
-        .unwrap();
-        insert_outbox(&conn, "run-race", "pending");
         insert_screenshot(
             &conn,
-            "shot-primary",
-            Some("run-race"),
-            1,
-            "2026-06-16/shared.png",
-            "2026-06-16T10:00:00Z",
-        );
-        insert_screenshot(
-            &conn,
-            "shot-sibling",
-            Some("run-race"),
+            "shot-old",
+            None,
             0,
             "2026-06-16/shared.png",
-            "2026-06-16T10:01:00Z",
+            "2026-06-16T10:00:00Z",
         );
         drop(conn);
         let shared_file =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-16/shared.png", b"shared");
 
+        let cutoff = cutoff("2026-07-01T00:00:00Z", (2026, 7, 1));
         let plan = plan_screenshot_cleanup(
             &fixture.database_path,
             &fixture.data_root,
-            None,
+            Some(&cutoff),
             test_today(),
         )
         .unwrap();
-        assert_eq!(plan.items.len(), 2);
+        assert_eq!(plan.items.len(), 1);
         assert!(plan.estimated_bytes > 0);
 
         let conn = Connection::open(&fixture.database_path).unwrap();
-        conn.execute(
-            "update bundle_outbox set status = 'permanent_failure' where run_id = 'run-race'",
-            [],
-        )
-        .unwrap();
-        insert_seal_job(&conn, "run-race", "waiting");
+        insert_screenshot(
+            &conn,
+            "shot-newer",
+            None,
+            0,
+            "2026-06-16/shared.png",
+            "2026-07-02T10:00:00Z",
+        );
         drop(conn);
 
         let result = super::execute_screenshot_cleanup_plan(
@@ -2049,57 +1900,6 @@ mod tests {
         assert_eq!(result.deleted_files, 0);
         assert_eq!(result.freed_bytes, 0);
         assert!(shared_file.exists());
-
-        let conn = Connection::open(&fixture.database_path).unwrap();
-        let count = |screenshot_id: &str| -> i64 {
-            conn.query_row(
-                "select count(*) from run_screenshots where screenshot_id = ?1",
-                [screenshot_id],
-                |row| row.get(0),
-            )
-            .unwrap()
-        };
-        assert_eq!(count("shot-primary"), 1);
-        assert_eq!(count("shot-sibling"), 0);
-    }
-
-    #[test]
-    fn screenshot_plan_deletes_non_primary_from_a_protected_run() {
-        let fixture = create_fixture();
-        let conn = Connection::open(&fixture.database_path).unwrap();
-        insert_run(
-            &conn,
-            "run-protected",
-            "completed",
-            "Ranked",
-            "2026-06-16T10:00:00Z",
-        );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-protected'",
-            [],
-        )
-        .unwrap();
-        insert_screenshot(
-            &conn,
-            "shot-non-primary",
-            Some("run-protected"),
-            0,
-            "2026-06-16/non-primary.png",
-            "2026-06-16T10:00:00Z",
-        );
-        drop(conn);
-
-        let plan = plan_screenshot_cleanup(
-            &fixture.database_path,
-            &fixture.data_root,
-            None,
-            test_today(),
-        )
-        .unwrap();
-
-        assert_eq!(plan.items.len(), 1);
-        assert_eq!(plan.items[0].screenshot_id, "shot-non-primary");
-        assert_eq!(plan.skipped_pending_uploads, 0);
     }
 
     #[test]
@@ -2344,9 +2144,8 @@ mod tests {
             if let Some(job) = case["sealJob"].as_object() {
                 conn.execute(
                     "insert into bundle_seal_jobs (
-                        run_id, state, screenshot_requested, screenshot_state,
-                        input_deadline_at_ms, last_error_code
-                     ) values (?1, ?2, 0, 'not_requested', 1781085900000, ?3)",
+                        run_id, state, input_deadline_at_ms, last_error_code
+                     ) values (?1, ?2, 1781085900000, ?3)",
                     rusqlite::params![
                         run_id,
                         job["state"].as_str().unwrap(),
@@ -3506,20 +3305,37 @@ mod tests {
         create_mod_schema(&conn);
         // A deliberate mutation of the mod schema, not a copy of it: `battles`
         // without the `run_id` cascade the cleanup guard requires.
-        conn.execute_batch(
+        let battles_ddl: String = conn
+            .query_row(
+                "select sql from sqlite_master where type = 'table' and name = 'battles'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let without_fk = battles_ddl.replace(
+            "    FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE,\n",
+            "",
+        );
+        assert_ne!(
+            without_fk, battles_ddl,
+            "battles DDL must contain run_id FK"
+        );
+        conn.execute_batch(&format!(
             "
             pragma foreign_keys = off;
+            drop table battle_snapshots;
             drop table battles;
-            create table battles (
-                battle_id text primary key,
-                source text not null,
-                run_id text null,
-                recorded_at_ms integer not null,
-                combat_kind text not null default 'PVP',
-                deleted_at_ms integer null
+            {without_fk};
+            CREATE TABLE battle_snapshots (
+                battle_id TEXT PRIMARY KEY,
+                player_hand_json TEXT NOT NULL,
+                player_skills_json TEXT NOT NULL,
+                opponent_hand_json TEXT NOT NULL,
+                opponent_skills_json TEXT NOT NULL,
+                FOREIGN KEY (battle_id) REFERENCES battles(battle_id) ON DELETE CASCADE
             );
-            ",
-        )
+            "
+        ))
         .unwrap();
         insert_run(
             &conn,
@@ -3528,11 +3344,14 @@ mod tests {
             "Normal",
             "2026-06-10T10:00:00Z",
         );
-        conn.execute_batch(
-            "insert into battles (battle_id, source, run_id, recorded_at_ms)
-                values ('battle-1', 'LOCAL', 'run-legacy', 1781082000000);",
-        )
-        .unwrap();
+        insert_battle(
+            &conn,
+            "battle-1",
+            "LOCAL",
+            Some("run-legacy"),
+            "2026-06-10T09:05:00Z",
+            Some("ready"),
+        );
         insert_video(
             &conn,
             "video-1",
@@ -3579,18 +3398,6 @@ mod tests {
     fn execute_deletes_rows_and_orphans_but_leaves_mod_owned_cache() {
         let fixture = create_fixture();
         let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
-        insert_run(
-            &conn,
-            "run-protected",
-            "completed",
-            "Ranked",
-            "2026-06-16T10:00:00Z",
-        );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-protected'",
-            [],
-        )
-        .unwrap();
         insert_screenshot(
             &conn,
             "shot-old",
@@ -3601,26 +3408,27 @@ mod tests {
         );
         insert_screenshot(
             &conn,
-            "shot-protected",
-            Some("run-protected"),
-            1,
-            "2026-06-16/pending.png",
-            "2026-06-16T10:00:00Z",
+            "shot-kept",
+            None,
+            0,
+            "2026-07-02/kept.png",
+            "2026-07-02T10:00:00Z",
         );
         drop(conn);
         let old_file =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-15/old.png", b"12345");
-        let pending_file =
-            write_screenshot_file(&fixture.screenshots_dir, "2026-06-16/pending.png", b"p");
+        let kept_file =
+            write_screenshot_file(&fixture.screenshots_dir, "2026-07-02/kept.png", b"p");
         let orphan =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-14/orphan.png", b"ooo");
         let cache =
             write_screenshot_file(&fixture.screenshots_dir, "UploadCache/shot-old.png", b"cc");
 
+        let cutoff = cutoff("2026-07-01T00:00:00Z", (2026, 7, 1));
         let result = execute_screenshot_cleanup(
             &fixture.database_path,
             &fixture.data_root,
-            None,
+            Some(&cutoff),
             test_today(),
         )
         .unwrap();
@@ -3628,18 +3436,15 @@ mod tests {
         assert_eq!(result.deleted_rows, 1);
         assert_eq!(result.deleted_files, 2);
         assert_eq!(result.freed_bytes, 5 + 3);
-        assert_eq!(result.skipped_pending_uploads, 1);
+        assert_eq!(result.skipped_pending_uploads, 0);
 
         assert!(!old_file.exists());
         assert!(!orphan.exists());
         assert!(cache.exists(), "mod-owned cache must not be swept");
-        assert!(
-            pending_file.exists(),
-            "protected primary screenshot must survive"
-        );
+        assert!(kept_file.exists(), "post-cutoff screenshot must survive");
         assert!(!fixture.screenshots_dir.join("2026-06-15").exists());
         assert!(!fixture.screenshots_dir.join("2026-06-14").exists());
-        assert!(fixture.screenshots_dir.join("2026-06-16").exists());
+        assert!(fixture.screenshots_dir.join("2026-07-02").exists());
 
         let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
         let rows: i64 = conn
@@ -3649,21 +3454,9 @@ mod tests {
     }
 
     #[test]
-    fn execute_preserves_shared_file_referenced_by_a_protected_primary_screenshot() {
+    fn execute_preserves_shared_file_referenced_by_a_post_cutoff_screenshot() {
         let fixture = create_fixture();
         let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
-        insert_run(
-            &conn,
-            "run-protected",
-            "completed",
-            "Ranked",
-            "2026-06-15T10:05:00Z",
-        );
-        conn.execute(
-            "update runs set bundle_screenshot_requested = 1 where run_id = 'run-protected'",
-            [],
-        )
-        .unwrap();
         insert_screenshot(
             &conn,
             "shot-old",
@@ -3674,20 +3467,21 @@ mod tests {
         );
         insert_screenshot(
             &conn,
-            "shot-protected",
-            Some("run-protected"),
+            "shot-kept",
+            None,
             1,
             "2026-06-15/shared.png",
-            "2026-06-15T10:05:00Z",
+            "2026-07-02T10:05:00Z",
         );
         drop(conn);
         let shared_file =
             write_screenshot_file(&fixture.screenshots_dir, "2026-06-15/shared.png", b"shared");
 
+        let cutoff = cutoff("2026-07-01T00:00:00Z", (2026, 7, 1));
         let plan = plan_screenshot_cleanup(
             &fixture.database_path,
             &fixture.data_root,
-            None,
+            Some(&cutoff),
             test_today(),
         )
         .unwrap();
@@ -3699,7 +3493,7 @@ mod tests {
         let result = execute_screenshot_cleanup(
             &fixture.database_path,
             &fixture.data_root,
-            None,
+            Some(&cutoff),
             test_today(),
         )
         .unwrap();
@@ -3707,10 +3501,10 @@ mod tests {
         assert_eq!(result.deleted_rows, 1);
         assert_eq!(result.deleted_files, 0);
         assert_eq!(result.freed_bytes, 0);
-        assert_eq!(result.skipped_pending_uploads, 1);
+        assert_eq!(result.skipped_pending_uploads, 0);
         assert!(
             shared_file.exists(),
-            "protected screenshot must keep shared file"
+            "surviving screenshot must keep shared file"
         );
 
         let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
@@ -3722,14 +3516,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old_rows, 0);
-        let protected_rows: i64 = conn
+        let kept_rows: i64 = conn
             .query_row(
-                "select count(*) from run_screenshots where screenshot_id = 'shot-protected'",
+                "select count(*) from run_screenshots where screenshot_id = 'shot-kept'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(protected_rows, 1);
+        assert_eq!(kept_rows, 1);
     }
 
     #[test]

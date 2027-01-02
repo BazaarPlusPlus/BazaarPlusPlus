@@ -146,7 +146,6 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
                 Hero = "Vanessa",
                 GameMode = "Ranked",
                 PlayerAccountId = "account-local",
-                BundleScreenshotRequested = true,
                 ModVersion = "5.0.0",
             }
         );
@@ -189,7 +188,6 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
                 Hero = "Vanessa",
                 GameMode = "Ranked",
                 PlayerAccountId = "account-local",
-                BundleScreenshotRequested = false,
                 ModVersion = "5.0.0",
             }
         );
@@ -523,10 +521,10 @@ public sealed class HistoryPanelRepositoryTests : IDisposable
         command.CommandText = """
             INSERT INTO bundle_outbox (
                 bundle_id, run_id, file_name, content_sha256_hex, content_digest,
-                total_bytes, has_screenshot, sealed_at_ms, status
+                total_bytes, sealed_at_ms, status
             ) VALUES (
                 $bundleId, $runId, $bundleId || '.bundle', $sha, $digest,
-                399, 0, $sealed, 'pending'
+                399, $sealed, 'pending'
             );
             """;
         command.Parameters.AddWithValue("$runId", runId);

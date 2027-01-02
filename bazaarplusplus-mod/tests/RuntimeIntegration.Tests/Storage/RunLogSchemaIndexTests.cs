@@ -93,7 +93,7 @@ public sealed class RunLogSchemaIndexTests
         {
             Execute(
                 connection,
-                TestInputs.Fixture("src/BazaarPlusPlus.Storage/history-database-v6.schema.sql")
+                TestInputs.Fixture("src/BazaarPlusPlus.Storage/history-database-v7.schema.sql")
             );
             var indexes = IndexDefinitions(connection);
             var before = Scalar(connection, "PRAGMA schema_version;");

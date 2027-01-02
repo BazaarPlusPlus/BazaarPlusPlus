@@ -159,8 +159,6 @@ internal sealed class AndroidComposition
             static () => DateTimeOffset.UtcNow,
             DatabasePath,
             playerAccountIdResolver: AndroidClientCache.TryGetProfileAccountId,
-            bundleScreenshotRequestedResolver: () =>
-                endOfRunCapture && services.Config.BazaarDbUploadEnabled.Value,
             modVersionResolver: static () => BppPluginVersion.Current,
             subscribeRankRefreshed: AndroidClientCache.SubscribeRankRefreshed,
             gameDataEtagResolver: () => GameDataManifest.ReadGameDataEtag(gameDataCache)
@@ -176,7 +174,6 @@ internal sealed class AndroidComposition
                 bundlerVersion: BppPluginVersion.Current,
                 platform: "android"
             ),
-            new BundleScreenshotEncoder(),
             faultProbe: null,
             DatabaseOptions,
             bundlerVersion: BppPluginVersion.Current,

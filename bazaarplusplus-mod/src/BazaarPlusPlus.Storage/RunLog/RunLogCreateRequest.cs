@@ -28,7 +28,5 @@ public sealed class RunLogCreateRequest
 
     public string? PlayerAccountId { get; set; }
 
-    public bool BundleScreenshotRequested { get; set; }
-
     public string? ModVersion { get; set; }
 }

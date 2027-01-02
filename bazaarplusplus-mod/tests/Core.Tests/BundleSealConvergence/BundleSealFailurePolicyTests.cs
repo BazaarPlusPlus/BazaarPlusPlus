@@ -176,16 +176,6 @@ public sealed class BundleSealFailurePolicyTests
             )
         ),
         (
-            "Screenshot/codec",
-            (
-                BundleSealStage.Screenshot,
-                Codec,
-                Retry,
-                BundleSealFailureLog.Deferred,
-                "screenshot_encode_failed"
-            )
-        ),
-        (
             "Attempt/codec",
             (
                 BundleSealStage.Attempt,
@@ -266,16 +256,6 @@ public sealed class BundleSealFailurePolicyTests
                 Degrade,
                 BundleSealFailureLog.Degraded,
                 "replay_invalid"
-            )
-        ),
-        (
-            "ScreenshotTerminal/io",
-            (
-                BundleSealStage.ScreenshotTerminal,
-                Io,
-                Skip,
-                BundleSealFailureLog.MaintenanceFailed,
-                "screenshot_terminal_failed"
             )
         ),
         (

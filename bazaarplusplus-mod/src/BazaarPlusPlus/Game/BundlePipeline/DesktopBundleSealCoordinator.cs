@@ -11,7 +11,6 @@ internal static class DesktopBundleSealCoordinator
     internal static BundleSealCoordinator Create(
         IBppServices services,
         Action<BundleSealStage, string>? faultProbe = null,
-        IBundleScreenshotEncoder? screenshotEncoder = null,
         string? bundlerVersion = null,
         string? platform = null,
         Func<EnvironmentIntegrityReport?>? readEnvironmentIntegrity = null
@@ -30,7 +29,6 @@ internal static class DesktopBundleSealCoordinator
                 bundlerVersion,
                 platform
             ),
-            screenshotEncoder ?? new BundleScreenshotEncoder(),
             faultProbe,
             SqliteOpenOptions.Default,
             bundlerVersion,

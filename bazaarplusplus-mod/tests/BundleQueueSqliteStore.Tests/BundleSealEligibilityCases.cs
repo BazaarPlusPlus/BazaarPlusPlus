@@ -91,10 +91,10 @@ internal sealed record BundleSealEligibilityCase(
                 """
                 INSERT INTO bundle_outbox (
                     bundle_id, run_id, file_name, content_sha256_hex, content_digest,
-                    total_bytes, has_screenshot, sealed_at_ms, status
+                    total_bytes, sealed_at_ms, status
                 ) VALUES (
                     $bundleId, $runId, $fileName, 'sha', 'digest',
-                    1, 0, 1767226320000, $status
+                    1, 1767226320000, $status
                 );
                 """,
                 ("$bundleId", $"{Name}-bundle-{index}"),
@@ -109,10 +109,9 @@ internal sealed record BundleSealEligibilityCase(
                 connection,
                 """
                 INSERT INTO bundle_seal_jobs (
-                    run_id, state, screenshot_requested, screenshot_state,
-                    input_deadline_at_ms, last_error_code
+                    run_id, state, input_deadline_at_ms, last_error_code
                 ) VALUES (
-                    $runId, $state, 0, 'not_requested', 1767226320000, $lastErrorCode
+                    $runId, $state, 1767226320000, $lastErrorCode
                 );
                 """,
                 ("$runId", Name),

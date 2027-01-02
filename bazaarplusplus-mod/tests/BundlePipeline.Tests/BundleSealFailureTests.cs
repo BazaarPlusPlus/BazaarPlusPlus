@@ -49,12 +49,12 @@ public sealed class BundleSealFailureTests : IDisposable
         var passes = 0;
         void Count(BundleSealStage stage, string subject)
         {
-            if (stage == BundleSealStage.ScreenshotTerminal)
+            if (stage == BundleSealStage.JobRead)
                 Interlocked.Increment(ref passes);
         }
         void AddLateRun(string runId)
         {
-            fixture.AddCompletedRun(runId, endedMinutesAgo: 5, screenshotRequested: true);
+            fixture.AddCompletedRun(runId, endedMinutesAgo: 5);
             fixture.AddBattle(runId, runId + "-battle", recordedMinutesAgo: 6);
             SealInputs.SaveReplay(fixture.Replays, runId + "-battle");
             fixture.AddScreenshot(runId);
@@ -63,7 +63,7 @@ public sealed class BundleSealFailureTests : IDisposable
         {
             var payload = fixture.PendingPayload(runId, out var opened);
             Require(
-                opened.Screenshot is { Length: > 0 }
+                opened.Screenshot == null
                     && !payload.Degradation.ScreenshotOmitted
                     && payload.ReplayableBattleIds.SequenceEqual([runId + "-battle"])
                     && payload.Degradation.ReplayOmittedBattleIds.Count == 0,
@@ -142,7 +142,7 @@ public sealed class BundleSealFailureTests : IDisposable
             fixture.Services,
             (stage, _) =>
             {
-                if (stage == BundleSealStage.ScreenshotTerminal)
+                if (stage == BundleSealStage.JobRead)
                     Interlocked.Increment(ref passes);
             }
         );
@@ -249,7 +249,7 @@ public sealed class BundleSealFailureTests : IDisposable
                 if (Interlocked.Exchange(ref failNextDiscovery, 0) == 1)
                     throw new IOException("database is locked");
             }
-            else if (stage == BundleSealStage.ScreenshotTerminal)
+            else if (stage == BundleSealStage.JobRead)
                 Interlocked.Increment(ref passes);
         }
         using var coordinator = DesktopBundleSealCoordinator.Create(fixture.Services, Count);
@@ -319,7 +319,7 @@ public sealed class BundleSealFailureTests : IDisposable
     }
 
     [Fact]
-    public async Task ReplayWaitDefersScreenshotAndCompositionAsync()
+    public async Task ReplayWaitDefersCompositionAsync()
     {
         var root = Path.Combine(_root, "replay-wait");
         using var fixture = new Fixture(root);
@@ -329,28 +329,21 @@ public sealed class BundleSealFailureTests : IDisposable
             if (stage == BundleSealStage.Composition)
                 compositions[subject] = compositions.GetValueOrDefault(subject) + 1;
         }
-        var encoder = new CountingEncoder();
-        using var coordinator = DesktopBundleSealCoordinator.Create(
-            fixture.Services,
-            Count,
-            encoder
-        );
+        using var coordinator = DesktopBundleSealCoordinator.Create(fixture.Services, Count);
 
-        fixture.AddCompletedRun("wait-run", endedMinutesAgo: 0, screenshotRequested: true);
+        fixture.AddCompletedRun("wait-run", endedMinutesAgo: 0);
         fixture.AddScreenshot("wait-run");
         fixture.AddBattle("wait-run", "wait-battle", recordedMinutesAgo: 1);
         await coordinator.ReconcileAsync(CancellationToken.None);
         Require(fixture.OutboxCount("wait-run") == 0, "A missing replay holds the Run.");
         Require(
             compositions["wait-run"] == 1
-                && encoder.Calls == 0
-                && fixture.Queue.ReadJob("wait-run")!.ScreenshotState
-                    == BundleScreenshotState.Waiting,
-            "A Run that waits on a replay does not encode its screenshot."
+                && fixture.Queue.ReadJob("wait-run")!.State == BundleSealJobState.Waiting,
+            "A Run that waits on a replay stays waiting after one composition."
         );
         await coordinator.ReconcileAsync(CancellationToken.None);
         Require(
-            compositions["wait-run"] == 1 && encoder.Calls == 0,
+            compositions["wait-run"] == 1,
             "Without replay persistence the waiting Run is not composed again."
         );
 
@@ -359,15 +352,12 @@ public sealed class BundleSealFailureTests : IDisposable
         ReplayPersistenceStateTracker.Completed("wait-run");
         await coordinator.ReconcileAsync(CancellationToken.None);
         var payload = fixture.PendingPayload("wait-run", out var opened);
+        Require(compositions["wait-run"] == 2, "Replay persistence recomposes the Run.");
         Require(
-            compositions["wait-run"] == 2 && encoder.Calls == 1,
-            "Replay persistence recomposes the Run, which encodes its screenshot once."
-        );
-        Require(
-            opened.Screenshot is { Length: > 0 }
+            opened.Screenshot == null
                 && payload.ReplayableBattleIds.SequenceEqual(["wait-battle"])
                 && payload.Degradation.ReplayOmittedBattleIds.Count == 0,
-            "The replay that landed before the deadline seals with the screenshot."
+            "The replay that landed before the deadline seals cleanly."
         );
 
         fixture.AddCompletedRun("deadline-run", endedMinutesAgo: 0);
@@ -405,44 +395,37 @@ public sealed class BundleSealFailureTests : IDisposable
     public async Task SizeBudgetKeepsSelectedCandidateAsync()
     {
         var root = Path.Combine(_root, "budget-candidate");
-        foreach (var omitScreenshot in new[] { false, true })
+        using var fixture = new Fixture(root);
+        fixture.AddCompletedRun("candidate-run", endedMinutesAgo: 10);
+        for (var i = 1; i <= 7; i++)
         {
-            using var fixture = new Fixture(Path.Combine(root, omitScreenshot.ToString()));
-            fixture.AddCompletedRun(
-                "candidate-run",
-                endedMinutesAgo: 10,
-                screenshotRequested: omitScreenshot
-            );
-            for (var i = 1; i <= 7; i++)
-            {
-                var battleId = "candidate-" + i;
-                fixture.AddBattle("candidate-run", battleId, recordedMinutesAgo: 20 - i);
-                fixture.Replays.Save(
-                    new PvpReplayPayload
-                    {
-                        BattleId = battleId,
-                        SpawnMessageBytes = OversizedSpawn(600_000, seed: 5650 + i),
-                        CombatMessageBytes = ReplayBytes.Combat,
-                        DespawnMessageBytes = ReplayBytes.Despawn,
-                    }
-                );
-            }
-            using var coordinator = DesktopBundleSealCoordinator.Create(fixture.Services);
-            await coordinator.ReconcileAsync(CancellationToken.None);
-            var payload = fixture.PendingPayload("candidate-run", out var opened);
-            Require(
-                payload.Degradation.ReplayOmittedBattleIds.SequenceEqual(
-                    new[] { "candidate-1", "candidate-2", "candidate-3", "candidate-4" }
-                )
-                    && payload.ReplayableBattleIds.SequenceEqual(
-                        new[] { "candidate-5", "candidate-6", "candidate-7" }
-                    )
-                    && opened.Manifest.Run.Projection.Battles.Count == 3
-                    && payload.Degradation.ScreenshotOmitted == omitScreenshot
-                    && opened.RunPayload.Length < BundleLimits.MaxRunBytes,
-                "The selected fitting candidate, projections and final screenshot flag must agree."
+            var battleId = "candidate-" + i;
+            fixture.AddBattle("candidate-run", battleId, recordedMinutesAgo: 20 - i);
+            fixture.Replays.Save(
+                new PvpReplayPayload
+                {
+                    BattleId = battleId,
+                    SpawnMessageBytes = OversizedSpawn(600_000, seed: 5650 + i),
+                    CombatMessageBytes = ReplayBytes.Combat,
+                    DespawnMessageBytes = ReplayBytes.Despawn,
+                }
             );
         }
+        using var coordinator = DesktopBundleSealCoordinator.Create(fixture.Services);
+        await coordinator.ReconcileAsync(CancellationToken.None);
+        var payload = fixture.PendingPayload("candidate-run", out var opened);
+        Require(
+            payload.Degradation.ReplayOmittedBattleIds.SequenceEqual(
+                new[] { "candidate-1", "candidate-2", "candidate-3", "candidate-4" }
+            )
+                && payload.ReplayableBattleIds.SequenceEqual(
+                    new[] { "candidate-5", "candidate-6", "candidate-7" }
+                )
+                && opened.Manifest.Run.Projection.Battles.Count == 3
+                && !payload.Degradation.ScreenshotOmitted
+                && opened.RunPayload.Length < BundleLimits.MaxRunBytes,
+            "The selected fitting candidate and projections must agree."
+        );
     }
 
     [Fact]
@@ -945,23 +928,6 @@ public sealed class BundleSealFailureTests : IDisposable
         return output.ToArray();
     }
 
-    private sealed class CountingEncoder : IBundleScreenshotEncoder
-    {
-        private readonly BundleScreenshotEncoder _inner = new();
-
-        internal int Calls { get; private set; }
-
-        public Task<BundleScreenshotBuildInput?> EncodeAsync(
-            string absolutePath,
-            long capturedAtMs,
-            CancellationToken cancellationToken
-        )
-        {
-            Calls++;
-            return _inner.EncodeAsync(absolutePath, capturedAtMs, cancellationToken);
-        }
-    }
-
     private static void Require(bool condition, string message)
     {
         if (!condition)
@@ -992,11 +958,7 @@ public sealed class BundleSealFailureTests : IDisposable
         internal BundleQueueStore Queue { get; }
         internal TestServices Services { get; }
 
-        internal void AddCompletedRun(
-            string runId,
-            int endedMinutesAgo,
-            bool screenshotRequested = false
-        )
+        internal void AddCompletedRun(string runId, int endedMinutesAgo)
         {
             var ended = DateTimeOffset.UtcNow.AddMinutes(-endedMinutesAgo);
             _runs.CreateRun(
@@ -1007,7 +969,6 @@ public sealed class BundleSealFailureTests : IDisposable
                     Hero = "Vanessa",
                     GameMode = "Ranked",
                     PlayerAccountId = "account-failure",
-                    BundleScreenshotRequested = screenshotRequested,
                     ModVersion = "5.7.0",
                 }
             );

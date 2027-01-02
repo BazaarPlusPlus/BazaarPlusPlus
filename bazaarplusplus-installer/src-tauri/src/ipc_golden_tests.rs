@@ -242,9 +242,9 @@ fn seed_history(fixture: &Fixture) {
              'h264', 1767258600000, 95000, 13, 'COMPLETED');
         insert into bundle_outbox (
             bundle_id, run_id, file_name, content_sha256_hex, content_digest, total_bytes,
-            has_screenshot, sealed_at_ms, status
+            sealed_at_ms, status
         ) values
-            ('bundle-2', 'run-2', 'bundle-2.bppbundle', 'ab', 'sha256:ab', 10, 1,
+            ('bundle-2', 'run-2', 'bundle-2.bppbundle', 'ab', 'sha256:ab', 10,
              1767346260000, 'pending');
         ",
     )

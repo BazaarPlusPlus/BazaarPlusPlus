@@ -101,24 +101,14 @@
           "sha256": "<normalized>",
           "content_type": "application/x-bpp-run-v6"
         }
-      },
-      "screenshot": {
-        "offset": "<normalized>",
-        "length": "<normalized>",
-        "sha256": "<normalized>",
-        "content_type": "image/jpeg",
-        "width": 96,
-        "height": 64,
-        "quality": 90,
-        "captured_at_ms": 4070912510000
       }
     },
-    "screenshot-deadline": {
+    "account-deadline": {
       "bundle_id": "<ulid>",
       "bundle_version": 6,
       "created_at_ms": 0,
       "run": {
-        "run_id": "run-waits-for-screenshot",
+        "run_id": "run-waits-for-account",
         "player_account_id": "account-001",
         "run_format_version": 6,
         "projection": {
@@ -137,7 +127,42 @@
             "final_player_peak_rating": null,
             "final_player_rating_delta": null
           },
-          "battles": []
+          "battles": [
+            {
+              "battle_id": "battle-waits-account",
+              "recorded_at_ms": 4070916030000,
+              "day": 1,
+              "hour": 1,
+              "encounter_id": null,
+              "combat_kind": "PVPCombat",
+              "result": "win",
+              "winner_combatant_id": "Player",
+              "loser_combatant_id": "Opponent",
+              "is_final_battle": true,
+              "player": {
+                "account_id": "account-001",
+                "display_name": "Player",
+                "hero_id": null,
+                "hero_name": "Vanessa",
+                "rank": null,
+                "rating": null,
+                "level": null,
+                "prestige": null,
+                "victories": null
+              },
+              "opponent": {
+                "account_id": "account-002",
+                "display_name": "Opponent",
+                "hero_id": null,
+                "hero_name": "Pygmalien",
+                "rank": null,
+                "rating": null,
+                "level": null,
+                "prestige": null,
+                "victories": null
+              }
+            }
+          ]
         },
         "payload": {
           "offset": 0,
@@ -468,7 +493,7 @@
       "sha256": "<normalized>",
       "expected": "valid"
     },
-    "screenshot-deadline.bundle": {
+    "account-deadline.bundle": {
       "decoded_bytes": "<normalized>",
       "manifest_bytes": "<normalized>",
       "sha256": "<normalized>",
@@ -520,9 +545,9 @@
       "messagepack_bytes": 112,
       "sha256": "eaedf14fe7a2313fe44d115efda017d3c26718a60b507c112c39792c6ddd0f98"
     },
-    "screenshot-deadline": {
-      "messagepack_bytes": 122,
-      "sha256": "bf2553f5f92b61785f02a6f251678430d6d172cd160a55605e6c13d07fe9d1a9"
+    "account-deadline": {
+      "messagepack_bytes": 624,
+      "sha256": "7d1094243289440175518d72c0ac27c2ef3b04527ae260a7574be9e5aba25c1a"
     },
     "replay-free": {
       "messagepack_bytes": 113,
@@ -580,7 +605,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -604,7 +628,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 1,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -618,13 +641,11 @@
       ]
     },
     {
-      "step": "screenshot-deadline:waiting",
+      "step": "account-deadline:waiting",
       "bundle_seal_jobs": [
         {
-          "run_id": "run-waits-for-screenshot",
+          "run_id": "run-waits-for-account",
           "state": "waiting",
-          "screenshot_requested": 1,
-          "screenshot_state": "waiting",
           "input_deadline_at_ms": "<utc>",
           "bundle_id": null,
           "created_at_ms": null,
@@ -636,17 +657,16 @@
       "bundle_outbox": []
     },
     {
-      "step": "screenshot-deadline:sealed",
+      "step": "account-deadline:sealed",
       "bundle_seal_jobs": [],
       "bundle_outbox": [
         {
-          "run_id": "run-waits-for-screenshot",
+          "run_id": "run-waits-for-account",
           "bundle_id": "<ulid>",
           "file_name": "<ulid>.bundle",
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -665,8 +685,6 @@
         {
           "run_id": "run-replay-held",
           "state": "waiting",
-          "screenshot_requested": 0,
-          "screenshot_state": "not_requested",
           "input_deadline_at_ms": "<utc>",
           "bundle_id": null,
           "created_at_ms": null,
@@ -683,7 +701,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -707,7 +724,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -726,8 +742,6 @@
         {
           "run_id": "run-corrupt-replay",
           "state": "waiting",
-          "screenshot_requested": 0,
-          "screenshot_state": "not_requested",
           "input_deadline_at_ms": "<utc>",
           "bundle_id": null,
           "created_at_ms": null,
@@ -749,7 +763,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -773,7 +786,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -791,7 +803,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -809,7 +820,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -827,7 +837,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 1,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -845,7 +854,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -857,13 +865,12 @@
           "server_outcome": null
         },
         {
-          "run_id": "run-waits-for-screenshot",
+          "run_id": "run-waits-for-account",
           "bundle_id": "<ulid>",
           "file_name": "<ulid>.bundle",
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -887,7 +894,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -905,7 +911,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -923,7 +928,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -941,7 +945,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 1,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -959,7 +962,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "pending",
           "next_attempt_at_ms": "<utc>",
@@ -971,13 +973,12 @@
           "server_outcome": null
         },
         {
-          "run_id": "run-waits-for-screenshot",
+          "run_id": "run-waits-for-account",
           "bundle_id": "<ulid>",
           "file_name": "<ulid>.bundle",
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1001,7 +1002,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1019,7 +1019,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1037,7 +1036,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1055,7 +1053,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 1,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1073,7 +1070,6 @@
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1085,13 +1081,12 @@
           "server_outcome": "stored"
         },
         {
-          "run_id": "run-waits-for-screenshot",
+          "run_id": "run-waits-for-account",
           "bundle_id": "<ulid>",
           "file_name": "<ulid>.bundle",
           "content_sha256_hex": "<normalized>",
           "content_digest": "<normalized>",
           "total_bytes": "<normalized>",
-          "has_screenshot": 0,
           "sealed_at_ms": "<utc>",
           "status": "uploaded",
           "next_attempt_at_ms": "<utc>",
@@ -1129,7 +1124,7 @@
       "method": "POST",
       "route": "/bundles",
       "content_type": "application/x-bpp-bundle-v6",
-      "body": "<bundle:screenshot-deadline>",
+      "body": "<bundle:account-deadline>",
       "length": "<normalized>",
       "response_status": 201
     },

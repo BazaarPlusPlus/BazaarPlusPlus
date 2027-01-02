@@ -284,7 +284,7 @@ test('shared inputs select owners and every contract consumer', () => {
       ['mod', 'installer', 'release', 'android']
     ],
     [
-      'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v6.schema.sql',
+      'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v7.schema.sql',
       ['mod', 'installer', 'release']
     ],
     [

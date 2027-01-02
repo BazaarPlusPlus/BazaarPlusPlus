@@ -8,7 +8,7 @@ public static class RunLogSchema
 {
     // The installer reads this column shape version. Only a column change and migration
     // bumps it (ADR-0011).
-    public const int LocalDatabaseSchemaVersion = 2;
+    public const int LocalDatabaseSchemaVersion = 1;
 
     public const int FavoriteNoteMaxLength = 500;
 
@@ -59,6 +59,7 @@ public static class RunLogSchema
                 game_mode TEXT NOT NULL,
                 player_rank TEXT NULL,
                 player_rating INTEGER NULL,
+                player_peak_rating INTEGER NULL,
                 day INTEGER NULL,
                 hour INTEGER NULL,
                 max_health INTEGER NULL,
@@ -74,15 +75,13 @@ public static class RunLogSchema
                 losses INTEGER NULL,
                 final_player_rank TEXT NULL,
                 final_player_rating INTEGER NULL,
+                final_player_peak_rating INTEGER NULL,
                 final_player_rating_delta INTEGER NULL,
                 reason TEXT NULL,
                 build_channel TEXT NULL,
                 player_account_id TEXT NULL,
-                bundle_screenshot_requested INTEGER NOT NULL DEFAULT 0,
                 mod_version TEXT NULL,
                 upload_policy TEXT NOT NULL DEFAULT 'bundle',
-                player_peak_rating INTEGER NULL,
-                final_player_peak_rating INTEGER NULL,
                 CHECK (status IN ('active', 'completed', 'abandoned')),
                 CHECK (upload_policy IN ('bundle', 'history_only'))
             );
@@ -220,8 +219,6 @@ public static class RunLogSchema
                 run_id TEXT PRIMARY KEY,
                 state TEXT NOT NULL DEFAULT 'waiting',
                 player_account_id TEXT NULL,
-                screenshot_requested INTEGER NOT NULL,
-                screenshot_state TEXT NOT NULL DEFAULT 'waiting',
                 input_deadline_at_ms INTEGER NOT NULL,
                 bundle_id TEXT NULL UNIQUE,
                 created_at_ms INTEGER NULL,
@@ -230,8 +227,7 @@ public static class RunLogSchema
                 last_error_code TEXT NULL,
                 last_error_detail TEXT NULL,
                 FOREIGN KEY (run_id) REFERENCES {RunsTableName}(run_id) ON DELETE CASCADE,
-                CHECK (state IN ('waiting', 'sealing', 'terminal_failure')),
-                CHECK (screenshot_state IN ('not_requested', 'waiting', 'available', 'unavailable', 'timed_out'))
+                CHECK (state IN ('waiting', 'sealing', 'terminal_failure'))
             );
 
             CREATE TABLE IF NOT EXISTS {BundleOutboxTableName} (
@@ -241,7 +237,6 @@ public static class RunLogSchema
                 content_sha256_hex TEXT NOT NULL,
                 content_digest TEXT NOT NULL,
                 total_bytes INTEGER NOT NULL,
-                has_screenshot INTEGER NOT NULL,
                 sealed_at_ms INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending',
                 attempts INTEGER NOT NULL DEFAULT 0,
@@ -364,27 +359,71 @@ public static class RunLogSchema
         lock (InitializationGate)
         {
             var currentVersion = ReadUserVersion(connection);
-            if (currentVersion > LocalDatabaseSchemaVersion)
-            {
-                throw new InvalidOperationException(
-                    $"Run log schema version {currentVersion} is newer than supported version {LocalDatabaseSchemaVersion}."
-                );
-            }
+            ValidateDatabaseBeforeWrite(connection, transaction: null, currentVersion);
 
             using var transaction = connection.BeginTransaction(deferred: false);
             // Re-read under the write lock: another process may have initialized this DB meanwhile.
             var versionInsideTransaction = ReadUserVersion(connection, transaction);
-            if (
-                versionInsideTransaction != 0
-                && versionInsideTransaction != LocalDatabaseSchemaVersion
-            )
-                throw new InvalidOperationException(
-                    $"Unsupported run log schema version {versionInsideTransaction}."
-                );
+            ValidateDatabaseBeforeWrite(connection, transaction, versionInsideTransaction);
             DropDriftedIndexes(connection, transaction);
             Execute(connection, transaction, BootstrapSql);
             transaction.Commit();
         }
+    }
+
+    private static void ValidateDatabaseBeforeWrite(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        int version
+    )
+    {
+        if (version > LocalDatabaseSchemaVersion)
+        {
+            throw new InvalidOperationException(
+                $"Run log schema version {version} is newer than supported version {LocalDatabaseSchemaVersion}."
+            );
+        }
+
+        if (version != 0 && version != LocalDatabaseSchemaVersion)
+        {
+            throw new InvalidOperationException($"Unsupported run log schema version {version}.");
+        }
+
+        if (version == 0)
+        {
+            if (ReadUserTableNames(connection, transaction).Count > 0)
+            {
+                throw new InvalidOperationException("Unsupported unversioned run log database.");
+            }
+            return;
+        }
+
+        if (!MatchesExpectedTableShapes(connection, transaction))
+        {
+            throw new InvalidOperationException(
+                $"Unsupported run log schema shape for version {version}."
+            );
+        }
+    }
+
+    private static bool MatchesExpectedTableShapes(
+        SqliteConnection connection,
+        SqliteTransaction? transaction
+    )
+    {
+        var expected = ExpectedSchema.Value;
+        var actualTables = ReadUserTableNames(connection, transaction);
+        if (!actualTables.SequenceEqual(expected.TableNames, StringComparer.Ordinal))
+            return false;
+
+        foreach (var tableName in expected.TableNames)
+        {
+            var actualColumns = ReadTableColumns(connection, transaction, tableName);
+            if (!actualColumns.SequenceEqual(expected.TableColumns[tableName]))
+                return false;
+        }
+
+        return true;
     }
 
     // CREATE INDEX IF NOT EXISTS leaves changed definitions alone, and History's INDEXED BY
@@ -398,7 +437,7 @@ public static class RunLogSchema
         foreach (var (name, storedSql) in ReadIndexDefinitions(connection, transaction))
         {
             if (
-                ExpectedIndexDefinitions.Value.TryGetValue(name, out var expectedSql)
+                ExpectedSchema.Value.Indexes.TryGetValue(name, out var expectedSql)
                 && !string.Equals(storedSql, expectedSql, StringComparison.Ordinal)
             )
                 drifted.Add(name);
@@ -408,17 +447,66 @@ public static class RunLogSchema
     }
 
     // SQLite strips IF NOT EXISTS when storing an index definition.
-    private static readonly Lazy<Dictionary<string, string>> ExpectedIndexDefinitions = new(() =>
+    private static readonly Lazy<SchemaDefinition> ExpectedSchema = new(() =>
     {
         using var scratch = new SqliteConnection("Data Source=:memory:");
         scratch.Open();
         using var transaction = scratch.BeginTransaction();
         Execute(scratch, transaction, BootstrapSql);
-        var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
+        var tableNames = ReadUserTableNames(scratch, transaction);
+        var tableColumns = new Dictionary<string, IReadOnlyList<TableColumn>>(
+            StringComparer.Ordinal
+        );
+        foreach (var tableName in tableNames)
+            tableColumns[tableName] = ReadTableColumns(scratch, transaction, tableName);
+        var indexes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, sql) in ReadIndexDefinitions(scratch, transaction))
-            definitions[name] = sql;
-        return definitions;
+            indexes[name] = sql;
+        return new SchemaDefinition(tableNames, tableColumns, indexes);
     });
+
+    private static List<string> ReadUserTableNames(
+        SqliteConnection connection,
+        SqliteTransaction? transaction
+    )
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;";
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+            names.Add(reader.GetString(0));
+        return names;
+    }
+
+    private static List<TableColumn> ReadTableColumns(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string tableName
+    )
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info(\"{tableName}\");";
+        using var reader = command.ExecuteReader();
+        var columns = new List<TableColumn>();
+        while (reader.Read())
+        {
+            columns.Add(
+                new TableColumn(
+                    reader.GetInt32(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetInt64(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.GetInt64(5)
+                )
+            );
+        }
+        return columns;
+    }
 
     private static List<(string Name, string Sql)> ReadIndexDefinitions(
         SqliteConnection connection,
@@ -458,4 +546,19 @@ public static class RunLogSchema
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
+
+    private sealed record SchemaDefinition(
+        IReadOnlyList<string> TableNames,
+        IReadOnlyDictionary<string, IReadOnlyList<TableColumn>> TableColumns,
+        IReadOnlyDictionary<string, string> Indexes
+    );
+
+    private readonly record struct TableColumn(
+        int Cid,
+        string Name,
+        string Type,
+        long NotNull,
+        string? DefaultValue,
+        long PrimaryKey
+    );
 }

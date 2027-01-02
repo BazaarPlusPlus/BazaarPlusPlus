@@ -20,6 +20,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 300,
@@ -35,15 +36,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": null,
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -84,6 +83,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 2,
           "hour": 3,
           "max_health": 350,
@@ -99,15 +99,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": null,
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -318,6 +316,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 3,
           "hour": 2,
           "max_health": 350,
@@ -333,15 +332,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 16,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-bravo",
@@ -352,6 +349,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -367,15 +365,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-charlie",
@@ -386,6 +382,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -401,15 +398,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -688,6 +683,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 3,
           "hour": 2,
           "max_health": 350,
@@ -703,15 +699,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 16,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-bravo",
@@ -722,6 +716,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -737,15 +732,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-charlie",
@@ -756,6 +749,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -771,15 +765,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-delta",
@@ -790,6 +782,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -805,15 +798,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "run_interrupted",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-echo",
@@ -824,6 +815,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -839,15 +831,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -1140,6 +1130,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 3,
           "hour": 2,
           "max_health": 350,
@@ -1155,15 +1146,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 16,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -1174,6 +1163,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 2,
           "hour": 4,
           "max_health": 350,
@@ -1189,15 +1179,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": null,
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-bravo",
@@ -1208,6 +1196,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -1223,15 +1212,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-charlie",
@@ -1242,6 +1229,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -1257,15 +1245,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-delta",
@@ -1276,6 +1262,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -1291,15 +1278,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "run_interrupted",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-echo",
@@ -1310,6 +1295,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -1325,15 +1311,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -1687,6 +1671,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 3,
           "hour": 2,
           "max_health": 350,
@@ -1702,15 +1687,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 16,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -1721,6 +1704,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 2,
           "hour": 4,
           "max_health": 350,
@@ -1736,15 +1720,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-bravo",
@@ -1755,6 +1737,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -1770,15 +1753,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-charlie",
@@ -1789,6 +1770,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -1804,15 +1786,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-delta",
@@ -1823,6 +1803,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -1838,15 +1819,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "run_interrupted",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-echo",
@@ -1857,6 +1836,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -1872,15 +1852,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-foxtrot",
@@ -1891,6 +1869,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -1906,15 +1885,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": null,
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [
@@ -2282,6 +2259,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 2",
           "player_rating": 1420,
+          "player_peak_rating": null,
           "day": 3,
           "hour": 2,
           "max_health": 350,
@@ -2297,15 +2275,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 16,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-alpha:bpp:#1",
@@ -2316,6 +2292,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 2,
           "hour": 4,
           "max_health": 350,
@@ -2331,15 +2308,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-bravo",
@@ -2350,6 +2325,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -2365,15 +2341,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "session_mismatch",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-charlie",
@@ -2384,6 +2358,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -2399,15 +2374,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-delta",
@@ -2418,6 +2391,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -2433,15 +2407,13 @@
           "losses": null,
           "final_player_rank": null,
           "final_player_rating": null,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": null,
           "reason": "run_interrupted",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-echo",
@@ -2452,6 +2424,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 4,
           "hour": 1,
           "max_health": 350,
@@ -2467,15 +2440,13 @@
           "losses": 1,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         },
         {
           "run_id": "run-foxtrot",
@@ -2486,6 +2457,7 @@
           "game_mode": "Ranked",
           "player_rank": "Gold 1",
           "player_rating": 1436,
+          "player_peak_rating": null,
           "day": 1,
           "hour": 0,
           "max_health": 350,
@@ -2501,15 +2473,13 @@
           "losses": 0,
           "final_player_rank": "Gold 1",
           "final_player_rating": 1436,
+          "final_player_peak_rating": null,
           "final_player_rating_delta": 0,
           "reason": "run_state_exit",
           "build_channel": "Online",
           "player_account_id": "account-001",
-          "bundle_screenshot_requested": 1,
           "mod_version": "5.0.0",
-          "upload_policy": "bundle",
-          "player_peak_rating": null,
-          "final_player_peak_rating": null
+          "upload_policy": "bundle"
         }
       ],
       "run_events": [

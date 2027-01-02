@@ -155,9 +155,9 @@ public sealed class ReplayMaintenanceStorageTests
                 writerTransaction,
                 """
                 INSERT INTO bundle_seal_jobs (
-                    run_id, state, screenshot_requested, screenshot_state, input_deadline_at_ms
+                    run_id, state, input_deadline_at_ms
                 ) VALUES (
-                    'job-created-run', 'waiting', 0, 'not_requested', 1735776000000
+                    'job-created-run', 'waiting', 1735776000000
                 );
                 UPDATE bundle_seal_jobs
                 SET state='sealing'
@@ -343,10 +343,10 @@ public sealed class ReplayMaintenanceStorageTests
         command.CommandText = """
             INSERT INTO bundle_outbox (
                 bundle_id, run_id, file_name, content_sha256_hex, content_digest,
-                total_bytes, has_screenshot, sealed_at_ms, status
+                total_bytes, sealed_at_ms, status
             ) VALUES (
                 'bundle-uploaded', $runId, 'uploaded.bundle', $sha, $digest,
-                1, 0, 1735776000000, 'uploaded'
+                1, 1735776000000, 'uploaded'
             );
             """;
         command.Parameters.AddWithValue("$runId", runId);
@@ -363,8 +363,8 @@ public sealed class ReplayMaintenanceStorageTests
         using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO bundle_seal_jobs (
-                run_id, state, screenshot_requested, screenshot_state, input_deadline_at_ms
-            ) VALUES ($runId, $state, 0, 'not_requested', 1735776000000);
+                run_id, state, input_deadline_at_ms
+            ) VALUES ($runId, $state, 1735776000000);
             """;
         command.Parameters.AddWithValue("$runId", runId);
         command.Parameters.AddWithValue("$state", state);

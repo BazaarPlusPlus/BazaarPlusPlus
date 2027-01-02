@@ -13,23 +13,9 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                InsertRun(
-                    connection,
-                    "ranked",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: true
-                );
-                InsertRun(connection, "ptr", "ranked", "Ptr", completed: true, screenshot: false);
-                InsertRun(
-                    connection,
-                    "casual",
-                    "casual",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "ranked", "ranked", "Online", completed: true);
+                InsertRun(connection, "ptr", "ranked", "Ptr", completed: true);
+                InsertRun(connection, "casual", "casual", "Online", completed: true);
                 store.EnsureEligibleJobs(TimeSpan.FromMinutes(2));
 
                 var ids = store.ListWaitingJobs(out _).Select(job => job.RunId).ToList();
@@ -38,10 +24,6 @@ public sealed class BundleQueueStoreTests
                     "Only completed online ranked runs are eligible."
                 );
                 var job = store.ReadJob("ranked")!;
-                Assert(
-                    job.ScreenshotRequested,
-                    "Screenshot request policy must reach the seal job."
-                );
                 Assert(
                     job.InputDeadlineAtUtc == DateTimeOffset.Parse("2026-08-03T05:02:00Z"),
                     "Eligibility should persist the exact convergence deadline."
@@ -115,14 +97,7 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                InsertRun(
-                    connection,
-                    "run-a",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "run-a", "ranked", "Online", completed: true);
                 store.EnsureEligibleJobs(TimeSpan.Zero);
                 var allocation = store.EnsureAllocation("run-a", "bundle-a", 1000);
                 store.PublishOutbox(
@@ -174,14 +149,7 @@ public sealed class BundleQueueStoreTests
                     Now().AddDays(-20),
                     null
                 );
-                InsertRun(
-                    connection,
-                    "run-b",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: true
-                );
+                InsertRun(connection, "run-b", "ranked", "Online", completed: true);
                 Assert(
                     store.FailOutboxAndScheduleReseal("bundle-b", "run-b", "invalid", Now()),
                     "A recreated job is reported only after committing it."
@@ -243,22 +211,8 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                InsertRun(
-                    connection,
-                    "rejected",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
-                InsertRun(
-                    connection,
-                    "expired",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "rejected", "ranked", "Online", completed: true);
+                InsertRun(connection, "expired", "ranked", "Online", completed: true);
                 store.EnsureEligibleJobs(TimeSpan.Zero);
                 foreach (var runId in new[] { "rejected", "expired" })
                 {
@@ -303,14 +257,7 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                InsertRun(
-                    connection,
-                    "retry",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "retry", "ranked", "Online", completed: true);
                 store.EnsureEligibleJobs(TimeSpan.Zero);
                 store.EnsureAllocation("retry", "bundle-retry", 1000);
                 var allocated = store.ReadJob("retry")!;
@@ -444,14 +391,7 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                InsertRun(
-                    connection,
-                    "late",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "late", "ranked", "Online", completed: true);
                 Execute(
                     connection,
                     "UPDATE runs SET ended_at_ms = $endedAt WHERE run_id = 'late';",
@@ -462,14 +402,7 @@ public sealed class BundleQueueStoreTests
                 );
                 foreach (var runId in new[] { "reseal-utc", "reseal-offset" })
                 {
-                    InsertRun(
-                        connection,
-                        runId,
-                        "ranked",
-                        "Online",
-                        completed: true,
-                        screenshot: false
-                    );
+                    InsertRun(connection, runId, "ranked", "Online", completed: true);
                     InsertOutbox(
                         connection,
                         "bundle-" + runId,
@@ -523,15 +456,8 @@ public sealed class BundleQueueStoreTests
         WithStore(
             (store, connection) =>
             {
-                foreach (var id in new[] { "healthy", "bad-deadline", "bad-retry", "bad-state" })
-                    InsertRun(
-                        connection,
-                        id,
-                        "ranked",
-                        "Online",
-                        completed: true,
-                        screenshot: false
-                    );
+                foreach (var id in new[] { "healthy", "bad-deadline", "bad-retry", "bad-attempts" })
+                    InsertRun(connection, id, "ranked", "Online", completed: true);
                 store.EnsureEligibleJobs(TimeSpan.FromMinutes(2));
                 Execute(
                     connection,
@@ -541,22 +467,20 @@ public sealed class BundleQueueStoreTests
                     connection,
                     "UPDATE bundle_seal_jobs SET last_attempt_at_ms=9223372036854775807 WHERE run_id='bad-retry';"
                 );
-                Execute(connection, "PRAGMA ignore_check_constraints=ON;");
                 Execute(
                     connection,
-                    "UPDATE bundle_seal_jobs SET screenshot_state='future_state' WHERE run_id='bad-state';"
+                    "UPDATE bundle_seal_jobs SET attempts=9223372036854775807 WHERE run_id='bad-attempts';"
                 );
-                Execute(connection, "PRAGMA ignore_check_constraints=OFF;");
                 Execute(
                     connection,
-                    "INSERT INTO bundle_seal_jobs(run_id,screenshot_requested,screenshot_state,input_deadline_at_ms) VALUES(NULL,0,'not_requested',0);"
+                    "INSERT INTO bundle_seal_jobs(run_id,input_deadline_at_ms) VALUES(NULL,0);"
                 );
                 var healthy = store.ListWaitingJobs(out var failures);
                 Assert(
                     failures
                         .Select(failure => failure.RunId)
                         .OrderBy(id => id)
-                        .SequenceEqual([null, "bad-deadline", "bad-retry", "bad-state"]),
+                        .SequenceEqual([null, "bad-attempts", "bad-deadline", "bad-retry"]),
                     "Every malformed row must be reported, including a missing Run identity."
                 );
                 Assert(
@@ -564,9 +488,12 @@ public sealed class BundleQueueStoreTests
                         failure.Exception.InnerException is ArgumentOutOfRangeException
                     ) == 2
                         && failures.Count(failure =>
+                            failure.Exception.InnerException is OverflowException
+                        ) == 1
+                        && failures.Count(failure =>
                             failure.Exception.InnerException is InvalidDataException
-                        ) == 2,
-                    "The original timestamp parse error must be retained."
+                        ) == 1,
+                    "The original timestamp and integer parse errors must be retained."
                 );
                 Assert(
                     healthy.Select(job => job.RunId).SequenceEqual(["healthy"]),
@@ -581,16 +508,9 @@ public sealed class BundleQueueStoreTests
                 );
                 Execute(
                     connection,
-                    "UPDATE bundle_seal_jobs SET input_deadline_at_ms=0,last_attempt_at_ms=NULL,screenshot_state='not_requested';"
+                    "UPDATE bundle_seal_jobs SET input_deadline_at_ms=0,last_attempt_at_ms=NULL,attempts=0;"
                 );
-                InsertRun(
-                    connection,
-                    "repaired-id",
-                    "ranked",
-                    "Online",
-                    completed: true,
-                    screenshot: false
-                );
+                InsertRun(connection, "repaired-id", "ranked", "Online", completed: true);
                 Execute(
                     connection,
                     "UPDATE bundle_seal_jobs SET run_id='repaired-id' WHERE run_id IS NULL;"
@@ -643,19 +563,17 @@ public sealed class BundleQueueStoreTests
         string runId,
         string mode,
         string channel,
-        bool completed,
-        bool screenshot
+        bool completed
     )
     {
         Execute(
             connection,
-            "INSERT INTO runs (run_id, started_at_ms, last_seen_at_ms, ended_at_ms, status, hero, game_mode, build_channel, bundle_screenshot_requested) VALUES ($runId, $now, $now, $now, $status, 'Vanessa', $mode, $channel, $screenshot);",
+            "INSERT INTO runs (run_id, started_at_ms, last_seen_at_ms, ended_at_ms, status, hero, game_mode, build_channel) VALUES ($runId, $now, $now, $now, $status, 'Vanessa', $mode, $channel);",
             ("$runId", runId),
             ("$now", DateTimeOffset.Parse("2026-08-03T05:00:00Z").ToUnixTimeMilliseconds()),
             ("$status", completed ? "completed" : "active"),
             ("$mode", mode),
-            ("$channel", channel),
-            ("$screenshot", screenshot ? 1 : 0)
+            ("$channel", channel)
         );
     }
 
@@ -671,7 +589,7 @@ public sealed class BundleQueueStoreTests
     {
         Execute(
             connection,
-            "INSERT INTO bundle_outbox (bundle_id, run_id, file_name, content_sha256_hex, content_digest, total_bytes, has_screenshot, sealed_at_ms, status, next_attempt_at_ms, failed_at_ms) VALUES ($bundleId, $runId, $fileName, 'sha', 'digest', 10, 0, $sealedAt, $status, $sealedAt, $failedAt);",
+            "INSERT INTO bundle_outbox (bundle_id, run_id, file_name, content_sha256_hex, content_digest, total_bytes, sealed_at_ms, status, next_attempt_at_ms, failed_at_ms) VALUES ($bundleId, $runId, $fileName, 'sha', 'digest', 10, $sealedAt, $status, $sealedAt, $failedAt);",
             ("$bundleId", bundleId),
             ("$runId", runId),
             ("$fileName", fileName),
@@ -686,7 +604,7 @@ public sealed class BundleQueueStoreTests
         string runId,
         string fileName,
         long sealedBytes
-    ) => new(bundleId, runId, fileName, "sha", "digest", sealedBytes, false);
+    ) => new(bundleId, runId, fileName, "sha", "digest", sealedBytes);
 
     private static DateTimeOffset Now() => DateTimeOffset.Parse("2026-08-03T06:00:00Z");
 
