@@ -238,7 +238,7 @@ internal sealed class TouchGhostLobbyNoticePill : IDisposable
     private const int CanvasSortingOrder = 148;
 
     private readonly TouchGhostLobbyNoticeSource _source;
-    private readonly Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> _readAnchor;
+    private readonly Func<string, TouchShortcutAnchor?> _readAnchor;
     private readonly Func<TouchHudIcons> _readIcons;
     private readonly Func<bool> _isLatencyPopoverOpen;
 
@@ -266,7 +266,7 @@ internal sealed class TouchGhostLobbyNoticePill : IDisposable
 
     public TouchGhostLobbyNoticePill(
         TouchGhostLobbyNoticeSource source,
-        Func<string, (TouchRect Gear, bool InRun, int ShortcutCount)?> readAnchor,
+        Func<string, TouchShortcutAnchor?> readAnchor,
         Func<TouchHudIcons> readIcons,
         Func<bool> isLatencyPopoverOpen
     )

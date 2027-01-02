@@ -24,7 +24,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private const float ReferenceHeight = 1080f;
     private const float AnchorPollInterval = 0.5f;
     private const float MinCanvasWidth = 250f;
-    private const float PopoverWidth = 228f;
     private const int CanvasSortingOrder = 149;
 
     private static DesktopNetworkLatencyHud? _current;
@@ -34,7 +33,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private Func<DesktopOverlayPanels?>? _overlayPanels;
 
     private NativeGameTypography.OwnedTextPreparation? _uiTypography;
-    private NativeGameTypography.OwnedTextPreparation? _headingTypography;
     private NetworkLatencySignalSet _signals;
 
     private GameObject? _canvasObject;
@@ -42,13 +40,17 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private RectTransform? _visualRect;
     private CanvasGroup? _visualGroup;
     private RectTransform? _hitRect;
+    private Image? _signalHalo;
     private Image? _signalTrack;
     private Image? _signalLit;
 
     private RectTransform? _popoverRoot;
+    private RectTransform? _headerIconRect;
     private Image? _headerTrack;
     private Image? _headerLit;
+    private RectTransform? _titleRect;
     private TextMeshProUGUI? _headerTitle;
+    private RectTransform? _tipRect;
     private TextMeshProUGUI? _tipLabel;
     private RectTransform? _dividerRect;
     private RectTransform? _pingRowRoot;
@@ -76,6 +78,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private int _screenshotSuppressionCount;
     private bool _shown;
     private bool _popoverOpen;
+    private bool _popoverFits = true;
+    private int _headerFallbackCount = -1;
     private bool _hoveringBadge;
     private float _hoverOpenAt;
     private float _hoverCloseAt;
@@ -227,6 +231,14 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             reachability: UnityWebRequestPingHandle.ReadNetworkReachability()
         );
 
+        if (_headerTitle?.font is { } headerFont)
+        {
+            var fallbackCount = headerFont.fallbackFontAssetTable?.Count ?? 0;
+            if (_headerFallbackCount >= 0 && fallbackCount != _headerFallbackCount)
+                _scheduler.InvalidateDisplay();
+            _headerFallbackCount = fallbackCount;
+        }
+
         var lang = L.CurrentLanguageCode;
         var mode = L.CurrentMode;
         if (_scheduler.ShouldRender(lang, mode, out var nowUtc))
@@ -299,11 +311,6 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             NativeGameTypography.PrepareOwnedText(out _uiTypography)
                 != NativeGameTypography.Outcome.Ready
             || _uiTypography == null
-            || NativeGameTypography.PrepareOwnedText(
-                NativeGameTypography.OwnedTextRole.Heading,
-                out _headingTypography
-            ) != NativeGameTypography.Outcome.Ready
-            || _headingTypography == null
         )
             return false;
 
@@ -333,7 +340,7 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _visualGroup.blocksRaycasts = false;
         _visualGroup.interactable = false;
 
-        (_signalTrack, _signalLit) = BuildSignalIcon(_visualRect, includeHalo: true);
+        (_signalHalo, _signalTrack, _signalLit) = BuildSignalIcon(_visualRect, includeHalo: true);
 
         _hitRect = CreateTopLeftRect("HoverBounds", _canvasObject.transform);
 
@@ -349,77 +356,98 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         group.interactable = false;
 
         AddKitLayer(_popoverRoot, "Ground", DesktopKitArt.Ground, InGameTheme.Dialog, Color.white);
-        AddKitLayer(
-            _popoverRoot,
-            "Edge",
-            DesktopKitArt.Edge,
-            InGameTheme.RuleStrong,
-            InGameTheme.RuleStrong
+        AddKitLayer(_popoverRoot, "Edge", DesktopKitArt.Edge, InGameTheme.RuleStrong, Color.white);
+
+        _popoverRoot.sizeDelta = new Vector2(NetworkLatencyCardLayout.MinCardWidth, 112f);
+
+        _headerIconRect = CreateTopLeftRect("HeaderSignal", _popoverRoot);
+        _headerIconRect.sizeDelta = new Vector2(
+            NetworkLatencyCardLayout.HeaderIconUnits,
+            NetworkLatencyCardLayout.HeaderIconUnits
+        );
+        (_, _headerTrack, _headerLit) = BuildSignalIcon(_headerIconRect, includeHalo: false);
+
+        _titleRect = CreateTopLeftRect("Title", _popoverRoot);
+        _headerTitle = CreatePopoverText(
+            _titleRect,
+            _uiTypography!,
+            InGameSizes.TextBody,
+            InGameTheme.Ink,
+            wrap: true
         );
 
-        const float padX = 16f;
-        const float padTop = 13f;
-
-        _popoverRoot.sizeDelta = new Vector2(PopoverWidth, 106f);
-
-        var headerIcon = CreateTopLeftRect("HeaderSignal", _popoverRoot);
-        headerIcon.anchoredPosition = new Vector2(padX - 2f, -(padTop + 2f));
-        headerIcon.sizeDelta = new Vector2(18f, 18f);
-        (_headerTrack, _headerLit) = BuildSignalIcon(headerIcon, includeHalo: false);
-
-        var titleRect = CreateTopLeftRect("Title", _popoverRoot);
-        titleRect.anchoredPosition = new Vector2(38f, -(padTop - 2f));
-        titleRect.sizeDelta = new Vector2(PopoverWidth - 38f - padX, 26f);
-        _headerTitle = CreatePopoverText(titleRect, _headingTypography!, 16f, InGameTheme.Ink);
-
-        var tipRect = CreateTopLeftRect("Tip", _popoverRoot);
-        tipRect.anchoredPosition = new Vector2(38f, -(padTop + 22f));
-        tipRect.sizeDelta = new Vector2(PopoverWidth - 38f - padX, 20f);
-        _tipLabel = CreatePopoverText(tipRect, _uiTypography!, 12f, InGameTheme.InkSoft);
+        _tipRect = CreateTopLeftRect("Tip", _popoverRoot);
+        _tipLabel = CreatePopoverText(
+            _tipRect,
+            _uiTypography!,
+            InGameSizes.TextCaption,
+            InGameTheme.InkSoft,
+            wrap: true
+        );
 
         _dividerRect = CreateTopLeftRect("Divider", _popoverRoot);
-        _dividerRect.anchoredPosition = new Vector2(padX, -44f);
-        _dividerRect.sizeDelta = new Vector2(PopoverWidth - 2f * padX, 1f);
         var divImage = _dividerRect.gameObject.AddComponent<Image>();
-        divImage.color = InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.32f);
+        divImage.color = InGameTheme.WithAlpha(InGameTheme.RuleStrong, 0.36f);
         divImage.raycastTarget = false;
 
-        var rowWidth = PopoverWidth - 2f * padX;
-
         _pingRowRoot = CreateTopLeftRect("PingRow", _popoverRoot);
-        _pingRowRoot.anchoredPosition = new Vector2(padX, -51f);
-        _pingRowRoot.sizeDelta = new Vector2(rowWidth, 23f);
 
         var pingLabelRect = CreateTopLeftRect("Label", _pingRowRoot);
-        pingLabelRect.sizeDelta = new Vector2(64f, 23f);
-        _pingLabel = CreatePopoverText(pingLabelRect, _uiTypography!, 13f, InGameTheme.InkMuted);
+        _pingLabel = CreatePopoverText(
+            pingLabelRect,
+            _uiTypography!,
+            InGameSizes.TextMeta,
+            InGameTheme.InkMuted
+        );
 
-        var pingUnitRect = CreateRightAnchorRect("Unit", _pingRowRoot);
-        pingUnitRect.sizeDelta = new Vector2(36f, 23f);
-        _pingUnit = CreatePopoverText(pingUnitRect, _uiTypography!, 11.5f, InGameTheme.InkMuted);
+        var pingUnitRect = CreateTopRightAnchorRect("Unit", _pingRowRoot);
+        _pingUnit = CreatePopoverText(
+            pingUnitRect,
+            _uiTypography!,
+            InGameSizes.TextCaption,
+            InGameTheme.InkMuted
+        );
         _pingUnit.alignment = TextAlignmentOptions.MidlineRight;
+        _pingUnit.overflowMode = TextOverflowModes.Overflow;
 
-        var pingNumRect = CreateRightAnchorRect("Value", _pingRowRoot);
-        pingNumRect.sizeDelta = new Vector2(110f, 23f);
-        _pingNum = CreatePopoverText(pingNumRect, _uiTypography!, 13.5f, InGameTheme.Ink);
+        var pingNumRect = CreateTopRightAnchorRect("Value", _pingRowRoot);
+        _pingNum = CreatePopoverText(
+            pingNumRect,
+            _uiTypography!,
+            InGameSizes.TextMeta,
+            InGameTheme.Ink,
+            wrap: true
+        );
         _pingNum.alignment = TextAlignmentOptions.MidlineRight;
 
         _nodeRowRoot = CreateTopLeftRect("NodeRow", _popoverRoot);
-        _nodeRowRoot.anchoredPosition = new Vector2(padX, -74f);
-        _nodeRowRoot.sizeDelta = new Vector2(rowWidth, 23f);
 
         var nodeLabelRect = CreateTopLeftRect("Label", _nodeRowRoot);
-        nodeLabelRect.sizeDelta = new Vector2(64f, 23f);
-        _nodeLabel = CreatePopoverText(nodeLabelRect, _uiTypography!, 13f, InGameTheme.InkMuted);
+        _nodeLabel = CreatePopoverText(
+            nodeLabelRect,
+            _uiTypography!,
+            InGameSizes.TextMeta,
+            InGameTheme.InkMuted
+        );
 
-        var nodeCodeRect = CreateRightAnchorRect("Code", _nodeRowRoot);
-        nodeCodeRect.sizeDelta = new Vector2(56f, 23f);
-        _nodeCode = CreatePopoverText(nodeCodeRect, _uiTypography!, 11.5f, InGameTheme.InkMuted);
+        var nodeCodeRect = CreateTopRightAnchorRect("Code", _nodeRowRoot);
+        _nodeCode = CreatePopoverText(
+            nodeCodeRect,
+            _uiTypography!,
+            InGameSizes.TextCaption,
+            InGameTheme.InkMuted
+        );
         _nodeCode.alignment = TextAlignmentOptions.MidlineRight;
+        _nodeCode.overflowMode = TextOverflowModes.Overflow;
 
-        var nodeCityRect = CreateRightAnchorRect("City", _nodeRowRoot);
-        nodeCityRect.sizeDelta = new Vector2(126f, 23f);
-        _nodeCity = CreatePopoverText(nodeCityRect, _uiTypography!, 13f, InGameTheme.InkSoft);
+        var nodeCityRect = CreateTopRightAnchorRect("City", _nodeRowRoot);
+        _nodeCity = CreatePopoverText(
+            nodeCityRect,
+            _uiTypography!,
+            InGameSizes.TextMeta,
+            InGameTheme.Ink,
+            wrap: true
+        );
         _nodeCity.alignment = TextAlignmentOptions.MidlineRight;
 
         _popoverRoot.gameObject.SetActive(false);
@@ -531,8 +559,15 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         var maxPopLeft = Math.Max(10f, _canvasWidth - popSize.x - 10f);
         var maxPopTop = Math.Max(10f, ReferenceHeight - popSize.y - 10f);
         var popLeft = Math.Clamp(_rightEdge - popSize.x, 10f, maxPopLeft);
-        var popTop = Math.Clamp(_visualBottom + 10f, 10f, maxPopTop);
+        var prefTop = _visualBottom + 10f;
+        _popoverFits =
+            popSize.x <= _canvasWidth - 20f + 0.5f
+            && prefTop + popSize.y <= ReferenceHeight - 10f + 0.5f;
+        var popTop = Math.Clamp(prefTop, 10f, maxPopTop);
         _popoverRoot.anchoredPosition = new Vector2(popLeft, -popTop);
+        var shouldShow = _popoverOpen && _popoverFits;
+        if (_popoverRoot.gameObject.activeSelf != shouldShow)
+            _popoverRoot.gameObject.SetActive(shouldShow);
     }
 
     private void SetVisible(bool visible)
@@ -556,8 +591,14 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
     private void SetPopoverOpen(bool open)
     {
         _popoverOpen = open;
-        if (_popoverRoot != null && _popoverRoot.gameObject.activeSelf != open)
-            _popoverRoot.gameObject.SetActive(open);
+        if (_popoverRoot != null)
+        {
+            var shouldShow = open && _popoverFits;
+            if (_popoverRoot.gameObject.activeSelf != shouldShow)
+                _popoverRoot.gameObject.SetActive(shouldShow);
+            if (open)
+                _scheduler?.InvalidateDisplay();
+        }
     }
 
     private void RenderContent(
@@ -577,11 +618,21 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
                 : inline.IsStale ? 0.60f
                 : 1f;
 
-        ApplySignalColors(_signalTrack, _signalLit, inline.LitBars, inline.Tier, isPopover: false);
+        ApplySignalColors(
+            _signalHalo,
+            _signalTrack,
+            _signalLit,
+            inline.LitBars,
+            inline.Tier,
+            isPopover: false
+        );
 
         if (
             _popoverRoot == null
+            || _headerIconRect == null
+            || _titleRect == null
             || _headerTitle == null
+            || _tipRect == null
             || _tipLabel == null
             || _dividerRect == null
             || _pingRowRoot == null
@@ -597,6 +648,7 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
 
         var pop = NetworkLatencyFormatting.FormatPopover(snapshot, lang, mode);
         ApplySignalColors(
+            halo: null,
             _headerTrack!,
             _headerLit!,
             pop.HeaderLitBars,
@@ -608,91 +660,244 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
 
         var hasTip = !string.IsNullOrEmpty(pop.Tip);
         _tipLabel.gameObject.SetActive(hasTip);
-        if (hasTip)
-            _tipLabel.text = pop.Tip!;
-
-        var dividerY = hasTip ? 62f : 44f;
-        var cardHeight = hasTip ? 124f : 106f;
-        _dividerRect.anchoredPosition = new Vector2(16f, -dividerY);
-        _pingRowRoot.anchoredPosition = new Vector2(16f, -(dividerY + 7f));
-        _nodeRowRoot.anchoredPosition = new Vector2(16f, -(dividerY + 30f));
-        _popoverRoot.sizeDelta = new Vector2(PopoverWidth, cardHeight);
-        PositionPopover();
+        _tipLabel.text = hasTip ? pop.Tip! : string.Empty;
 
         _pingLabel.text = pop.PingLabel;
-        if (!string.IsNullOrEmpty(pop.PingFailureText))
+        _nodeLabel.text = pop.NodeLabel;
+
+        var titlePrefW = _headerTitle.GetPreferredValues(pop.Title).x;
+        var tipPrefW = hasTip ? _tipLabel.GetPreferredValues(pop.Tip!).x : 0f;
+        var pingLabelW = _pingLabel.GetPreferredValues(pop.PingLabel).x;
+
+        float unitW = 0f;
+        float pingValueW;
+        var hasPingFailure = !string.IsNullOrEmpty(pop.PingFailureText);
+        var hasPingUnit = !hasPingFailure && !string.IsNullOrEmpty(pop.PingUnitText);
+        var pingPrimaryText = hasPingFailure ? pop.PingFailureText! : pop.PingNumberText;
+        if (hasPingFailure)
+        {
+            pingValueW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+        }
+        else if (hasPingUnit)
+        {
+            unitW = _pingUnit.GetPreferredValues(pop.PingUnitText!).x;
+            var numW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+            pingValueW = numW + NetworkLatencyCardLayout.PingUnitGapUnits + unitW;
+        }
+        else
+        {
+            pingValueW = _pingNum.GetPreferredValues(pingPrimaryText).x;
+        }
+
+        var nodeLabelW = _nodeLabel.GetPreferredValues(pop.NodeLabel).x;
+        var hasCity = !string.IsNullOrEmpty(pop.NodeCity);
+        var hasCode = !string.IsNullOrEmpty(pop.NodeCode);
+        var codeText = hasCity && hasCode ? $"({pop.NodeCode})" : string.Empty;
+        var nodePrimaryText =
+            hasCity ? pop.NodeCity!
+            : hasCode ? pop.NodeCode!
+            : "--";
+        var nodeCityW = _nodeCity.GetPreferredValues(nodePrimaryText).x;
+        var codeW = codeText.Length > 0 ? _nodeCode.GetPreferredValues(codeText).x : 0f;
+
+        var availWidth = Math.Max(160f, _canvasWidth - 20f);
+        var plan = NetworkLatencyCardLayout.ComputeWidth(
+            scale: 1f,
+            availableWidth: availWidth,
+            hasTip: hasTip,
+            titleSingleLineWidth: titlePrefW,
+            tipSingleLineWidth: tipPrefW,
+            pingLabelWidth: pingLabelW,
+            pingValueWidth: pingValueW,
+            nodeLabelWidth: nodeLabelW,
+            nodeCitySingleLineWidth: nodeCityW,
+            nodeCodeWidth: codeW,
+            hasPingUnit: hasPingUnit,
+            hasExplicitTitleBreak: NetworkLatencyCardLayout.ContainsExplicitLineBreak(pop.Title),
+            hasExplicitTipBreak: hasTip
+                && NetworkLatencyCardLayout.ContainsExplicitLineBreak(pop.Tip)
+        );
+
+        _headerTitle.textWrappingMode = TextWrappingModes.Normal;
+        if (hasTip)
+            _tipLabel.textWrappingMode = TextWrappingModes.Normal;
+        _pingNum.textWrappingMode = plan.NeedsPingValueWrap
+            ? TextWrappingModes.Normal
+            : TextWrappingModes.NoWrap;
+        _nodeCity.textWrappingMode = TextWrappingModes.Normal;
+
+        var measuredTitleH = _headerTitle
+            .GetPreferredValues(pop.Title, plan.TitleAvailableWidth, 0f)
+            .y;
+        var measuredTipH = hasTip
+            ? _tipLabel.GetPreferredValues(pop.Tip!, plan.TipAvailableWidth, 0f).y
+            : 0f;
+        var measuredPingH = plan.NeedsPingValueWrap
+            ? _pingNum.GetPreferredValues(pingPrimaryText, plan.PingValueMaxWidth, 0f).y
+            : _pingNum.GetPreferredValues(pingPrimaryText).y;
+        var measuredCityH = _nodeCity
+            .GetPreferredValues(nodePrimaryText, plan.NodeCityAvailableWidth, 0f)
+            .y;
+        var measuredCodeH = codeText.Length > 0 ? _nodeCode.GetPreferredValues(codeText).y : 0f;
+
+        var geo = NetworkLatencyCardLayout.ComputeGeometry(
+            plan,
+            scale: 1f,
+            hasTip: hasTip,
+            measuredTitleHeight: measuredTitleH,
+            measuredTipHeight: measuredTipH,
+            measuredPingValueHeight: measuredPingH,
+            measuredNodeCityHeight: measuredCityH,
+            measuredNodeCodeHeight: measuredCodeH
+        );
+
+        _headerIconRect.anchoredPosition = new Vector2(geo.HeaderIconLeft, -geo.HeaderIconTop);
+        _headerIconRect.sizeDelta = new Vector2(geo.HeaderIconSize, geo.HeaderIconSize);
+
+        _headerTitle.alignment = plan.NeedsTitleWrap
+            ? TextAlignmentOptions.TopLeft
+            : TextAlignmentOptions.MidlineLeft;
+        _titleRect.anchoredPosition = new Vector2(geo.TitleLeft, -geo.TitleTop);
+        _titleRect.sizeDelta = new Vector2(geo.TitleWidth, geo.TitleHeight);
+
+        if (hasTip)
+        {
+            _tipLabel.alignment = plan.NeedsTipWrap
+                ? TextAlignmentOptions.TopLeft
+                : TextAlignmentOptions.MidlineLeft;
+            _tipRect.anchoredPosition = new Vector2(geo.TipLeft, -geo.TipTop);
+            _tipRect.sizeDelta = new Vector2(geo.TipWidth, geo.TipHeight);
+        }
+
+        _dividerRect.anchoredPosition = new Vector2(geo.PadX, -geo.DividerTop);
+        _dividerRect.sizeDelta = new Vector2(geo.RowWidth, geo.DividerHeight);
+
+        _pingRowRoot.anchoredPosition = new Vector2(geo.PadX, -geo.PingRowTop);
+        _pingRowRoot.sizeDelta = new Vector2(geo.RowWidth, geo.PingRowHeight);
+        _pingLabel.alignment = plan.NeedsPingValueWrap
+            ? TextAlignmentOptions.TopLeft
+            : TextAlignmentOptions.MidlineLeft;
+        _pingLabel.rectTransform.sizeDelta = new Vector2(geo.PingLabelWidth, geo.PingRowHeight);
+
+        _nodeRowRoot.anchoredPosition = new Vector2(geo.PadX, -geo.NodeRowTop);
+        _nodeRowRoot.sizeDelta = new Vector2(geo.RowWidth, geo.NodeRowHeight);
+        _nodeLabel.alignment =
+            plan.StackNodeCode || plan.NeedsNodeCityWrap
+                ? TextAlignmentOptions.TopLeft
+                : TextAlignmentOptions.MidlineLeft;
+        _nodeLabel.rectTransform.sizeDelta = new Vector2(geo.NodeLabelWidth, geo.NodeRowHeight);
+
+        _popoverRoot.sizeDelta = new Vector2(geo.CardWidth, geo.CardHeight);
+        PositionPopover();
+
+        if (hasPingFailure)
         {
             _pingUnit.gameObject.SetActive(false);
-            _pingNum.text = pop.PingFailureText!;
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = InGameTheme.Failure;
+            _pingNum.textWrappingMode = plan.NeedsPingValueWrap
+                ? TextWrappingModes.Normal
+                : TextWrappingModes.NoWrap;
+            _pingNum.overflowMode = TextOverflowModes.Overflow;
+            _pingNum.alignment = plan.NeedsPingValueWrap
+                ? TextAlignmentOptions.TopRight
+                : TextAlignmentOptions.MidlineRight;
+            _pingNum.rectTransform.sizeDelta = new Vector2(
+                geo.PingValueMaxWidth,
+                geo.PingRowHeight
+            );
             _pingNum.rectTransform.anchoredPosition = Vector2.zero;
         }
-        else if (!string.IsNullOrEmpty(pop.PingUnitText))
+        else if (hasPingUnit)
         {
             _pingUnit.gameObject.SetActive(true);
-            _pingUnit.text = pop.PingUnitText;
-            _pingUnit.rectTransform.anchoredPosition = new Vector2(0f, -0.5f);
-            var unitW = _pingUnit.GetPreferredValues(pop.PingUnitText).x;
-            _pingNum.text = pop.PingNumberText;
+            _pingUnit.text = pop.PingUnitText!;
+            _pingUnit.alignment = TextAlignmentOptions.MidlineRight;
+            _pingUnit.rectTransform.sizeDelta = new Vector2(unitW + 4f, geo.PingRowHeight);
+            _pingUnit.rectTransform.anchoredPosition = Vector2.zero;
+
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = PopoverTierColorFor(pop.HeaderTier);
-            _pingNum.rectTransform.anchoredPosition = new Vector2(-(unitW + 2.5f), 0f);
+            _pingNum.textWrappingMode = TextWrappingModes.NoWrap;
+            _pingNum.overflowMode = TextOverflowModes.Ellipsis;
+            _pingNum.alignment = TextAlignmentOptions.MidlineRight;
+            var numAvail = Math.Max(16f, geo.PingValueMaxWidth - unitW - geo.PingUnitGap);
+            _pingNum.rectTransform.sizeDelta = new Vector2(numAvail, geo.PingRowHeight);
+            _pingNum.rectTransform.anchoredPosition = new Vector2(-(unitW + geo.PingUnitGap), 0f);
         }
         else
         {
             _pingUnit.gameObject.SetActive(false);
-            _pingNum.text = pop.PingNumberText;
+            _pingNum.text = pingPrimaryText;
             _pingNum.color = InGameTheme.InkMuted;
+            _pingNum.textWrappingMode = TextWrappingModes.NoWrap;
+            _pingNum.overflowMode = TextOverflowModes.Ellipsis;
+            _pingNum.alignment = TextAlignmentOptions.MidlineRight;
+            _pingNum.rectTransform.sizeDelta = new Vector2(
+                geo.PingValueMaxWidth,
+                geo.PingRowHeight
+            );
             _pingNum.rectTransform.anchoredPosition = Vector2.zero;
         }
 
-        _nodeLabel.text = pop.NodeLabel;
-        var maxNodeW = _nodeRowRoot.sizeDelta.x - 66f;
-        if (!string.IsNullOrEmpty(pop.NodeCity))
+        _nodeCity.gameObject.SetActive(true);
+        _nodeCity.text = nodePrimaryText;
+        _nodeCity.color = hasCity || hasCode ? InGameTheme.Ink : InGameTheme.InkMuted;
+        _nodeCity.textWrappingMode = TextWrappingModes.Normal;
+        _nodeCity.overflowMode = TextOverflowModes.Overflow;
+
+        if (codeText.Length > 0)
         {
-            var codeW = 0f;
-            if (!string.IsNullOrEmpty(pop.NodeCode))
+            _nodeCode.gameObject.SetActive(true);
+            _nodeCode.text = codeText;
+            if (geo.StackNodeCode)
             {
-                var codeText = $"({pop.NodeCode})";
-                _nodeCode.gameObject.SetActive(true);
-                _nodeCode.text = codeText;
-                codeW = _nodeCode.GetPreferredValues(codeText).x;
-                _nodeCode.rectTransform.sizeDelta = new Vector2(codeW + 4f, 23f);
-                _nodeCode.rectTransform.anchoredPosition = new Vector2(0f, -0.5f);
+                _nodeCity.alignment = TextAlignmentOptions.TopRight;
+                _nodeCity.rectTransform.sizeDelta = new Vector2(
+                    geo.NodeCityWidth,
+                    geo.NodeCityHeight
+                );
+                _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
+
+                _nodeCode.alignment = TextAlignmentOptions.TopRight;
+                _nodeCode.rectTransform.sizeDelta = new Vector2(
+                    Math.Min(geo.NodeValueMaxWidth, codeW + 4f),
+                    geo.NodeCodeHeight
+                );
+                _nodeCode.rectTransform.anchoredPosition = new Vector2(0f, -geo.NodeCodeTopOffset);
             }
             else
             {
-                _nodeCode.gameObject.SetActive(false);
-            }
+                _nodeCode.alignment = TextAlignmentOptions.MidlineRight;
+                _nodeCode.rectTransform.sizeDelta = new Vector2(codeW + 4f, geo.NodeRowHeight);
+                _nodeCode.rectTransform.anchoredPosition = Vector2.zero;
 
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = pop.NodeCity!;
-            _nodeCity.color = InGameTheme.InkSoft;
-            var cityOffset = codeW > 0f ? codeW + 3.5f : 0f;
-            var cityMax = Math.Max(40f, maxNodeW - cityOffset);
-            _nodeCity.rectTransform.sizeDelta = new Vector2(cityMax, 23f);
-            _nodeCity.rectTransform.anchoredPosition = new Vector2(-cityOffset, 0f);
-        }
-        else if (!string.IsNullOrEmpty(pop.NodeCode))
-        {
-            _nodeCode.gameObject.SetActive(false);
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = pop.NodeCode!;
-            _nodeCity.color = InGameTheme.InkSoft;
-            _nodeCity.rectTransform.sizeDelta = new Vector2(maxNodeW, 23f);
-            _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
+                _nodeCity.alignment = plan.NeedsNodeCityWrap
+                    ? TextAlignmentOptions.TopRight
+                    : TextAlignmentOptions.MidlineRight;
+                _nodeCity.rectTransform.sizeDelta = new Vector2(
+                    geo.NodeCityWidth,
+                    geo.NodeRowHeight
+                );
+                _nodeCity.rectTransform.anchoredPosition = new Vector2(
+                    -(codeW + geo.NodeCodeGap),
+                    0f
+                );
+            }
         }
         else
         {
             _nodeCode.gameObject.SetActive(false);
-            _nodeCity.gameObject.SetActive(true);
-            _nodeCity.text = "--";
-            _nodeCity.color = InGameTheme.InkMuted;
-            _nodeCity.rectTransform.sizeDelta = new Vector2(maxNodeW, 23f);
+            _nodeCity.alignment = plan.NeedsNodeCityWrap
+                ? TextAlignmentOptions.TopRight
+                : TextAlignmentOptions.MidlineRight;
+            _nodeCity.rectTransform.sizeDelta = new Vector2(geo.NodeCityWidth, geo.NodeRowHeight);
             _nodeCity.rectTransform.anchoredPosition = Vector2.zero;
         }
     }
 
     private void ApplySignalColors(
+        Image? halo,
         Image track,
         Image lit,
         int bars,
@@ -700,11 +905,26 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         bool isPopover
     )
     {
-        track.color =
-            tier == NetworkLatencyTier.Error
-                ? InGameTheme.WithAlpha(InGameTheme.Failure, isPopover ? 0.40f : 0.42f)
-            : isPopover ? InGameTheme.WithAlpha(InGameTheme.Ink, 0.22f)
-            : InGameTheme.WithAlpha(InGameTheme.NeutralInk, 0.34f);
+        var isError = tier == NetworkLatencyTier.Error;
+        if (halo != null)
+        {
+            halo.sprite = isError ? _signals.ErrorHalo : _signals.Halo;
+            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.90f);
+        }
+
+        track.sprite = isError ? _signals.ErrorTrack : _signals.Track;
+        track.enabled = isError || bars < 3;
+        track.color = isPopover
+            ? InGameTheme.WithAlpha(InGameTheme.Ink, isError ? 0.28f : 0.24f)
+            : InGameTheme.WithAlpha(InGameTheme.NeutralInk, isError ? 0.38f : 0.34f);
+
+        if (isError)
+        {
+            lit.enabled = true;
+            lit.sprite = _signals.ErrorMark;
+            lit.color = InGameTheme.Failure;
+            return;
+        }
 
         var litSprite = _signals.LitFor(bars);
         if (litSprite != null)
@@ -725,12 +945,16 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         }
     }
 
-    private (Image Track, Image Lit) BuildSignalIcon(RectTransform parent, bool includeHalo)
+    private (Image? Halo, Image Track, Image Lit) BuildSignalIcon(
+        RectTransform parent,
+        bool includeHalo
+    )
     {
+        Image? halo = null;
         if (includeHalo)
         {
-            var halo = CreateFillImage("Halo", parent, _signals.Halo);
-            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.65f);
+            halo = CreateFillImage("Halo", parent, _signals.Halo);
+            halo.color = InGameTheme.WithAlpha(InGameTheme.Outline, 0.90f);
         }
 
         var track = CreateFillImage("Track", parent, _signals.Track);
@@ -740,7 +964,7 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         lit.color = InGameTheme.Success;
         lit.enabled = false;
 
-        return (track, lit);
+        return (halo, track, lit);
     }
 
     private static Image CreateFillImage(string name, RectTransform parent, Sprite sprite)
@@ -762,7 +986,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         RectTransform rect,
         NativeGameTypography.OwnedTextPreparation typography,
         float fontSize,
-        Color color
+        Color color,
+        bool wrap = false
     )
     {
         var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
@@ -770,8 +995,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         text.fontStyle = FontStyles.Normal;
         text.fontSize = fontSize;
         text.alignment = TextAlignmentOptions.MidlineLeft;
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+        text.overflowMode = wrap ? TextOverflowModes.Overflow : TextOverflowModes.Ellipsis;
         text.richText = false;
         text.raycastTarget = false;
         text.color = color;
@@ -797,13 +1022,14 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         return rect;
     }
 
-    private static RectTransform CreateRightAnchorRect(string name, Transform parent)
+    private static RectTransform CreateTopRightAnchorRect(string name, Transform parent)
     {
         var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
         rect.SetParent(parent, false);
-        rect.anchorMin = new Vector2(1f, 0.5f);
-        rect.anchorMax = new Vector2(1f, 0.5f);
-        rect.pivot = new Vector2(1f, 0.5f);
+        rect.anchorMin = new Vector2(1f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(1f, 1f);
+        rect.anchoredPosition = Vector2.zero;
         return rect;
     }
 
@@ -849,12 +1075,16 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _visualRect = null;
         _visualGroup = null;
         _hitRect = null;
+        _signalHalo = null;
         _signalTrack = null;
         _signalLit = null;
         _popoverRoot = null;
+        _headerIconRect = null;
         _headerTrack = null;
         _headerLit = null;
+        _titleRect = null;
         _headerTitle = null;
+        _tipRect = null;
         _tipLabel = null;
         _dividerRect = null;
         _pingRowRoot = null;
@@ -866,9 +1096,10 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _nodeCity = null;
         _nodeCode = null;
         _uiTypography = null;
-        _headingTypography = null;
         _shown = false;
         _popoverOpen = false;
+        _popoverFits = true;
+        _headerFallbackCount = -1;
         _hoveringBadge = false;
         _hoverOpenAt = 0f;
         _hoverCloseAt = 0f;
