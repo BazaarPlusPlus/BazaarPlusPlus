@@ -193,7 +193,7 @@
       "id": "C1-history-database",
       "name": "History SQLite schema and compatibility",
       "tier": "C1",
-      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v6.schema.sql",
+      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v7.schema.sql",
       "consumers": ["installer", "android", "mod"],
       "schemaPaths": [
         "bazaarplusplus-installer/src-tauri/history-database-compatibility.json"

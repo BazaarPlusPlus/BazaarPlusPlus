@@ -33,7 +33,6 @@ public sealed class RunLoggingModule : IBppFeature
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Func<TimeSpan, Action, IDisposable> _scheduleDeferredCompletion;
     private readonly Func<string?> _playerAccountIdResolver;
-    private readonly Func<bool> _bundleScreenshotRequestedResolver;
     private readonly Func<string?> _modVersionResolver;
     private readonly Func<string?> _gameDataEtagResolver;
     private readonly Func<Action, IDisposable>? _subscribeRankRefreshed;
@@ -73,7 +72,6 @@ public sealed class RunLoggingModule : IBppFeature
         string? databasePath = null,
         Func<TimeSpan, Action, IDisposable>? scheduleDeferredCompletion = null,
         Func<string?>? playerAccountIdResolver = null,
-        Func<bool>? bundleScreenshotRequestedResolver = null,
         Func<string?>? modVersionResolver = null,
         Func<Action, IDisposable>? subscribeRankRefreshed = null,
         Func<string?>? gameDataEtagResolver = null
@@ -94,7 +92,6 @@ public sealed class RunLoggingModule : IBppFeature
         _scheduleDeferredCompletion =
             scheduleDeferredCompletion ?? ScheduleDeferredCompletionWithTimer;
         _playerAccountIdResolver = playerAccountIdResolver ?? (() => null);
-        _bundleScreenshotRequestedResolver = bundleScreenshotRequestedResolver ?? (() => false);
         _modVersionResolver = modVersionResolver ?? (() => null);
         _gameDataEtagResolver = gameDataEtagResolver ?? (() => null);
         _subscribeRankRefreshed = subscribeRankRefreshed;
@@ -596,7 +593,6 @@ public sealed class RunLoggingModule : IBppFeature
 
         var sessionManager = RequireSessionManager();
         request.PlayerAccountId = _playerAccountIdResolver();
-        request.BundleScreenshotRequested = _bundleScreenshotRequestedResolver();
         request.ModVersion = _modVersionResolver();
         var session = sessionManager.EnsureActiveSession(request);
         if (!string.Equals(session.RunId, request.RunId, StringComparison.Ordinal))

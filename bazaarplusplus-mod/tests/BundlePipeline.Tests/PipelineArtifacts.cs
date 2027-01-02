@@ -115,12 +115,12 @@ internal sealed class PipelineArtifacts
                 ["step"] = step,
                 ["bundle_seal_jobs"] = Rows(
                     connection,
-                    "SELECT run_id, state, screenshot_requested, screenshot_state, input_deadline_at_ms, bundle_id, created_at_ms, attempts, last_attempt_at_ms, last_error_code FROM bundle_seal_jobs",
+                    "SELECT run_id, state, input_deadline_at_ms, bundle_id, created_at_ms, attempts, last_attempt_at_ms, last_error_code FROM bundle_seal_jobs",
                     runIds
                 ),
                 ["bundle_outbox"] = Rows(
                     connection,
-                    "SELECT run_id, bundle_id, file_name, content_sha256_hex, content_digest, total_bytes, has_screenshot, sealed_at_ms, status, next_attempt_at_ms, attempts, last_attempt_at_ms, last_error_code, failed_at_ms, uploaded_at_ms, server_outcome FROM bundle_outbox",
+                    "SELECT run_id, bundle_id, file_name, content_sha256_hex, content_digest, total_bytes, sealed_at_ms, status, next_attempt_at_ms, attempts, last_attempt_at_ms, last_error_code, failed_at_ms, uploaded_at_ms, server_outcome FROM bundle_outbox",
                     runIds,
                     bundleOutbox: true
                 ),

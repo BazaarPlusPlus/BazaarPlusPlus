@@ -12,8 +12,7 @@ public sealed class RunLogSchemaColumnShapeTests
         string
     >
     {
-        [1] = "6b01d7570e831f1f",
-        [2] = "31ae0cd91540aae2",
+        [1] = "fbf7996445cc4b7b",
     };
 
     [Fact]

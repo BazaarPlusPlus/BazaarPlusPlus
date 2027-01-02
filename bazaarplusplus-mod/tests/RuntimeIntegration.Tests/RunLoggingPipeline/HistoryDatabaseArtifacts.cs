@@ -13,9 +13,9 @@ using Microsoft.Data.Sqlite;
 // Timestamps stay raw to catch writes that bypass the test clock.
 internal sealed partial class HistoryDatabaseArtifacts
 {
-    private const string SchemaFile = "src/BazaarPlusPlus.Storage/history-database-v6.schema.sql";
+    private const string SchemaFile = "src/BazaarPlusPlus.Storage/history-database-v7.schema.sql";
     private const string RowsFile =
-        "tests/RuntimeIntegration.Tests/RunLoggingPipeline/fixtures/history-database-v6.rows.json";
+        "tests/RuntimeIntegration.Tests/RunLoggingPipeline/fixtures/history-database-v7.rows.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

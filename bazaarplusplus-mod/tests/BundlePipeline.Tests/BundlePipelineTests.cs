@@ -49,7 +49,7 @@ public sealed class BundlePipelineTests : IDisposable
     public void Local_command_row_preserves_nested_64_bit_arguments()
     {
         var store = new RunLogStore(new TestPaths(_root));
-        CreateRun(store, "r", 0, false);
+        CreateRun(store, "r", 0);
         store.AppendEvent(
             "r",
             new RunLogEvent
@@ -105,7 +105,7 @@ public sealed class BundlePipelineTests : IDisposable
 
         RoutingKeepsPveOutOfPersistence(database);
 
-        CreateRun(store, "run-seal-001", minute: 0, screenshotRequested: false);
+        CreateRun(store, "run-seal-001", minute: 0);
         store.AppendEvent(
             "run-seal-001",
             new RunLogEvent
@@ -212,7 +212,7 @@ public sealed class BundlePipelineTests : IDisposable
         );
         artifacts.RecordQueue("run-only", database, "run-seal-001");
 
-        CreateRun(store, "run-screenshot", minute: 60, screenshotRequested: true);
+        CreateRun(store, "run-screenshot", minute: 60);
         var capturedAtUtc = PipelineInputs.Base.AddMinutes(61).AddSeconds(50);
         var relativeImage = "2099-01-01/2099-01-01_01-01-50-000_final_run-run-screenshot.png";
         SealInputs.WritePng(Path.Combine(PathConstants.Screenshots(dataRoot), relativeImage));
@@ -245,46 +245,37 @@ public sealed class BundlePipelineTests : IDisposable
         await coordinator.ReconcileAsync(CancellationToken.None);
         var shot = Sealed(artifacts, dataRoot, "screenshot", "run-screenshot");
         Check.That(
-            Number(
-                database,
-                "SELECT has_screenshot FROM bundle_outbox WHERE run_id='run-screenshot';"
-            ) == 1,
-            "A sealed screenshot sets has_screenshot."
-        );
-        Check.That(
-            shot.Opened.Manifest.Screenshot?.CapturedAtMs == capturedAtUtc.ToUnixTimeMilliseconds()
-                && shot.Opened.Screenshot is { Length: > 0 }
-                && !shot.Payload.Degradation.ScreenshotOmitted,
-            "The primary screenshot should seal into the Bundle."
+            shot.Opened.Manifest.Screenshot == null && !shot.Payload.Degradation.ScreenshotOmitted,
+            "Local screenshots remain in run_screenshots while the Bundle seals Run-only."
         );
         artifacts.RecordScreenshots(database, "run-screenshot");
         artifacts.RecordQueue("screenshot", database, "run-screenshot");
 
-        CreateRun(store, "run-waits-for-screenshot", minute: 120, screenshotRequested: true);
-        CompleteRun(store, "run-waits-for-screenshot", minute: 120);
+        CreateRun(store, "run-waits-for-account", minute: 120, playerAccountId: null);
+        CompleteRun(store, "run-waits-for-account", minute: 120);
         await coordinator.ReconcileAsync(CancellationToken.None);
         Check.That(
-            Count(database, "bundle_outbox", "run-waits-for-screenshot") == 0,
-            "A requested screenshot keeps the job waiting before its deadline."
+            Count(database, "bundle_outbox", "run-waits-for-account") == 0,
+            "A missing account keeps the job waiting before its deadline."
         );
-        artifacts.RecordQueue("screenshot-deadline:waiting", database, "run-waits-for-screenshot");
-        SealInputs.ExpireDeadline(database, "run-waits-for-screenshot");
+        artifacts.RecordQueue("account-deadline:waiting", database, "run-waits-for-account");
+        SaveBattle(database, "battle-waits-account", "run-waits-for-account", minute: 120);
+        SealInputs.SaveReplay(replays, "battle-waits-account");
         await coordinator.ReconcileAsync(CancellationToken.None);
-        var timedOut = Sealed(
+        var accountResolved = Sealed(
             artifacts,
             dataRoot,
-            "screenshot-deadline",
-            "run-waits-for-screenshot"
+            "account-deadline",
+            "run-waits-for-account"
         );
         Check.That(
-            timedOut.Opened.Manifest.Screenshot == null
-                && timedOut.Payload.Degradation.ScreenshotOmitted,
-            "The same job seals Run-only once its deadline expires."
+            accountResolved.Payload.PlayerAccountId == "account-001",
+            "The same job seals once the account converges before its deadline."
         );
-        artifacts.RecordQueue("screenshot-deadline:sealed", database, "run-waits-for-screenshot");
+        artifacts.RecordQueue("account-deadline:sealed", database, "run-waits-for-account");
 
-        CreateRun(store, "run-replay-held", minute: 180, screenshotRequested: false);
-        CreateRun(store, "run-replay-free", minute: 181, screenshotRequested: false);
+        CreateRun(store, "run-replay-held", minute: 180);
+        CreateRun(store, "run-replay-free", minute: 181);
         ReplayPersistenceStateTracker.Enqueued("run-replay-held");
         CompleteRun(store, "run-replay-held", minute: 180);
         CompleteRun(store, "run-replay-free", minute: 181);
@@ -305,7 +296,7 @@ public sealed class BundlePipelineTests : IDisposable
         Sealed(artifacts, dataRoot, "replay-held", "run-replay-held");
         artifacts.RecordQueue("replay-persistence:drained", database, "run-replay-held");
 
-        CreateRun(store, "run-corrupt-replay", minute: 240, screenshotRequested: false);
+        CreateRun(store, "run-corrupt-replay", minute: 240);
         SaveBattle(database, "battle-corrupt", "run-corrupt-replay", minute: 240);
         SealInputs.SaveReplay(replays, "battle-corrupt");
         File.WriteAllBytes(
@@ -348,14 +339,14 @@ public sealed class BundlePipelineTests : IDisposable
             [
                 "run-seal-001",
                 "run-screenshot",
-                "run-waits-for-screenshot",
+                "run-waits-for-account",
                 "run-replay-free",
                 "run-replay-held",
                 "run-corrupt-replay",
             ]
         );
 
-        CreateRun(store, "run-normal", minute: 300, screenshotRequested: false, gameMode: "Normal");
+        CreateRun(store, "run-normal", minute: 300, gameMode: "Normal");
         store.AppendEvent(
             "run-normal",
             new RunLogEvent
@@ -403,8 +394,8 @@ public sealed class BundlePipelineTests : IDisposable
         RunLogStore store,
         string runId,
         int minute,
-        bool screenshotRequested,
-        string gameMode = "Ranked"
+        string gameMode = "Ranked",
+        string? playerAccountId = "account-001"
     ) =>
         store.CreateRun(
             new RunLogCreateRequest
@@ -413,8 +404,7 @@ public sealed class BundlePipelineTests : IDisposable
                 StartedAtUtc = PipelineInputs.Base.AddMinutes(minute),
                 Hero = "Vanessa",
                 GameMode = gameMode,
-                PlayerAccountId = "account-001",
-                BundleScreenshotRequested = screenshotRequested,
+                PlayerAccountId = playerAccountId,
                 ModVersion = "5.0.0",
             }
         );
@@ -486,7 +476,7 @@ public sealed class BundlePipelineTests : IDisposable
         const int BudgetMargin = 64 * 1024;
 
         const int ReplayEntropy = 600_000;
-        CreateRun(store, "run-budget-replays", minute: 600, screenshotRequested: false);
+        CreateRun(store, "run-budget-replays", minute: 600);
         SaveBattle(database, "budget-extra", "run-budget-replays", 600, opponentAccountId: null);
         replays.Save(BudgetReplay("budget-extra", 300_000, seed: 5300));
         for (var index = 1; index <= 5; index++)
@@ -534,7 +524,7 @@ public sealed class BundlePipelineTests : IDisposable
 
         const int EventEntropy = 200_000;
         const int EventCount = 27;
-        CreateRun(store, "run-budget-events", minute: 700, screenshotRequested: false);
+        CreateRun(store, "run-budget-events", minute: 700);
         var seq = 0L;
         void Append(string kind, string? body) =>
             store.AppendEvent(
@@ -575,7 +565,7 @@ public sealed class BundlePipelineTests : IDisposable
             MixedEventCount * EventEntropy - BundleLimits.MaxRunBytes >= BudgetMargin,
             "The mixed Run must overflow with every projection trimmed."
         );
-        CreateRun(store, "run-budget-mixed", minute: 800, screenshotRequested: false);
+        CreateRun(store, "run-budget-mixed", minute: 800);
         for (var index = 1; index <= 2; index++)
         {
             var battleId = $"budget-mixed-{index}";
@@ -775,7 +765,7 @@ public sealed class BundlePipelineTests : IDisposable
         var paths = new TestPaths(root);
         var store = new RunLogStore(paths);
         using var coordinator = DesktopBundleSealCoordinator.Create(new TestServices(paths));
-        CreateRun(store, "run-segment", minute: 0, screenshotRequested: false);
+        CreateRun(store, "run-segment", minute: 0);
         SaveBattle(
             PathConstants.RunLogDatabase(root),
             "battle-segment",
@@ -933,7 +923,7 @@ public sealed class BundlePipelineTests : IDisposable
             connection.Open();
             using var invalid = connection.CreateCommand();
             invalid.CommandText =
-                "INSERT INTO bundle_outbox (bundle_id, run_id, file_name, content_sha256_hex, content_digest, total_bytes, has_screenshot, sealed_at_ms, status, next_attempt_at_ms) VALUES ('invalid-bundle', 'run-invalid-pending', 'invalid.bundle', 'sha', 'digest', 3, 0, $now, 'pending', $now);";
+                "INSERT INTO bundle_outbox (bundle_id, run_id, file_name, content_sha256_hex, content_digest, total_bytes, sealed_at_ms, status, next_attempt_at_ms) VALUES ('invalid-bundle', 'run-invalid-pending', 'invalid.bundle', 'sha', 'digest', 3, $now, 'pending', $now);";
             invalid.Parameters.AddWithValue("$now", PipelineInputs.Base.ToUnixTimeMilliseconds());
             invalid.ExecuteNonQuery();
         }
@@ -1003,7 +993,7 @@ public sealed class BundlePipelineTests : IDisposable
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText =
-            "INSERT INTO bundle_seal_jobs (run_id, state, player_account_id, screenshot_requested, screenshot_state, input_deadline_at_ms, bundle_id, created_at_ms) VALUES ($runId, 'sealing', $accountId, 0, 'not_requested', $deadline, $bundleId, $createdAtMs);";
+            "INSERT INTO bundle_seal_jobs (run_id, state, player_account_id, input_deadline_at_ms, bundle_id, created_at_ms) VALUES ($runId, 'sealing', $accountId, $deadline, $bundleId, $createdAtMs);";
         command.Parameters.AddWithValue("$runId", runId);
         command.Parameters.AddWithValue("$accountId", accountId);
         command.Parameters.AddWithValue(
@@ -1037,7 +1027,7 @@ public sealed class BundlePipelineTests : IDisposable
         var paths = new TestPaths(dataRoot);
         var store = new RunLogStore(paths);
 
-        CreateRun(store, "run-pve-err", minute: 10, screenshotRequested: false);
+        CreateRun(store, "run-pve-err", minute: 10);
         var seq = 0L;
         store.AppendEvent(
             "run-pve-err",
@@ -1120,7 +1110,7 @@ public sealed class BundlePipelineTests : IDisposable
 
         const int EventEntropy = 180_000;
         const int EventCount = 18;
-        CreateRun(store, "run-budget-resume", minute: 20, screenshotRequested: false);
+        CreateRun(store, "run-budget-resume", minute: 20);
         var rSeq = 0L;
         void AppendResumeCase(
             string kind,

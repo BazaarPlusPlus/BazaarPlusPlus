@@ -13,6 +13,7 @@ using BazaarPlusPlus.Game.Screenshots;
 using BazaarPlusPlus.ModApi.Bundle;
 using BazaarPlusPlus.Storage.Paths;
 using BazaarPlusPlus.Storage.RunLog;
+using BazaarPlusPlus.Storage.RunScreenshot;
 using BazaarPlusPlus.TestSupport;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -56,42 +57,32 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_that_asked_for_a_screenshot_seals_it_into_its_Bundle()
+    public async Task A_completed_run_keeps_its_local_screenshot_and_seals_Run_only()
     {
         var services = new Services(_dataRoot);
-        CompletedRankedRun(screenshotRequested: true);
+        CompletedRankedRun();
         var capture = await SaveScreenshot(services);
         using var coordinator = Coordinator(services);
 
         await coordinator.ReconcileAsync(CancellationToken.None);
 
-        var (hasScreenshot, bytes) = Outbox();
-        Assert.Equal(1, hasScreenshot);
+        var bytes = OutboxBytes();
         var opened = BundleCodec.Open(bytes);
         Assert.True(RunBundleContract.Open(bytes).Succeeded);
-        var manifest = opened.Manifest.Screenshot;
-        Assert.NotNull(manifest);
-        Assert.Equal("image/jpeg", manifest!.ContentType);
-        Assert.Equal(capture.CapturedAtUtc.ToUnixTimeMilliseconds(), manifest.CapturedAtMs);
-        Assert.Equal((64, 30), (manifest.Width, manifest.Height));
-        var jpeg = BaselineJpegReader.Decode(opened.Screenshot!);
-        Assert.Equal((64, 30), (jpeg.Width, jpeg.Height));
+        Assert.Null(opened.Manifest.Screenshot);
+        Assert.Null(opened.Screenshot);
         Assert.False(RunPayloadCodec.Decode(opened.RunPayload).Degradation.ScreenshotOmitted);
-    }
 
-    [Fact]
-    public async Task A_run_that_asked_for_none_seals_Run_only()
-    {
-        var services = new Services(_dataRoot);
-        CompletedRankedRun(screenshotRequested: false);
-        await SaveScreenshot(services);
-        using var coordinator = Coordinator(services);
-
-        await coordinator.ReconcileAsync(CancellationToken.None);
-
-        var (hasScreenshot, bytes) = Outbox();
-        Assert.Equal(0, hasScreenshot);
-        Assert.Null(BundleCodec.Open(bytes).Manifest.Screenshot);
+        var stored = new RunScreenshotSqliteStore(
+            Database,
+            AndroidComposition.DatabaseOptions
+        ).TryGetLatestPrimaryForRun(RunId);
+        Assert.NotNull(stored);
+        Assert.Equal(capture.RelativePath, stored!.ImageRelativePath);
+        Assert.Equal(
+            capture.CapturedAtUtc.ToUnixTimeMilliseconds(),
+            stored.CapturedAtUtc.ToUnixTimeMilliseconds()
+        );
     }
 
     private BundleSealCoordinator Coordinator(Services services) =>
@@ -103,7 +94,6 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
                 AndroidPvpBattleEvidence.Instance,
                 AndroidComposition.DatabaseOptions
             ),
-            new BundleScreenshotEncoder(),
             faultProbe: null,
             AndroidComposition.DatabaseOptions
         );
@@ -134,7 +124,7 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         return capture;
     }
 
-    private void CompletedRankedRun(bool screenshotRequested)
+    private void CompletedRankedRun()
     {
         var runs = new RunLogStore(new DataRoot(_dataRoot), AndroidComposition.DatabaseOptions);
         runs.CreateRun(
@@ -144,9 +134,8 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
                 StartedAtUtc = Started,
                 Hero = "Vanessa",
                 GameMode = "Ranked",
-                ModVersion = "6.0.0",
+                ModVersion = "7.0.0",
                 PlayerAccountId = AccountId,
-                BundleScreenshotRequested = screenshotRequested,
             }
         );
         new PvpBattleSqliteStore(Database, AndroidComposition.DatabaseOptions).Save(
@@ -180,21 +169,17 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         );
     }
 
-    private (long HasScreenshot, byte[] Bytes) Outbox()
+    private byte[] OutboxBytes()
     {
         using var connection = new SqliteConnection($"Data Source={Database}");
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText =
-            "SELECT has_screenshot, file_name FROM bundle_outbox WHERE run_id=$runId;";
+        command.CommandText = "SELECT file_name FROM bundle_outbox WHERE run_id=$runId;";
         command.Parameters.AddWithValue("$runId", RunId);
         using var reader = command.ExecuteReader();
         Assert.True(reader.Read(), "The Run should seal into the outbox.");
-        return (
-            reader.GetInt64(0),
-            TestInputs.ScratchBytes(
-                Path.Combine(PathConstants.BundleOutbox(_dataRoot), reader.GetString(1))
-            )
+        return TestInputs.ScratchBytes(
+            Path.Combine(PathConstants.BundleOutbox(_dataRoot), reader.GetString(0))
         );
     }
 

@@ -1,4 +1,4 @@
-PRAGMA user_version=2;
+PRAGMA user_version=1;
 CREATE TABLE battle_snapshots (
     battle_id TEXT PRIMARY KEY,
     player_hand_json TEXT NOT NULL,
@@ -78,7 +78,6 @@ CREATE TABLE bundle_outbox (
     content_sha256_hex TEXT NOT NULL,
     content_digest TEXT NOT NULL,
     total_bytes INTEGER NOT NULL,
-    has_screenshot INTEGER NOT NULL,
     sealed_at_ms INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -96,8 +95,6 @@ CREATE TABLE bundle_seal_jobs (
     run_id TEXT PRIMARY KEY,
     state TEXT NOT NULL DEFAULT 'waiting',
     player_account_id TEXT NULL,
-    screenshot_requested INTEGER NOT NULL,
-    screenshot_state TEXT NOT NULL DEFAULT 'waiting',
     input_deadline_at_ms INTEGER NOT NULL,
     bundle_id TEXT NULL UNIQUE,
     created_at_ms INTEGER NULL,
@@ -106,8 +103,7 @@ CREATE TABLE bundle_seal_jobs (
     last_error_code TEXT NULL,
     last_error_detail TEXT NULL,
     FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE,
-    CHECK (state IN ('waiting', 'sealing', 'terminal_failure')),
-    CHECK (screenshot_state IN ('not_requested', 'waiting', 'available', 'unavailable', 'timed_out'))
+    CHECK (state IN ('waiting', 'sealing', 'terminal_failure'))
 );
 CREATE TABLE combat_replay_videos (
     video_id TEXT PRIMARY KEY,
@@ -218,6 +214,7 @@ CREATE TABLE runs (
     game_mode TEXT NOT NULL,
     player_rank TEXT NULL,
     player_rating INTEGER NULL,
+    player_peak_rating INTEGER NULL,
     day INTEGER NULL,
     hour INTEGER NULL,
     max_health INTEGER NULL,
@@ -233,15 +230,13 @@ CREATE TABLE runs (
     losses INTEGER NULL,
     final_player_rank TEXT NULL,
     final_player_rating INTEGER NULL,
+    final_player_peak_rating INTEGER NULL,
     final_player_rating_delta INTEGER NULL,
     reason TEXT NULL,
     build_channel TEXT NULL,
     player_account_id TEXT NULL,
-    bundle_screenshot_requested INTEGER NOT NULL DEFAULT 0,
     mod_version TEXT NULL,
     upload_policy TEXT NOT NULL DEFAULT 'bundle',
-    player_peak_rating INTEGER NULL,
-    final_player_peak_rating INTEGER NULL,
     CHECK (status IN ('active', 'completed', 'abandoned')),
     CHECK (upload_policy IN ('bundle', 'history_only'))
 );

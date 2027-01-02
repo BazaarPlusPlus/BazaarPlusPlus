@@ -8,23 +8,12 @@ public enum BundleSealJobState
     TerminalFailure,
 }
 
-public enum BundleScreenshotState
-{
-    NotRequested,
-    Waiting,
-    Available,
-    Unavailable,
-    TimedOut,
-}
-
 public sealed class BundleSealJobRecord
 {
     public BundleSealJobRecord(
         string runId,
         BundleSealJobState state,
         string? playerAccountId,
-        bool screenshotRequested,
-        BundleScreenshotState screenshotState,
         DateTimeOffset inputDeadlineAtUtc,
         string? bundleId,
         long? createdAtMs,
@@ -36,8 +25,6 @@ public sealed class BundleSealJobRecord
         RunId = runId;
         State = state;
         PlayerAccountId = playerAccountId;
-        ScreenshotRequested = screenshotRequested;
-        ScreenshotState = screenshotState;
         InputDeadlineAtUtc = inputDeadlineAtUtc;
         BundleId = bundleId;
         CreatedAtMs = createdAtMs;
@@ -49,8 +36,6 @@ public sealed class BundleSealJobRecord
     public string RunId { get; }
     public BundleSealJobState State { get; }
     public string? PlayerAccountId { get; }
-    public bool ScreenshotRequested { get; }
-    public BundleScreenshotState ScreenshotState { get; }
     public DateTimeOffset InputDeadlineAtUtc { get; }
     public string? BundleId { get; }
     public long? CreatedAtMs { get; }
@@ -93,8 +78,7 @@ public sealed class BundleOutboxPublishRecord
         string fileName,
         string contentSha256Hex,
         string contentDigest,
-        long totalBytes,
-        bool hasScreenshot
+        long totalBytes
     )
     {
         BundleId = bundleId;
@@ -103,7 +87,6 @@ public sealed class BundleOutboxPublishRecord
         ContentSha256Hex = contentSha256Hex;
         ContentDigest = contentDigest;
         TotalBytes = totalBytes;
-        HasScreenshot = hasScreenshot;
     }
 
     public string BundleId { get; }
@@ -112,7 +95,6 @@ public sealed class BundleOutboxPublishRecord
     public string ContentSha256Hex { get; }
     public string ContentDigest { get; }
     public long TotalBytes { get; }
-    public bool HasScreenshot { get; }
 }
 
 public sealed class BundleOutboxRecord

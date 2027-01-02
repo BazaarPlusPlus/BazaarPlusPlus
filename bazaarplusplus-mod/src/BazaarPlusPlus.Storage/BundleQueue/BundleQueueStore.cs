@@ -73,11 +73,9 @@ public sealed class BundleQueueStore : SqliteStoreBase
         using var command = CreateCommand(connection);
         command.CommandText = $"""
             INSERT OR IGNORE INTO {RunLogSchema.BundleSealJobsTableName} (
-                run_id, state, player_account_id, screenshot_requested, screenshot_state,
-                input_deadline_at_ms
+                run_id, state, player_account_id, input_deadline_at_ms
             )
-            SELECT r.run_id, 'waiting', r.player_account_id, r.bundle_screenshot_requested,
-                   CASE WHEN r.bundle_screenshot_requested = 1 THEN 'waiting' ELSE 'not_requested' END,
+            SELECT r.run_id, 'waiting', r.player_account_id,
                    COALESCE(r.ended_at_ms, r.last_seen_at_ms) + $windowMs
             FROM {RunLogSchema.RunsTableName} AS r
             WHERE {SealEligibleRunCondition("r")};
@@ -197,13 +195,6 @@ public sealed class BundleQueueStore : SqliteStoreBase
         );
         transaction.Commit();
     }
-
-    public void UpdateScreenshotState(string runId, BundleScreenshotState state) =>
-        Execute(
-            $"UPDATE {RunLogSchema.BundleSealJobsTableName} SET screenshot_state = $state WHERE run_id = $runId;",
-            ("$runId", runId),
-            ("$state", ToStorage(state))
-        );
 
     public void RecordSealFailure(
         string runId,
@@ -366,12 +357,9 @@ public sealed class BundleQueueStore : SqliteStoreBase
             transaction,
             $"""
             INSERT OR IGNORE INTO {RunLogSchema.BundleSealJobsTableName} (
-                run_id, state, player_account_id, screenshot_requested, screenshot_state,
-                input_deadline_at_ms
+                run_id, state, player_account_id, input_deadline_at_ms
             )
-            SELECT run_id, 'waiting', player_account_id, bundle_screenshot_requested,
-                   CASE WHEN bundle_screenshot_requested = 1 THEN 'waiting' ELSE 'not_requested' END,
-                   $now
+            SELECT run_id, 'waiting', player_account_id, $now
             FROM {RunLogSchema.RunsTableName} WHERE run_id = $runId;
             """,
             ("$runId", runId),
@@ -415,7 +403,7 @@ public sealed class BundleQueueStore : SqliteStoreBase
     }
 
     private const string JobColumns =
-        "run_id, state, player_account_id, screenshot_requested, screenshot_state, input_deadline_at_ms, bundle_id, created_at_ms, attempts, last_attempt_at_ms, last_error_code";
+        "run_id, state, player_account_id, input_deadline_at_ms, bundle_id, created_at_ms, attempts, last_attempt_at_ms, last_error_code";
 
     private static BundleSealJobRecord ReadJobRecord(SqliteDataReader reader) =>
         new BundleSealJobRecord(
@@ -424,14 +412,12 @@ public sealed class BundleQueueStore : SqliteStoreBase
                 : reader.GetString(0),
             ParseJobState(reader.GetString(1)),
             reader.IsDBNull(2) ? null : reader.GetString(2),
-            reader.GetInt32(3) == 1,
-            ParseScreenshotState(reader.GetString(4)),
-            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
-            reader.IsDBNull(6) ? null : reader.GetString(6),
-            reader.IsDBNull(7) ? null : reader.GetInt64(7),
-            reader.GetInt32(8),
-            reader.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)),
-            reader.IsDBNull(10) ? null : reader.GetString(10)
+            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetInt64(5),
+            reader.GetInt32(6),
+            reader.IsDBNull(7) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)),
+            reader.IsDBNull(8) ? null : reader.GetString(8)
         );
 
     private static BundleOutboxRecord ReadOutbox(SqliteDataReader reader) =>
@@ -456,10 +442,10 @@ public sealed class BundleQueueStore : SqliteStoreBase
         command.CommandText = $"""
             INSERT OR IGNORE INTO {RunLogSchema.BundleOutboxTableName} (
                 bundle_id, run_id, file_name, content_sha256_hex, content_digest,
-                total_bytes, has_screenshot, sealed_at_ms, status, next_attempt_at_ms
+                total_bytes, sealed_at_ms, status, next_attempt_at_ms
             ) VALUES (
                 $bundleId, $runId, $fileName, $sha256, $contentDigest,
-                $totalBytes, $hasScreenshot, $sealedAt, 'pending', $sealedAt
+                $totalBytes, $sealedAt, 'pending', $sealedAt
             );
             """;
         command.Parameters.AddWithValue("$bundleId", outbox.BundleId);
@@ -468,7 +454,6 @@ public sealed class BundleQueueStore : SqliteStoreBase
         command.Parameters.AddWithValue("$sha256", outbox.ContentSha256Hex);
         command.Parameters.AddWithValue("$contentDigest", outbox.ContentDigest);
         command.Parameters.AddWithValue("$totalBytes", outbox.TotalBytes);
-        command.Parameters.AddWithValue("$hasScreenshot", outbox.HasScreenshot ? 1 : 0);
         command.Parameters.AddWithValue("$sealedAt", sealedAt.ToUnixTimeMilliseconds());
         command.ExecuteNonQuery();
     }
@@ -494,34 +479,12 @@ public sealed class BundleQueueStore : SqliteStoreBase
             _ => throw new InvalidDataException($"Unknown bundle seal job state '{value}'."),
         };
 
-    private static BundleScreenshotState ParseScreenshotState(string value) =>
-        value switch
-        {
-            "not_requested" => BundleScreenshotState.NotRequested,
-            "waiting" => BundleScreenshotState.Waiting,
-            "available" => BundleScreenshotState.Available,
-            "unavailable" => BundleScreenshotState.Unavailable,
-            "timed_out" => BundleScreenshotState.TimedOut,
-            _ => throw new InvalidDataException($"Unknown bundle screenshot state '{value}'."),
-        };
-
     private static string ToStorage(BundleSealJobState state) =>
         state switch
         {
             BundleSealJobState.Waiting => "waiting",
             BundleSealJobState.Sealing => "sealing",
             BundleSealJobState.TerminalFailure => "terminal_failure",
-            _ => throw new ArgumentOutOfRangeException(nameof(state)),
-        };
-
-    private static string ToStorage(BundleScreenshotState state) =>
-        state switch
-        {
-            BundleScreenshotState.NotRequested => "not_requested",
-            BundleScreenshotState.Waiting => "waiting",
-            BundleScreenshotState.Available => "available",
-            BundleScreenshotState.Unavailable => "unavailable",
-            BundleScreenshotState.TimedOut => "timed_out",
             _ => throw new ArgumentOutOfRangeException(nameof(state)),
         };
 

@@ -97,7 +97,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
     ['installer']
   ],
   [
-    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v6.schema.sql',
+    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/history-database-v7.schema.sql',
     ['installer', 'release']
   ],
   ['bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BundleQueue/', ['installer']],

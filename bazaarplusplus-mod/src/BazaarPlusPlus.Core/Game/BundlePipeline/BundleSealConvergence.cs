@@ -5,7 +5,6 @@ public enum BundleSealInputGate
 {
     ReplayPersistence,
     PlayerAccount,
-    Screenshot,
     ReplayPayload,
     RememberedReplayPayload,
     EncodedPayload,
@@ -15,20 +14,7 @@ public enum BundleSealConvergenceDecision
 {
     Continue,
     Wait,
-    MarkScreenshotTimedOutAndContinue,
     MarkTerminal,
-}
-
-public readonly struct BundleSealJobFacts
-{
-    public BundleSealJobFacts(bool screenshotRequested, bool screenshotUnavailable)
-    {
-        ScreenshotRequested = screenshotRequested;
-        ScreenshotUnavailable = screenshotUnavailable;
-    }
-
-    public bool ScreenshotRequested { get; }
-    public bool ScreenshotUnavailable { get; }
 }
 
 public readonly struct BundleSealInputObservation
@@ -78,7 +64,6 @@ public readonly struct BundleSealInputObservation
 public static class BundleSealConvergence
 {
     public static BundleSealConvergenceDecision Resolve(
-        BundleSealJobFacts job,
         float secondsUntilInputDeadline,
         BundleSealInputObservation observation
     )
@@ -95,16 +80,6 @@ public static class BundleSealConvergence
                     return BundleSealConvergenceDecision.Continue;
                 return deadlineReached
                     ? BundleSealConvergenceDecision.MarkTerminal
-                    : BundleSealConvergenceDecision.Wait;
-            case BundleSealInputGate.Screenshot:
-                if (
-                    !job.ScreenshotRequested
-                    || job.ScreenshotUnavailable
-                    || observation.InputAvailable
-                )
-                    return BundleSealConvergenceDecision.Continue;
-                return deadlineReached
-                    ? BundleSealConvergenceDecision.MarkScreenshotTimedOutAndContinue
                     : BundleSealConvergenceDecision.Wait;
             case BundleSealInputGate.ReplayPayload:
                 return observation.ReplayOmittedCount > 0 && !deadlineReached
@@ -184,7 +159,6 @@ public static class BundleSealWakeSchedule
 public enum BundleSealStage
 {
     AccountResolution,
-    Screenshot,
     Composition,
     ReplayRead,
     ReplayDecode,
@@ -198,7 +172,6 @@ public enum BundleSealStage
     FileRecovery,
     JobDiscovery,
     JobRead,
-    ScreenshotTerminal,
 }
 
 public enum BundleSealFailureCause
@@ -391,7 +364,6 @@ public static class BundleSealFailurePolicy
             case BundleSealStage.FileRecovery:
             case BundleSealStage.JobDiscovery:
             case BundleSealStage.JobRead:
-            case BundleSealStage.ScreenshotTerminal:
                 return Maintenance(
                     BundleSealFailureDisposition.Skip,
                     cause,
@@ -402,8 +374,7 @@ public static class BundleSealFailurePolicy
                     {
                         BundleSealStage.FileRecovery => "file_recovery_failed",
                         BundleSealStage.JobDiscovery => "job_discovery_failed",
-                        BundleSealStage.JobRead => "seal_job_unreadable",
-                        _ => "screenshot_terminal_failed",
+                        _ => "seal_job_unreadable",
                     },
                     detail
                 );
@@ -570,7 +541,6 @@ public static class BundleSealFailurePolicy
         stage switch
         {
             BundleSealStage.AccountResolution => "account_resolve_failed",
-            BundleSealStage.Screenshot => "screenshot_encode_failed",
             BundleSealStage.Composition => "payload_compose_failed",
             BundleSealStage.ReplayRead => "replay_unreadable",
             BundleSealStage.ReplayDecode => "replay_invalid",

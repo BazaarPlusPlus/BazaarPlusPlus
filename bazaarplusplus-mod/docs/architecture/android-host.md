@@ -202,10 +202,8 @@
 
 ### End-of-run screenshot
 
-- Enabled mode and `[BazaarDB] UploadScreenshots` gate capture. Only requested
-  Ranked Bundles add JPEG at seal. Keep `bundle_screenshot_requested`
-  aligned. After BundleSealCoordinator.InputConvergenceWindow (two minutes
-  from run end) seal Run-only even if paused. Keep the PNG.
+- Enabled mode and `[BazaarDB] UploadScreenshots` gate local capture. Bundles
+  seal Run-only and keep the local PNG and `run_screenshots` row.
 - `AndroidEndOfRunCapture` follows EndOfRunCaptureWorkflowCore. Block Continue
   through one capture. Wait for summary transition, reveal and skills. Raw
   CreateRawGraph never sets FaceUp and roots stay still. Sample local poses
