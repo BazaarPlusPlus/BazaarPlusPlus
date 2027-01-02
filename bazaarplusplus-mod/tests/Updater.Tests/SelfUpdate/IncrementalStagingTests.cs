@@ -25,7 +25,7 @@ public sealed class IncrementalStagingTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("bpp-cdc-update-").FullName;
 
     private string InstallRoot => Path.Combine(_root, "game");
-    private string DataRoot => Path.Combine(InstallRoot, "BazaarPlusPlusV6");
+    private string DataRoot => Path.Combine(InstallRoot, "BazaarPlusPlusV7");
     private string Updates => SelfUpdatePaths.Updates(DataRoot);
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

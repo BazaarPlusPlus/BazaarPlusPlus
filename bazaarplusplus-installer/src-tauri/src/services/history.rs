@@ -923,7 +923,7 @@ mod tests {
     async fn cleanup_reuses_a_preview_plan_only_for_its_installation_scope_and_preset() {
         let maintenance = DataMaintenanceLock::default();
         let plans = CleanupPlans::new(maintenance.clone());
-        let root = Path::new("/game/BazaarPlusPlusV6");
+        let root = Path::new("/game/BazaarPlusPlusV7");
         let store = |scope| {
             plans.store(
                 root,
@@ -971,7 +971,7 @@ mod tests {
 
         for (other_root, scope, preset) in [
             (
-                Path::new("/other/BazaarPlusPlusV6"),
+                Path::new("/other/BazaarPlusPlusV7"),
                 StorageCleanupScope::RunData,
                 StorageCleanupPreset::All,
             ),

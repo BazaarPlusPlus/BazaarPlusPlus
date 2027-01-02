@@ -18,10 +18,12 @@ pre-commit:
         - &bundle 'bazaarplusplus-mod/{docs/contracts/**,tests/BundleCodec.Tests/fixtures/**}'
         - 'bazaarplusplus-mod/{global.json,build/game-libs.lock.json,build/ManagedPath.props,build/InteropPath.props}'
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs'
+        - 'bazaarplusplus-mod/src/{BazaarPlusPlus.Storage/Paths/PathConstants.cs,BazaarPlusPlus.Updater/UpdaterRun.cs}'
         - &history 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/{history-database-v7.schema.sql,RunLog/RunLogSchema.cs,BazaarPlusPlus.history-database.json}'
         - '{bazaarplusplus-site,bazaarplusplus-ui-docs,bazaarplusplus-installer,bazaarplusplus-server,bazaarplusplus-bot}/bunfig.toml'
         - '{bazaarplusplus-server,bazaarplusplus-bot}/{package.json,.oxfmtrc.json,.oxlintrc.json}'
-        - 'bazaarplusplus-installer/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json,tauri.macos.conf.json,tauri.windows.conf.json,history-database-compatibility.json}'
+        - 'bazaarplusplus-installer/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json,tauri.macos.conf.json,tauri.windows.conf.json,history-database-compatibility.json,src/config.rs}'
+        - 'bazaarplusplus-android/app/src/main/java/com/bazaarplusplus/android/launch/AppFiles.java'
       run: just commands-check runs::check release::check
 
     - name: design

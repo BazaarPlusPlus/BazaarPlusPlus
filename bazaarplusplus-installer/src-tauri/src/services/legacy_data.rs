@@ -29,16 +29,19 @@ pub enum LegacyRoot {
     V4,
     #[serde(rename = "BazaarPlusPlusV5")]
     V5,
+    #[serde(rename = "BazaarPlusPlusV6")]
+    V6,
 }
 
 impl LegacyRoot {
-    pub(crate) const ALL: [Self; 3] = [Self::Original, Self::V4, Self::V5];
+    pub(crate) const ALL: [Self; 4] = [Self::Original, Self::V4, Self::V5, Self::V6];
 
     pub(crate) fn directory_name(self) -> &'static str {
         match self {
             Self::Original => "BazaarPlusPlus",
             Self::V4 => "BazaarPlusPlusV4",
             Self::V5 => "BazaarPlusPlusV5",
+            Self::V6 => "BazaarPlusPlusV6",
         }
     }
 
@@ -312,14 +315,20 @@ mod tests {
     }
 
     fn seed_legacy_roots(game: &Path) {
-        write(&game.join("BazaarPlusPlus/bazaarplusplus.db"), &[0; 10]);
-        write(&game.join("BazaarPlusPlusV4/a/b/c.png"), &[0; 7]);
-        write(&game.join("BazaarPlusPlusV4/d.txt"), &[0; 3]);
-        write(&game.join("BazaarPlusPlusV5/bazaarplusplus.db"), &[0; 100]);
-        write(&game.join("BazaarPlusPlusV5/Screenshots/run.png"), &[0; 20]);
+        write(&game.join("BazaarPlusPlus/bazaarplusplus.db"), &[1; 13]);
+        write(&game.join("BazaarPlusPlusV4/a/b/c.png"), &[4; 19]);
+        write(&game.join("BazaarPlusPlusV4/d.txt"), &[4; 8]);
+        write(&game.join("BazaarPlusPlusV5/bazaarplusplus.db"), &[5; 100]);
+        write(&game.join("BazaarPlusPlusV5/Screenshots/run.png"), &[5; 20]);
+        write(&game.join("BazaarPlusPlusV6/bazaarplusplus.db"), &[6; 210]);
+        write(&game.join("BazaarPlusPlusV6/Screenshots/run.png"), &[6; 85]);
+        write(
+            &game.join("BazaarPlusPlusV6/CombatReplays/battle.mpack.gz"),
+            &[6; 50],
+        );
         write(
             &game.join(BAZAAR_DATA_DIRECTORY).join("bazaarplusplus.db"),
-            &[0; 1000],
+            &[7; 1000],
         );
     }
 
@@ -401,6 +410,15 @@ mod tests {
             InstalledModDataRoot::ReinstallRequired
         );
 
+        write(
+            &contract,
+            br#"{ "formatVersion": 1, "dataRootDirectoryName": "BazaarPlusPlusV6" }"#,
+        );
+        assert_eq!(
+            installed_mod_data_root(game.path()),
+            InstalledModDataRoot::ReinstallRequired
+        );
+
         write(&contract, br#"{ "dataRootDirectoryName": "#);
         assert_eq!(
             installed_mod_data_root(game.path()),
@@ -431,6 +449,7 @@ mod tests {
         assert!(!game.path().join("BazaarPlusPlusV4").exists());
         assert!(game.path().join("BazaarPlusPlus").is_dir());
         assert!(game.path().join("BazaarPlusPlusV5").is_dir());
+        assert!(game.path().join("BazaarPlusPlusV6").is_dir());
         assert!(game.path().join(BAZAAR_DATA_DIRECTORY).is_dir());
         assert_eq!(
             result
@@ -439,7 +458,7 @@ mod tests {
                 .iter()
                 .map(|root| root.name)
                 .collect::<Vec<_>>(),
-            vec![LegacyRoot::Original, LegacyRoot::V5]
+            vec![LegacyRoot::Original, LegacyRoot::V5, LegacyRoot::V6]
         );
 
         let again =
@@ -487,7 +506,7 @@ mod tests {
             .path()
             .join("BazaarPlusPlusV5/Screenshots/run.png")
             .is_file());
-        assert_eq!(legacy_data_state(game.path()).roots.len(), 3);
+        assert_eq!(legacy_data_state(game.path()).roots.len(), 4);
     }
 
     #[test]
@@ -527,30 +546,75 @@ mod tests {
     async fn reset_leaves_every_legacy_root_in_place() {
         let game = valid_game_dir();
         seed_legacy_roots(game.path());
+        let v6_db_bytes = b"v6-sqlite-db-exact-bytes-0123456789abcdef";
+        let v6_png_bytes = b"v6-screenshot-exact-bytes-png";
+        let v6_replay_bytes = b"v6-combat-replay-exact-bytes-msgpack";
+        write(
+            &game.path().join("BazaarPlusPlusV6/bazaarplusplus.db"),
+            v6_db_bytes,
+        );
+        write(
+            &game.path().join("BazaarPlusPlusV6/Screenshots/run.png"),
+            v6_png_bytes,
+        );
+        write(
+            &game
+                .path()
+                .join("BazaarPlusPlusV6/CombatReplays/battle.mpack.gz"),
+            v6_replay_bytes,
+        );
+        write(
+            &game
+                .path()
+                .join("BazaarPlusPlusV7/Screenshots/2027-01-03/v7-run.png"),
+            b"v7-screenshot-to-delete",
+        );
+
+        let expected_v7_root = crate::services::paths::bpp_data_dir(game.path());
+        assert_eq!(expected_v7_root, game.path().join("BazaarPlusPlusV7"));
 
         let removed = crate::services::bepinex::reset_bpp_data_with(
             &DataMaintenanceLock::default(),
             &crate::stream::runtime::StreamRuntime::default(),
             game.path().to_string_lossy().into_owned(),
-            crate::services::paths::bpp_data_dir(game.path()),
+            expected_v7_root,
             stopped,
         )
         .await
         .unwrap();
 
         assert!(removed);
-        assert!(!game.path().join(BAZAAR_DATA_DIRECTORY).exists());
+        assert!(!game.path().join("BazaarPlusPlusV7").exists());
+        assert_eq!(
+            std::fs::read(game.path().join("BazaarPlusPlusV6/bazaarplusplus.db")).unwrap(),
+            v6_db_bytes
+        );
+        assert_eq!(
+            std::fs::read(game.path().join("BazaarPlusPlusV6/Screenshots/run.png")).unwrap(),
+            v6_png_bytes
+        );
+        assert_eq!(
+            std::fs::read(
+                game.path()
+                    .join("BazaarPlusPlusV6/CombatReplays/battle.mpack.gz")
+            )
+            .unwrap(),
+            v6_replay_bytes
+        );
+        let expected_v6_size =
+            (v6_db_bytes.len() + v6_png_bytes.len() + v6_replay_bytes.len()) as u64;
         let state = legacy_data_state(game.path());
         assert_eq!(
             state
                 .roots
                 .iter()
-                .map(|root| (root.name, root.size_bytes))
+                .map(|root| (root.name, root.size_bytes, root.file_count))
                 .collect::<Vec<_>>(),
             vec![
-                (LegacyRoot::Original, 10),
-                (LegacyRoot::V4, 10),
-                (LegacyRoot::V5, 120),
+                (LegacyRoot::Original, 13, 1),
+                (LegacyRoot::V4, 27, 2),
+                (LegacyRoot::V5, 120, 2),
+                (LegacyRoot::V6, expected_v6_size, 3),
             ]
         );
     }
@@ -561,7 +625,7 @@ mod tests {
         seed_legacy_roots(game.path());
         for _ in 0..2 {
             let state = legacy_data_state(game.path());
-            assert_eq!(state.roots.len(), 3);
+            assert_eq!(state.roots.len(), 4);
         }
         for root in LegacyRoot::ALL {
             assert!(root.path_in(game.path()).is_dir());

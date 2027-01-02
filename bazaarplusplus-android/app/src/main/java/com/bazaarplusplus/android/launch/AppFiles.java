@@ -9,7 +9,7 @@ import java.io.IOException;
 
 final class AppFiles {
     /** The Data Root's name: the mod's PathConstants.DataRootDirectoryName (root GLOSSARY.md, Data Root). */
-    static final String DATA_ROOT = "BazaarPlusPlusV6";
+    static final String DATA_ROOT = "BazaarPlusPlusV7";
 
     private AppFiles() {}
 

@@ -27,7 +27,7 @@
 ## Startup, frames and shutdown
 
 - `AndroidHostRuntime` owns resources. Data Root
-  `BazaarPlusPlusV6` sits beside MelonLoader. `IniSettingsStore`
+  `BazaarPlusPlusV7` sits beside MelonLoader. `IniSettingsStore`
   reads `MelonLoader/UserData/BazaarPlusPlus.cfg`. `MelonLogSink` forwards
   BppLog to MelonLogger. Wrong scope prefixes silently drop events. Use
   `android.end_of_run.*` under Android for capture.

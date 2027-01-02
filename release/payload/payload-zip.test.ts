@@ -36,7 +36,7 @@ function fixtureRoot(platform: TauriBuildPlatform = 'macos') {
     compatibilityPath,
     `${JSON.stringify({
       formatVersion: 1,
-      dataRootDirectoryName: 'BazaarPlusPlusV6',
+      dataRootDirectoryName: 'BazaarPlusPlusV7',
       supportedUserVersions: [1, 2]
     })}\n`
   );
@@ -58,7 +58,7 @@ function writeStagedModVersion(fixture: PayloadZipFixture, version: string) {
 function writeStagedHistoryDatabaseContract(
   fixture: PayloadZipFixture,
   userVersion: number,
-  dataRootDirectoryName = 'BazaarPlusPlusV6'
+  dataRootDirectoryName = 'BazaarPlusPlusV7'
 ) {
   const contractPath = path.join(
     fixture.sourceDir,
@@ -240,7 +240,7 @@ test('preparePayloadZip rejects a staged mod that writes a Data Root the install
   const fixture = fixtureRoot('macos');
   fixture.productVersion = '5.3.0';
   writeStagedModVersion(fixture, '5.3.0');
-  writeStagedHistoryDatabaseContract(fixture, 2, 'BazaarPlusPlusV7');
+  writeStagedHistoryDatabaseContract(fixture, 2, 'BazaarPlusPlusV6');
 
   try {
     expect(() =>
@@ -252,7 +252,7 @@ test('preparePayloadZip rejects a staged mod that writes a Data Root the install
         ]
       })
     ).toThrow(
-      /Data Root BazaarPlusPlusV7[\s\S]*installer reads BazaarPlusPlusV6/
+      /Data Root BazaarPlusPlusV6[\s\S]*installer reads BazaarPlusPlusV7/
     );
   } finally {
     fs.rmSync(fixture.rootDir, { recursive: true, force: true });

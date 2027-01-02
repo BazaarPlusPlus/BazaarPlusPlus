@@ -88,7 +88,7 @@ const zh = {
   resetDataConfirmTitle: '删除本地数据',
   resetDataTarget: '将删除的文件夹：{path}',
   resetDataConfirmBody:
-    '这会删除 The Bazaar 游戏目录中 BazaarPlusPlusV6 下的本地数据库、截图和回放。这包括尚未上传的对局数据。',
+    '这会删除 The Bazaar 游戏目录中 BazaarPlusPlusV7 下的本地数据库、截图和回放。这包括尚未上传的对局数据。',
   resetDataConfirmKeepsInstall:
     '不会卸载 The Bazaar，也不会卸载 BazaarPlusPlus 插件。',
   resetDataConfirmGameClosed: '请先退出 The Bazaar，避免数据文件仍被占用。',
@@ -187,7 +187,7 @@ const zh = {
     '其中 {count} 个文件与其他位置共用磁盘空间，删除后实际释放的空间可能更少。',
   legacyRootUnreadable: '有 {count} 个项目无法读取，未计入大小。',
   legacyModReinstallRequired:
-    '已安装的 BazaarPlusPlus 仍在写入旧的数据文件夹。请重新安装，让它改用 BazaarPlusPlusV6。',
+    '已安装的 BazaarPlusPlus 仍在写入旧的数据文件夹。请重新安装，让它改用 BazaarPlusPlusV7。',
   legacyDeleteAction: '删除 {name}',
   legacyDeleteConfirmTitle: '删除旧数据文件夹',
   legacyDeleteTarget: '目标：{path} 内的 {name} 文件夹',
@@ -196,7 +196,7 @@ const zh = {
   legacyDeleteConfirmSpace:
     '部分文件可能与其他位置共用磁盘空间，删除后释放的空间可能少于显示的大小。',
   legacyDeleteConfirmKeepsCurrent:
-    '当前数据（BazaarPlusPlusV6）、插件和游戏本体都不会受影响。',
+    '当前数据（BazaarPlusPlusV7）、插件和游戏本体都不会受影响。',
   legacyDeleteConfirmAcknowledge: '我知道 {name} 文件夹会被永久删除。',
   legacyDeleteConfirmAction: '删除文件夹',
   legacyDeleteRunning: '正在删除旧数据文件夹…',
@@ -602,7 +602,7 @@ const en: Record<MessageKey, string> = {
   resetDataConfirmTitle: 'Delete local data',
   resetDataTarget: 'Folder to delete: {path}',
   resetDataConfirmBody:
-    'This deletes the local database, screenshots, and replays under BazaarPlusPlusV6 in The Bazaar install directory. This includes battle data that has not been uploaded yet.',
+    'This deletes the local database, screenshots, and replays under BazaarPlusPlusV7 in The Bazaar install directory. This includes battle data that has not been uploaded yet.',
   resetDataConfirmKeepsInstall:
     'This does not uninstall The Bazaar or the BazaarPlusPlus plugin.',
   resetDataConfirmGameClosed:
@@ -711,7 +711,7 @@ const en: Record<MessageKey, string> = {
   legacyRootUnreadable:
     '{count} {count|item|items} could not be read and {count|is|are} not counted.',
   legacyModReinstallRequired:
-    'The installed BazaarPlusPlus still writes to an old data folder. Reinstall it so it uses BazaarPlusPlusV6.',
+    'The installed BazaarPlusPlus still writes to an old data folder. Reinstall it so it uses BazaarPlusPlusV7.',
   legacyDeleteAction: 'Delete {name}',
   legacyDeleteConfirmTitle: 'Delete legacy data folder',
   legacyDeleteTarget: 'Target: the {name} folder inside {path}',
@@ -720,7 +720,7 @@ const en: Record<MessageKey, string> = {
   legacyDeleteConfirmSpace:
     'Some files may share disk space with another location, so deleting may free less space than shown.',
   legacyDeleteConfirmKeepsCurrent:
-    'Current data (BazaarPlusPlusV6), the mod, and the game are not affected.',
+    'Current data (BazaarPlusPlusV7), the mod, and the game are not affected.',
   legacyDeleteConfirmAcknowledge:
     'I understand the {name} folder will be permanently deleted.',
   legacyDeleteConfirmAction: 'Delete folder',

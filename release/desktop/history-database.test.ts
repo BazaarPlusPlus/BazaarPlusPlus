@@ -3,8 +3,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { assertHistoryDatabaseCompatibility } from './history-database.ts';
-import type { HistoryDatabaseContractPaths } from './history-database.ts';
+import {
+  assertDataRootAlignment,
+  assertHistoryDatabaseCompatibility,
+  assertWorkspaceHistoryDatabaseCompatibility
+} from './history-database.ts';
+import type {
+  HistoryDatabaseContractPaths,
+  WorkspaceDataRootPaths
+} from './history-database.ts';
+import { WORKSPACE_ROOT } from '../product.ts';
 
 const roots: string[] = [];
 
@@ -26,8 +34,8 @@ function fixture({
   ...dataRoots
 }: FixtureOptions): HistoryDatabaseContractPaths {
   const { modDataRoot, installerDataRoot } = {
-    modDataRoot: 'BazaarPlusPlusV6',
-    installerDataRoot: 'BazaarPlusPlusV6',
+    modDataRoot: 'BazaarPlusPlusV7',
+    installerDataRoot: 'BazaarPlusPlusV7',
     ...dataRoots
   };
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-history-db-'));
@@ -102,12 +110,12 @@ test('rejects an installer that reads a different Data Root than the mod writes'
       fixture({
         userVersion: 3,
         supported: [1, 2, 3],
-        modDataRoot: 'BazaarPlusPlusV6',
-        installerDataRoot: 'BazaarPlusPlusV7'
+        modDataRoot: 'BazaarPlusPlusV7',
+        installerDataRoot: 'BazaarPlusPlusV6'
       })
     )
   ).toThrow(
-    /Data Root BazaarPlusPlusV6[\s\S]*installer reads BazaarPlusPlusV7/
+    /Data Root BazaarPlusPlusV7[\s\S]*installer reads BazaarPlusPlusV6/
   );
 });
 
@@ -137,5 +145,134 @@ test.each<[string | undefined, string]>([
         fixture({ userVersion: 3, supported: [1, 2, 3], installerDataRoot })
       )
     ).toThrow(/Invalid installer history database compatibility contract/);
+  }
+);
+
+function workspaceDataRootFixture(
+  overrides: Partial<{
+    contractDataRoot: string;
+    pathConstantsSource: string;
+    updaterRunSource: string;
+    compatibilityDataRoot: string;
+    installerConfigSource: string;
+    androidAppFilesSource: string;
+  }> = {}
+): WorkspaceDataRootPaths {
+  const {
+    contractDataRoot = 'BazaarPlusPlusV7',
+    pathConstantsSource = '// url "https://cdn.example/a//b"\npublic static class PathConstants {\n    public const string DataRootDirectoryName = "BazaarPlusPlusV7";\n}\n',
+    updaterRunSource = '/* public const string DataRootDirectoryName = "Old"; */\ninternal static class UpdaterRun {\n    public const string DataRootDirectoryName = "BazaarPlusPlusV7";\n}\n',
+    compatibilityDataRoot = 'BazaarPlusPlusV7',
+    installerConfigSource = '/// PathConstants.DataRootDirectoryName\npub const BAZAAR_DATA_DIRECTORY: &str = "BazaarPlusPlusV7";\n',
+    androidAppFilesSource = 'final class AppFiles {\n    static final String DATA_ROOT = "BazaarPlusPlusV7";\n}\n'
+  } = overrides;
+  const base = fixture({
+    userVersion: 1,
+    supported: [1],
+    modDataRoot: contractDataRoot,
+    installerDataRoot: compatibilityDataRoot
+  });
+  const root = path.dirname(base.contractPath);
+  const modPathConstantsPath = path.join(root, 'PathConstants.cs');
+  const updaterRunPath = path.join(root, 'UpdaterRun.cs');
+  const installerConfigPath = path.join(root, 'config.rs');
+  const androidAppFilesPath = path.join(root, 'AppFiles.java');
+  fs.writeFileSync(modPathConstantsPath, pathConstantsSource);
+  fs.writeFileSync(updaterRunPath, updaterRunSource);
+  fs.writeFileSync(installerConfigPath, installerConfigSource);
+  fs.writeFileSync(androidAppFilesPath, androidAppFilesSource);
+  return {
+    ...base,
+    modPathConstantsPath,
+    updaterRunPath,
+    installerConfigPath,
+    androidAppFilesPath
+  };
+}
+
+test('workspace Data Root parity gate accepts aligned declarations and real workspace', () => {
+  expect(assertDataRootAlignment(workspaceDataRootFixture())).toBe(1);
+  expect(assertWorkspaceHistoryDatabaseCompatibility(WORKSPACE_ROOT)).toBe(1);
+});
+
+test.each([
+  [
+    'PathConstants.cs',
+    {
+      pathConstantsSource:
+        'public static class PathConstants { public const string DataRootDirectoryName = "BazaarPlusPlusV6"; }'
+    },
+    /mod PathConstants\.DataRootDirectoryName: BazaarPlusPlusV6/
+  ],
+  [
+    'UpdaterRun.cs',
+    {
+      updaterRunSource:
+        'internal static class UpdaterRun { public const string DataRootDirectoryName = "BazaarPlusPlusV6"; }'
+    },
+    /Updater UpdaterRun\.DataRootDirectoryName: BazaarPlusPlusV6/
+  ],
+  [
+    'config.rs',
+    {
+      installerConfigSource:
+        'pub const BAZAAR_DATA_DIRECTORY: &str = "BazaarPlusPlusV6";'
+    },
+    /installer config\.BAZAAR_DATA_DIRECTORY: BazaarPlusPlusV6/
+  ],
+  [
+    'AppFiles.java',
+    {
+      androidAppFilesSource:
+        'final class AppFiles { static final String DATA_ROOT = "BazaarPlusPlusV6"; }'
+    },
+    /Android AppFiles\.DATA_ROOT: BazaarPlusPlusV6/
+  ]
+])(
+  'workspace Data Root parity gate rejects drift in %s',
+  (_name, override, pattern) => {
+    expect(() =>
+      assertDataRootAlignment(workspaceDataRootFixture(override))
+    ).toThrow(pattern);
+  }
+);
+
+test.each([
+  [
+    'commented-out PathConstants.cs constant',
+    {
+      pathConstantsSource:
+        '// public const string DataRootDirectoryName = "BazaarPlusPlusV7";'
+    },
+    /Invalid Data Root declaration in mod PathConstants/
+  ],
+  [
+    'duplicate UpdaterRun.cs constant',
+    {
+      updaterRunSource:
+        'public const string DataRootDirectoryName = "BazaarPlusPlusV7";\npublic const string DataRootDirectoryName = "BazaarPlusPlusV7";'
+    },
+    /Invalid Data Root declaration in Updater UpdaterRun/
+  ],
+  [
+    'nested path in config.rs',
+    {
+      installerConfigSource: 'pub const BAZAAR_DATA_DIRECTORY: &str = "bad/v7";'
+    },
+    /Invalid Data Root directory name in installer config/
+  ],
+  [
+    'empty value in AppFiles.java',
+    {
+      androidAppFilesSource: 'static final String DATA_ROOT = "";'
+    },
+    /Invalid Data Root directory name in Android AppFiles/
+  ]
+])(
+  'workspace Data Root parity gate rejects malformed declaration (%s)',
+  (_name, override, pattern) => {
+    expect(() =>
+      assertDataRootAlignment(workspaceDataRootFixture(override))
+    ).toThrow(pattern);
   }
 );

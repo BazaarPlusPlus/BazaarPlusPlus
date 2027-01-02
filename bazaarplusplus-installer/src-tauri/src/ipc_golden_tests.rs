@@ -128,6 +128,8 @@ fn seed_legacy_roots(fixture: &Fixture) {
     write(&game.join("BazaarPlusPlusV4/bazaarplusplus.db"), &[0; 34]);
     write(&game.join("BazaarPlusPlusV5/bazaarplusplus.db"), &[0; 56]);
     write(&game.join("BazaarPlusPlusV5/Screenshots/run.png"), &[0; 7]);
+    write(&game.join("BazaarPlusPlusV6/bazaarplusplus.db"), &[0; 78]);
+    write(&game.join("BazaarPlusPlusV6/Screenshots/run.png"), &[0; 9]);
     write(&paths::database_path(game), b"current");
     write(
         &game.join("BepInEx/plugins/BazaarPlusPlus.history-database.json"),

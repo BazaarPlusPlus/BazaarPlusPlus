@@ -782,6 +782,100 @@ public sealed class ReleaseManifestClientTests
         );
     }
 
+    [Theory]
+    [InlineData("6.9.0.prod", 1)]
+    [InlineData("6.9.9.prod", 2)]
+    public async Task A_6_9_x_desktop_client_encountering_a_7_0_0_release_manifest_resolves_to_manual_update(
+        string runningVersion,
+        int runningHistorySchema
+    )
+    {
+        var v6UpdaterDigest = new string('6', 64);
+        var v7UpdaterDigest = new string('7', 64);
+        var zipSha = new string('a', 64);
+        var manifest700 = $$"""
+            {
+              "version": "7.0.0",
+              "downloads": {
+                "darwin-aarch64": {
+                  "managedPayload": {
+                    "url": "https://cdn.example/installer/7.0.0/darwin-aarch64/managed/managed.zip",
+                    "size": 1000,
+                    "sha256": "{{zipSha}}",
+                    "signature": "zip-sig"
+                  },
+                  "historyDatabaseUserVersion": 1,
+                  "nonManagedPayloadDigest": "{{v7UpdaterDigest}}"
+                }
+              }
+            }
+            """;
+
+        var fetched = await Fetch(
+            _ => Response(HttpStatusCode.OK, manifest700),
+            platformKey: ReleaseManifestEndpoints.MacPlatformKey
+        );
+        True(fetched.Succeeded, "7.0.0 release manifest fetch must succeed.");
+
+        var tempRoot = Directory.CreateTempSubdirectory("bpp-desktop-69x-700-").FullName;
+        try
+        {
+            var installRoot = Path.Combine(tempRoot, "game");
+            var v6DataRoot = Path.Combine(installRoot, "BazaarPlusPlusV6");
+            var installedManifestPath =
+                BazaarPlusPlus.Infrastructure.SelfUpdate.SelfUpdatePaths.InstalledManifest(
+                    installRoot,
+                    BazaarPlusPlus.Infrastructure.SelfUpdate.SelfUpdateHost.Desktop
+                );
+            Directory.CreateDirectory(Path.GetDirectoryName(installedManifestPath)!);
+            File.WriteAllText(
+                installedManifestPath,
+                "bpp-managed-payload-manifest 1\n"
+                    + "version 6.9.9\n"
+                    + "platform darwin-aarch64\n"
+                    + $"history-database-user-version {runningHistorySchema}\n"
+                    + $"non-managed-payload-digest {v6UpdaterDigest}\n"
+                    + $"file {zipSha} 4 BepInEx/plugins/BazaarPlusPlus.dll\n"
+            );
+
+            var selfUpdate = new MainMenuSelfUpdate(
+                installRoot,
+                v6DataRoot,
+                ReleaseManifestEndpoints.MacPlatformKey,
+                BazaarPlusPlus.Infrastructure.SelfUpdate.SelfUpdateHost.Desktop,
+                runningHistorySchema,
+                downloadClient: () =>
+                    throw new InvalidOperationException(
+                        "6.9.x must never download or stage a 7.0.0 Managed Payload."
+                    )
+            );
+            var evaluation = selfUpdate.Evaluate(runningVersion, fetched);
+            Equal(
+                BazaarPlusPlus.Infrastructure.SelfUpdate.SelfUpdateDecision.ManualUpdate,
+                evaluation.Decision,
+                "Changed Updater digest between 6.9.x and 7.0.0 must require ManualUpdate."
+            );
+
+            MainMenuVersionUpdateState.SetStatus(MainMenuUpdateStatus.None);
+            selfUpdate.Apply(evaluation);
+            Equal(
+                MainMenuUpdateStatus.ManualUpdate,
+                MainMenuVersionUpdateState.Current.Status,
+                "Applying a 6.9.x -> 7.0.0 evaluation must set ManualUpdate status."
+            );
+            True(
+                !Directory.Exists(
+                    BazaarPlusPlus.Infrastructure.SelfUpdate.SelfUpdatePaths.Updates(v6DataRoot)
+                ),
+                "6.9.x must create no Updates directory for 7.0.0."
+            );
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
     private static async Task<ReleaseManifestFetchResult> Fetch(
         Func<HttpRequestMessage, HttpResponseMessage> send,
         CancellationToken cancellationToken = default,

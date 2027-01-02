@@ -21,7 +21,7 @@ function installState(overrides: Partial<InstallState> = {}): InstallState {
       can_uninstall: false,
       can_launch: true
     },
-    data_root_path: '/Applications/The Bazaar/BazaarPlusPlusV6',
+    data_root_path: '/Applications/The Bazaar/BazaarPlusPlusV7',
     has_resettable_data: true,
     has_bepinex_files: true,
     warnings: [],
@@ -270,7 +270,7 @@ describe('install workflow confirmation lifecycle', () => {
       phase: 'confirming',
       target: {
         kind: 'reset-data',
-        dataRootPath: '/Applications/The Bazaar/BazaarPlusPlusV6',
+        dataRootPath: '/Applications/The Bazaar/BazaarPlusPlusV7',
         gamePath: '/Applications/The Bazaar'
       }
     });
@@ -280,20 +280,20 @@ describe('install workflow confirmation lifecycle', () => {
       phase: 'failed',
       target: {
         kind: 'reset-data',
-        dataRootPath: '/Applications/The Bazaar/BazaarPlusPlusV6',
+        dataRootPath: '/Applications/The Bazaar/BazaarPlusPlusV7',
         gamePath: '/Applications/The Bazaar'
       },
       problem: { diagnostic: 'reset failed' }
     });
     expect(resetBppData).toHaveBeenCalledWith(
       '/Applications/The Bazaar',
-      '/Applications/The Bazaar/BazaarPlusPlusV6'
+      '/Applications/The Bazaar/BazaarPlusPlusV7'
     );
 
     expect(await workflow.intents.confirm()).toBe(true);
     expect(resetBppData).toHaveBeenLastCalledWith(
       '/Applications/The Bazaar',
-      '/Applications/The Bazaar/BazaarPlusPlusV6'
+      '/Applications/The Bazaar/BazaarPlusPlusV7'
     );
     expect(workflow.getSnapshot().notice?.code).toBe('reset_data_done');
     expect(workflow.getSnapshot().confirmation).toBeNull();

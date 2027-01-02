@@ -109,6 +109,15 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
     ['installer', 'release', 'android']
   ],
+  [
+    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/Paths/PathConstants.cs',
+    ['release']
+  ],
+  ['bazaarplusplus-mod/src/BazaarPlusPlus.Updater/UpdaterRun.cs', ['release']],
+  [
+    'bazaarplusplus-android/app/src/main/java/com/bazaarplusplus/android/launch/AppFiles.java',
+    ['release']
+  ],
   ['bazaarplusplus-mod/build/game-libs.lock.json', ['release', 'site']],
   // Generated snapshots are gitignored. Preserve the Site check if one enters a diff.
   ['bazaarplusplus-mod/game-libs/', ['site']],
@@ -163,6 +172,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
     'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
     ['mod', 'release']
   ],
+  ['bazaarplusplus-installer/src-tauri/src/config.rs', ['release']],
   ['bazaarplusplus-installer/src-tauri/tauri.conf.json', ['mod', 'release']],
   ...[
     'src-tauri/tauri.macos.conf.json',

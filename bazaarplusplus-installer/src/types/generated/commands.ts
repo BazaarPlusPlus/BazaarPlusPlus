@@ -502,7 +502,7 @@ export type LegacyDataState = {
  *  One Legacy Root. [`LegacyRoot::ALL`] is the only list of them in the
  *  installer; it never contains the current Data Root.
  */
-export type LegacyRoot = "BazaarPlusPlus" | "BazaarPlusPlusV4" | "BazaarPlusPlusV5";
+export type LegacyRoot = "BazaarPlusPlus" | "BazaarPlusPlusV4" | "BazaarPlusPlusV5" | "BazaarPlusPlusV6";
 
 export type LocalStreamFrame = {
 	seq: number,
