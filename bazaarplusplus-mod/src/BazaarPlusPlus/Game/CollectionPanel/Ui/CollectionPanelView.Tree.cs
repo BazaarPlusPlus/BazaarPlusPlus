@@ -564,6 +564,7 @@ internal sealed partial class CollectionPanelView
         {
             focused = true;
             _searchFocused = true;
+            UpdateInputFocus();
             _searchFocusPulseElapsed = 0f;
             RefreshFrame();
         });
@@ -571,6 +572,7 @@ internal sealed partial class CollectionPanelView
         {
             focused = false;
             _searchFocused = false;
+            ReleaseInputFocus();
             _searchFocusPulseElapsed = 0f;
             RefreshFrame();
         });
