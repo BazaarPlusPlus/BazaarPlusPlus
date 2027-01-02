@@ -207,7 +207,7 @@ public sealed class ScreenshotCodecTests : IDisposable
         Assert.NotNull(result);
         Assert.Equal((1440, 960), (result.Width, result.Height));
         Assert.True(result.Quality < 90);
-        Assert.InRange(result.Bytes.Length, 1, BundleLimitsV6.MaxScreenshotBytes);
+        Assert.InRange(result.Bytes.Length, 1, BundleLimits.MaxScreenshotBytes);
     }
 
     // Independent fixture writer using the test runtime's zlib framing.

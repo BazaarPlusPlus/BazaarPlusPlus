@@ -81,7 +81,7 @@ export const SHARED_INPUTS: [string, string[]][] = [
   ],
   ['bazaarplusplus-android/contracts/', ['mod']],
   [
-    'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/',
+    'bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/',
     ['server', 'analyzer', 'bot', 'release']
   ],
   [

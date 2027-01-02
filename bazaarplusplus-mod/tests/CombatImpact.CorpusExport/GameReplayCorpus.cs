@@ -103,7 +103,7 @@ internal sealed record GameReplayCorpus(
                 continue;
             }
 
-            var opened = RunBundleV6Contract.Open(bundleBytes);
+            var opened = RunBundleContract.Open(bundleBytes);
             if (opened.Value == null)
             {
                 invalidPayloads.Add($"{bundleName}:{opened.FailureKind}");

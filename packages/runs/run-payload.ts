@@ -4,7 +4,7 @@ import type { StreamFrame } from './message-stream/stream';
 import { decodeMessagePack } from './msgpack';
 
 /** The Run segment layout is bazaarplusplus-mod/docs/contracts/run-payload-v6.md. */
-const PAYLOAD_FORMAT_VERSION = 6;
+export const PAYLOAD_FORMAT_VERSION = 6;
 const MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 
 type CardSetStatus = 'captured' | 'empty' | 'missing';
@@ -61,7 +61,7 @@ export type RunDetail = {
   stream: StreamFrame[] | null;
   /** The size budget dropped the stream (`message_stream_omitted`). */
   streamOmitted: boolean;
-  /** RunFactsV6 key 25: `desktop` or `android`, null when not recorded. */
+  /** RunFacts key 25: `desktop` or `android`, null when not recorded. */
   platform: string | null;
   markers: BattleMarker[];
   /** Card names by TemplateId, from every card set of the Run's Battles. */

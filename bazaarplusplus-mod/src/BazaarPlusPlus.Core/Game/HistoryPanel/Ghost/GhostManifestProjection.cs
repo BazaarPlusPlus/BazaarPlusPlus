@@ -14,7 +14,7 @@ public static class GhostManifestProjection
     internal static PvpBattleManifest BuildRecorderPerspectiveManifest(
         GhostBundleReference reference,
         string runId,
-        RunBattleV6 battle,
+        RunBattle battle,
         IPvpBattleEvidenceBinding evidence
     ) => BuildUploaderManifest(reference.LocalBattleId, runId, battle, evidence);
 
@@ -22,7 +22,7 @@ public static class GhostManifestProjection
     public static PvpBattleManifest BuildUploaderManifest(
         string battleId,
         string runId,
-        RunBattleV6 battle,
+        RunBattle battle,
         IPvpBattleEvidenceBinding evidence
     ) =>
         new()
@@ -71,7 +71,7 @@ public static class GhostManifestProjection
         };
 
     internal static List<PvpBattleCardDocument>? BuildCardDocuments(
-        IReadOnlyList<BattleCardV6>? items,
+        IReadOnlyList<BattleCard>? items,
         IPvpBattleEvidenceBinding evidence
     ) =>
         items == null
@@ -81,7 +81,7 @@ public static class GhostManifestProjection
             );
 
     private static PvpBattleCardSetCapture BuildCapture(
-        BattleCardSnapshotsV6? snapshots,
+        BattleCardSnapshots? snapshots,
         string label,
         IPvpBattleEvidenceBinding evidence
     )
@@ -104,7 +104,7 @@ public static class GhostManifestProjection
 
     // Bundle cards carry native enum integers. Size zero means the game supplied no size.
     private static PvpBattleCardSnapshot? MapCard(
-        BattleCardV6 item,
+        BattleCard item,
         IPvpBattleEvidenceBinding evidence
     )
     {

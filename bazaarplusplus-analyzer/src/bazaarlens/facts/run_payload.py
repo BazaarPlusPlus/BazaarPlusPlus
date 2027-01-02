@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from typing import Any, cast
 
+from bazaarlens.bundle_source import RUN_FORMAT_VERSION
+
 MAX_DECOMPRESSED_RUN_BYTES = 64 * 1024 * 1024
 
 
@@ -41,15 +43,15 @@ def decode_run_payload(content: bytes) -> tuple[Any, ...]:
     except (ValueError, TypeError, struct.error) as error:
         raise RunPayloadError("run_payload_decode_failed", "Run MessagePack is invalid") from error
     version = _integer(root[0], "payload.version")
-    if version != 6:
+    if version != RUN_FORMAT_VERSION:
         raise RunPayloadError("payload_version_unsupported", "Run version is unsupported")
-    return _v6_times_as_text(root)
+    return _times_as_text(root)
 
 
 _UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
-def _v6_times_as_text(root: tuple[Any, ...]) -> tuple[Any, ...]:
+def _times_as_text(root: tuple[Any, ...]) -> tuple[Any, ...]:
     """Run and Battle timestamps cross from Unix milliseconds to millisecond-precision UTC text."""
     try:
         run = _with_slot(root[3], 22, "run", 3, _ms_text)
@@ -67,7 +69,7 @@ def _v6_times_as_text(root: tuple[Any, ...]) -> tuple[Any, ...]:
             for battle in _array(root[5], "payload.battles")
         ]
     except (ValueError, TypeError, OverflowError) as error:
-        raise RunPayloadError("run_payload_decode_failed", "Run V6 times are invalid") from error
+        raise RunPayloadError("run_payload_decode_failed", "Run times are invalid") from error
     return (*root[:3], run, root[4], battles, *root[6:])
 
 

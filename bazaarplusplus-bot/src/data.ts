@@ -7,6 +7,7 @@ import type { Env } from './env';
 import type { BuildSnapshot, BundleRef, HeroSnapshot } from './model';
 
 const CDN = 'https://cdn.bazaarplusplus.com';
+const METRICS = `${CDN}/metrics/v6`;
 const JSON_CACHE_TTL_MS = 5 * 60 * 1000;
 const JSON_CACHE_MAX_ENTRIES = 9;
 const SQLITE_IN_CHUNK_SIZE = 90;
@@ -80,7 +81,7 @@ export async function cachedJson<T>(
 export const names = (signal: AbortSignal) =>
   cachedJson<Names>(`${CDN}/mod-data/zh-names/zh-names.json`, signal);
 export const heroes = (signal: AbortSignal) =>
-  cachedJson<HeroSnapshot>(`${CDN}/metrics/v6/heroes/latest.json`, signal);
+  cachedJson<HeroSnapshot>(`${METRICS}/heroes/latest.json`, signal);
 export type CardArt = ReturnType<typeof readCatalogIndex>['cards'];
 export const CARD_ART = publishedCardSource.base.slice(0, -1);
 export const cardArt = (signal: AbortSignal) =>
@@ -91,7 +92,7 @@ export const cardArt = (signal: AbortSignal) =>
     (index) => readCatalogIndex(index).cards
   );
 export const builds = (signal: AbortSignal) =>
-  cachedJson<BuildSnapshot>(`${CDN}/metrics/v6/builds/latest.json`, signal);
+  cachedJson<BuildSnapshot>(`${METRICS}/builds/latest.json`, signal);
 interface Player {
   account_id: string;
   display_name: string;

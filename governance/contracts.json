@@ -149,20 +149,20 @@
       "id": "C0-bundle-v6",
       "name": "Bundle V6 wire payload",
       "tier": "C0",
-      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.ModApi/Bundle/BundleV6Codec.cs",
+      "producer": "bazaarplusplus-mod/src/BazaarPlusPlus.ModApi/Bundle/BundleCodec.cs",
       "consumers": ["server", "analyzer", "bot"],
       "schemaPaths": [
         "bazaarplusplus-server/contracts/v6/manifest.schema.json"
       ],
       "fixturePaths": [
-        "bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64"
+        "bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64"
       ],
       "compatibilitySla": "Backward compatible within the published major version",
       "rolloutOrder": "Expand -> publish -> observe -> contract"
     },
     {
       "id": "C0-run-payload-v6",
-      "name": "RunPayloadV6 and RunEventV6",
+      "name": "RunPayload and RunEvent",
       "tier": "C0",
       "producer": "packages/runs/message-stream/wire.ts",
       "consumers": ["site", "server", "bot"],

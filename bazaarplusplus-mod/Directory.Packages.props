@@ -34,7 +34,7 @@
     MessagePack advisories fixed only in 3.1.7 and later. The net10.0 package stays pinned to the
     game's Managed/MessagePack.dll 3.1.4 (the same file), so both hosts decode the Run segment with
     one library (ADR-0013). The Android host ships this package, so the trust boundary carries the
-    argument: both codecs use the contractless resolver, RunPayloadV6Codec decodes server bytes
+    argument: both codecs use the contractless resolver, RunPayloadCodec decodes server bytes
     with MessagePackSecurity.UntrustedData and a size cap, and the public MessagePackGzipCodec runs
     at default security on payload files BPP wrote under its Data Root. No Typeless, LZ4, or
     ExpandoObject. Drop these when the game ships a patched MessagePack and the pin follows it.

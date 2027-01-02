@@ -592,9 +592,9 @@ public sealed class GhostBattleSyncTests
     [Fact]
     public void RecorderPerspectiveManifestKeepsSides()
     {
-        var battle = new RunBattleV6
+        var battle = new RunBattle
         {
-            Facts = new BattleFactsV6
+            Facts = new BattleFacts
             {
                 RecordedAtMs = 1_785_974_400_000,
                 CombatKind = "PVPCombat",
@@ -602,18 +602,18 @@ public sealed class GhostBattleSyncTests
                 WinnerCombatantId = "Player",
                 LoserCombatantId = "Opponent",
             },
-            Participants = new BattleParticipantsV6
+            Participants = new BattleParticipants
             {
-                Player = new BattleParticipantV6
+                Player = new BattleParticipant
                 {
                     AccountId = "U",
                     DisplayName = "Uploader",
                     Income = 7,
                     Gold = 11,
                 },
-                Opponent = new BattleParticipantV6 { AccountId = "L", DisplayName = "Local" },
+                Opponent = new BattleParticipant { AccountId = "L", DisplayName = "Local" },
             },
-            Snapshots = new BattleCardSnapshotsV6
+            Snapshots = new BattleCardSnapshots
             {
                 CardSets =
                 [
@@ -679,7 +679,7 @@ public sealed class GhostBattleSyncTests
         );
     }
 
-    private static BattleCardSetV6 SnapshotSet(string label, string templateId) =>
+    private static BattleCardSet SnapshotSet(string label, string templateId) =>
         new()
         {
             Label = label,
@@ -687,13 +687,13 @@ public sealed class GhostBattleSyncTests
             Source = "Runtime",
             Items =
             [
-                new BattleCardV6
+                new BattleCard
                 {
                     InstanceId = templateId,
                     TemplateId = templateId,
                     HiddenTags = label == "player_hand" ? ["Burn", "Damage"] : null,
                 },
-                new BattleCardV6
+                new BattleCard
                 {
                     InstanceId = templateId + "-unnamed",
                     TemplateId = templateId,

@@ -13,7 +13,7 @@ import {
 
 const GOLDEN = resolve(
   import.meta.dirname,
-  '../../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
+  '../../../bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64'
 );
 
 function golden(): Uint8Array {

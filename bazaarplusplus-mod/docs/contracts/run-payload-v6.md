@@ -1,12 +1,12 @@
 # Run payload V6 contract
 
 The Run segment inside a V6 Bundle uses media type `application/x-bpp-run-v6`. Its bytes are a
-gzip stream containing one MessagePack `RunPayloadV6` object. Bundle validation, segment length,
+gzip stream containing one MessagePack `RunPayload` object. Bundle validation, segment length,
 and the compressed-segment SHA-256 are handled before this payload is decompressed.
 
 ## Compatibility
 
-- `payload_format_version` is `6` (`RunPayloadV6.PayloadFormatVersion`, MessagePack key `0`).
+- `payload_format_version` is `6` (`RunPayload.PayloadFormatVersion`, MessagePack key `0`).
 - The serialized graph is public because it is decoded in the Unity/Mono runtime.
 - Every DTO is encoded as a MessagePack array with the numeric keys declared by its `[Key]`
   attributes. Existing keys are immutable. Additive fields must use new trailing keys.
@@ -22,20 +22,20 @@ and the compressed-segment SHA-256 are handled before this payload is decompress
 | 0 | `PayloadFormatVersion` | int | Always `6` |
 | 1 | `RunId` | string | Stable local Run identity |
 | 2 | `PlayerAccountId` | string | Frozen Run player identity |
-| 3 | `Run` | `RunFactsV6` | Final Run facts |
-| 4 | `Events` | `RunEventV6[]` | Run events ordered by sequence |
-| 5 | `Battles` | `RunBattleV6[]` | Battle facts and optional replay inputs |
+| 3 | `Run` | `RunFacts` | Final Run facts |
+| 4 | `Events` | `RunEvent[]` | Run events ordered by sequence |
+| 5 | `Battles` | `RunBattle[]` | Battle facts and optional replay inputs |
 | 6 | `ReplayableBattleIds` | string[] | Battles retaining snapshots and all replay phases |
-| 7 | `Degradation` | `PayloadDegradationV6` | Deterministic size/input degradation record |
-| 8 | `MessageStream` | `RunMessageFrameV6[]` or null | The Run Message Stream; absent before the key existed |
+| 7 | `Degradation` | `PayloadDegradation` | Deterministic size/input degradation record |
+| 8 | `MessageStream` | `RunMessageFrame[]` or null | The Run Message Stream; absent before the key existed |
 
-Every time is a Unix millisecond integer (MessagePack int): `RunFactsV6` keys `3` and `4`
-(`StartedAtMs`, nullable `EndedAtMs`), `RunEventV6` key `1` (`TimestampMs`), `RunMessageFrameV6`
-key `1` (`TimestampMs`), and `BattleFactsV6` key `0` (`RecordedAtMs`).
+Every time is a Unix millisecond integer (MessagePack int): `RunFacts` keys `3` and `4`
+(`StartedAtMs`, nullable `EndedAtMs`), `RunEvent` key `1` (`TimestampMs`), `RunMessageFrame`
+key `1` (`TimestampMs`), and `BattleFacts` key `0` (`RecordedAtMs`).
 
 ## Nested objects
 
-`RunFactsV6` records hero, mode, seed, start/end time, terminal status, day/hour, wins/losses,
+`RunFacts` records hero, mode, seed, start/end time, terminal status, day/hour, wins/losses,
 starting and final rank/rating, rating delta, final economy/build values, build channel, mod
 version, the game version the Run started under, and the sealing bundler's provenance. Its keys are
 `0..27` in property declaration order. Keys `22` and `23` are the game version, for statistics split
@@ -58,11 +58,11 @@ Keys `22` and `23` come from the Run's `run_started` event; `RunPayloadComposer`
 the stored events, before the size budget can trim any. Keys `24` and `25` are stamped by
 `RunPayloadComposer` at seal time from the sealing host.
 
-`RunEventV6` uses keys `0..3` for sequence, timestamp, kind, and the structured event JSON.
+`RunEvent` uses keys `0..3` for sequence, timestamp, kind, and the structured event JSON.
 `PayloadJson` does not repeat `run_id`, `seq`, `ts`, or `kind`: the Run root and the event's keys
 `0..2` own them, and every consumer reads them from there. The JSON keeps the remaining fields of
 the stored event in stored order; the events carry no version of their own, the run format
-version (`BundleLimitsV6.RunFormatVersion`) covers them.
+version (`BundleLimits.RunFormatVersion`) covers them.
 `RunPayloadComposer.EventPayloadBody` does the stripping. The Bundle pipeline does not reinterpret it.
 A `run_started` or `run_resumed` event also carries `server_build_id` and `game_data_etag`, the
 values above as read when that event was written; a field that was not read is omitted. A resumed
@@ -101,21 +101,21 @@ while permanent buffs to excluded stats such as `DamageAmount` appear in the clo
 
 Rows of kind `stream_message` and `stream_command` are not events: they make up key `8`, below.
 
-`RunBattleV6` uses keys `0..4` for Battle ID, `BattleFactsV6`, `BattleParticipantsV6`, nullable
-`BattleCardSnapshotsV6`, and nullable `BattleReplayV6`. A Battle is replayable only when both
+`RunBattle` uses keys `0..4` for Battle ID, `BattleFacts`, `BattleParticipants`, nullable
+`BattleCardSnapshots`, and nullable `BattleReplay`. A Battle is replayable only when both
 nullable fields exist, Spawn, Combat, and Despawn replay byte arrays are non-empty, and snapshots
 contain exactly one non-`Missing` set for each of `player_hand`, `player_skills`, `opponent_hand`,
-and `opponent_skills`, with no duplicate or extra set. `RunBundleV6Contract` owns this predicate on
+and `opponent_skills`, with no duplicate or extra set. `RunBundleContract` owns this predicate on
 both composition and ghost-import paths.
 
-`BattleParticipantV6` carries account/display/hero/rank/rating/level/prestige/victories plus
+`BattleParticipant` carries account/display/hero/rank/rating/level/prestige/victories plus
 payload-only income, gold, hand-item count, and skill count. The counts (keys `10` and `11`) are the
 number of `Item`-type cards in that side's `*_hand` set and of `Skill`-type cards in its `*_skills`
 set, and are `null` when that set is `Missing`. `RunPayloadComposer` counts them before the size
 budget runs, so they remain when trimming drops a Battle's snapshots. Manifest projection
 normalization is a separate operation and does not copy nullable payload values blindly.
 
-`BattleCardSnapshotsV6` contains the four captured card sets. `BattleCardV6` preserves stable
+`BattleCardSnapshots` contains the four captured card sets. `BattleCard` preserves stable
 template and instance identity, type/size/location, display metadata, tags, integer attributes, and
 hidden tags. `Size` is the size the card held on the board, not its template's: a Tiny item
 (`GLOSSARY.md`) keeps its `TemplateId`, records a `Size` one step below its template's, and carries
@@ -125,7 +125,7 @@ tags merged and sorted ordinally). It is `null` when not captured (and absent fr
 before the key existed) and `[]` when captured and empty. Both Desktop and Android Hosts capture it
 for board, skill, and stash cards.
 
-`BattleReplayV6` uses keys `0..3` for replay version and the native Spawn, Combat, and Despawn
+`BattleReplay` uses keys `0..3` for replay version and the native Spawn, Combat, and Despawn
 MessagePack byte sequences. Key `4`, `PlayerAttributes`, is the recording player's attributes as the
 combat opened, keyed by the game's `EPlayerAttributeType` member name. The Spawn message carries
 only the attributes that changed for that player (the game merges them into its own state), so the
@@ -135,7 +135,7 @@ read failed (or on older Android payloads captured before Android parity), and a
 sealed before the key existed. It does not take part in the replayable predicate.
 
 Key `5`, `PlayerStash`, is the cards in the recording player's stash as the combat opened, as
-`BattleCardV6` values read from the live game state like the `player_hand` set. Stash cards can act
+`BattleCard` values read from the live game state like the `player_hand` set. Stash cards can act
 in a combat (quest progress, auras) though no board set holds them. They are not a fifth card set:
 the replayable predicate requires exactly the four sets, so a shipped mod would treat a fifth as
 not replayable. Both Desktop and Android Hosts read it; like key `4`, it is `null` when the read
@@ -149,7 +149,7 @@ Hand and Stash containers as the combat opened. Both Desktop and Android Hosts r
 `null` when unreadable, absent from a payload sealed before the keys existed, outside the replayable
 predicate, and trimmed with the replay by the size budget.
 
-`PayloadDegradationV6` uses keys `0..3` for categories, replay-omitted Battle IDs, omitted event
+`PayloadDegradation` uses keys `0..3` for categories, replay-omitted Battle IDs, omitted event
 count, and whether a requested Screenshot was omitted. The size budget drops, in order, the replays
 and snapshots of non-projection Battles, the whole Run Message Stream (`message_stream_omitted`),
 the replays and snapshots of projected Battles oldest first, snapshots without a replay, and events
@@ -161,7 +161,7 @@ oldest first, except the protected `run_started`, `run_resumed`, `run_completed`
 Key `8` holds what the game received and sent during the Run, in the order the mod observed it
 (ADR-0028): the game's own messages, for following the Run step by step. It is null when nothing
 was recorded (a Run before the key existed, or an Android Run from mod 6.4.5 or older), and dropped whole when the segment
-is over the size limit (`message_stream_omitted` below). `RunMessageFrameV6` uses keys `0..5`; each
+is over the size limit (`message_stream_omitted` below). `RunMessageFrame` uses keys `0..5`; each
 frame sets exactly one of `Message` and `Command`:
 
 | Key | Property | Type | Meaning |
@@ -181,7 +181,7 @@ the whole state.
 ## Golden
 
 The stable encoded sample is
-`tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64`. The mod codec test decodes this gzip
+`tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64`. The mod codec test decodes this gzip
 fixture and pins its decompressed MessagePack bytes (`BPP_UPDATE_GOLDENS=1` rewrites it); gzip
 headers and deflate output can vary by OS/runtime. The analyzer reads the same file and checks its
 Run, Battle, card, and quality rows against its

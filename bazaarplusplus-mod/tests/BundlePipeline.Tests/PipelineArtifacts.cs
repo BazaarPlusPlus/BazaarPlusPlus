@@ -61,9 +61,9 @@ internal sealed class PipelineArtifacts
         return new TestJsonSchemaValidator(schema.RootElement);
     }
 
-    internal OpenedBundleV6 RecordBundle(string name, byte[] bytes)
+    internal OpenedBundle RecordBundle(string name, byte[] bytes)
     {
-        var opened = BundleV6Codec.Open(bytes);
+        var opened = BundleCodec.Open(bytes);
         File.WriteAllBytes(Path.Combine(_directory, name + ".bundle"), bytes);
         File.WriteAllBytes(Path.Combine(_directory, name + ".manifest.json"), opened.ManifestBytes);
 
@@ -83,7 +83,7 @@ internal sealed class PipelineArtifacts
             _runPayloads[name] = new JsonObject
             {
                 ["messagepack_bytes"] = unpacked.Length,
-                ["sha256"] = BundleV6Codec.ComputeSha256Hex(unpacked.ToArray()),
+                ["sha256"] = BundleCodec.ComputeSha256Hex(unpacked.ToArray()),
             };
         }
         if (opened.Screenshot is { } screenshot)
@@ -212,7 +212,7 @@ internal sealed class PipelineArtifacts
     private static void VerifyServerChecksumsUseOurMeasure()
     {
         var bytes = Convert.FromBase64String(Resource("run-only.bundle.b64").Trim());
-        var opened = BundleV6Codec.Open(bytes);
+        var opened = BundleCodec.Open(bytes);
         using var checksums = JsonDocument.Parse(Resource("checksums.json"));
         var entry = checksums.RootElement.GetProperty("run-only.bundle.b64");
         Check.That(

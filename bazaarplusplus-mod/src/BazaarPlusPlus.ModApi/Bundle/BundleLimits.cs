@@ -1,8 +1,9 @@
 #nullable enable
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-public static class BundleLimitsV6
+public static class BundleLimits
 {
+    public const string BundleMagic = "BPPBNDL6";
     public const int BundleVersion = 6;
     public const int RunFormatVersion = 6;
     public const int PrefixBytes = 16;

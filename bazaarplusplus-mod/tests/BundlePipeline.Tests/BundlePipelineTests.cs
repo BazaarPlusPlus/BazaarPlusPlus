@@ -170,7 +170,7 @@ public sealed class BundlePipelineTests : IDisposable
             "The composer should use the shared replayability contract."
         );
         Check.That(
-            RunBundleV6Contract
+            RunBundleContract
                 .Open(runOnly.Bytes)
                 .Value!.TryGetReplayableBattle("battle-seal-001", out _),
             "The sealed replayable battle should resolve through the shared contract."
@@ -572,7 +572,7 @@ public sealed class BundlePipelineTests : IDisposable
         // their random bytes alone exceed the limit by more than the margin.
         const int MixedEventCount = 13;
         Check.That(
-            MixedEventCount * EventEntropy - BundleLimitsV6.MaxRunBytes >= BudgetMargin,
+            MixedEventCount * EventEntropy - BundleLimits.MaxRunBytes >= BudgetMargin,
             "The mixed Run must overflow with every projection trimmed."
         );
         CreateRun(store, "run-budget-mixed", minute: 800, screenshotRequested: false);
@@ -630,8 +630,8 @@ public sealed class BundlePipelineTests : IDisposable
     {
         var length = sealedBundle.Opened.RunPayload.Length;
         Check.That(
-            BundleLimitsV6.MaxRunBytes - length >= margin
-                && length + entropy - BundleLimitsV6.MaxRunBytes >= margin,
+            BundleLimits.MaxRunBytes - length >= margin
+                && length + entropy - BundleLimits.MaxRunBytes >= margin,
             $"{name}: the trim decision must stay {margin} bytes from the limit (segment {length})."
         );
     }
@@ -714,10 +714,10 @@ public sealed class BundlePipelineTests : IDisposable
         var opened = artifacts.RecordBundle(name, bytes);
         Check.That(opened.Manifest.BundleId == bundleId, "File identity should match the outbox.");
         Check.That(
-            RunBundleV6Contract.Open(bytes).Succeeded,
+            RunBundleContract.Open(bytes).Succeeded,
             $"{name} should satisfy the Run Bundle contract."
         );
-        var payload = RunPayloadV6Codec.Decode(opened.RunPayload);
+        var payload = RunPayloadCodec.Decode(opened.RunPayload);
         Check.That(payload.RunId == runId, "The payload should preserve the Run identity.");
         return new SealedBundle(bytes, opened, payload);
     }
@@ -814,7 +814,7 @@ public sealed class BundlePipelineTests : IDisposable
             "SELECT file_name FROM bundle_outbox WHERE run_id='run-segment' AND status='pending';"
         )!;
         var bytes = TestInputs.ScratchBytes(Path.Combine(PathConstants.BundleOutbox(root), file));
-        var payload = RunPayloadV6Codec.Decode(BundleV6Codec.Open(bytes).RunPayload);
+        var payload = RunPayloadCodec.Decode(BundleCodec.Open(bytes).RunPayload);
         Assert(
             payload.Run.Seed == null,
             "The V6 database has no seed; the Run segment carries null."
@@ -829,7 +829,7 @@ public sealed class BundlePipelineTests : IDisposable
             runEvent.TimestampMs == started + 5_000
                 && runEvent.Seq == 1
                 && runEvent.Kind == "state_changed",
-            "The RunEventV6 envelope carries the event's Unix-millisecond time, sequence, and kind."
+            "The RunEvent envelope carries the event's Unix-millisecond time, sequence, and kind."
         );
         var body = JsonNode.Parse(runEvent.PayloadJson)!.AsObject();
         Assert(
@@ -972,21 +972,21 @@ public sealed class BundlePipelineTests : IDisposable
         );
     }
 
-    private static BundleBuildResultV6 BuildRunOnlyBundle(
+    private static BundleBuildResult BuildRunOnlyBundle(
         string bundleId,
         string runId,
         string accountId,
         long createdAtMs
     ) =>
-        BundleV6Codec.Build(
-            new BundleBuildInputV6
+        BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = bundleId,
                 CreatedAtMs = createdAtMs,
                 RunId = runId,
                 PlayerAccountId = accountId,
-                RunPayload = RunPayloadV6Codec.Encode(
-                    new RunPayloadV6 { RunId = runId, PlayerAccountId = accountId }
+                RunPayload = RunPayloadCodec.Encode(
+                    new RunPayload { RunId = runId, PlayerAccountId = accountId }
                 ),
             }
         );
@@ -1163,7 +1163,7 @@ public sealed class BundlePipelineTests : IDisposable
                 && sealedPve.Opened.Manifest.Platform == "desktop"
                 && sealedPve.Payload.Run.BundlerVersion == "6.5.0"
                 && sealedPve.Payload.Run.Platform == "desktop",
-            "Sealing stamps bundler_version and platform on both manifest and RunFactsV6."
+            "Sealing stamps bundler_version and platform on both manifest and RunFacts."
         );
         var pveEvent = sealedPve.Payload.Events.Single(e => e.Kind == "pve_combat_recorded");
         var stream = sealedPve.Payload.MessageStream!;
@@ -1213,9 +1213,9 @@ public sealed class BundlePipelineTests : IDisposable
         );
         Check.That(!string.IsNullOrEmpty(fileName), $"{name}: expected an outbox row for {runId}.");
         var bytes = TestInputs.ScratchBytes(Path.Combine(outbox, fileName!));
-        var opened = BundleV6Codec.Open(bytes);
+        var opened = BundleCodec.Open(bytes);
         PipelineArtifacts.ValidateManifestSchema(name, opened.ManifestBytes);
-        return new SealedBundle(bytes, opened, RunPayloadV6Codec.Decode(opened.RunPayload));
+        return new SealedBundle(bytes, opened, RunPayloadCodec.Decode(opened.RunPayload));
     }
 
     [Fact]
@@ -1265,11 +1265,11 @@ public sealed class BundlePipelineTests : IDisposable
     [Fact]
     public static async Task VerifyUploadClientAsync()
     {
-        var payload = RunPayloadV6Codec.Encode(
-            new RunPayloadV6 { RunId = "run-http", PlayerAccountId = "account-http" }
+        var payload = RunPayloadCodec.Encode(
+            new RunPayload { RunId = "run-http", PlayerAccountId = "account-http" }
         );
-        var built = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var built = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000111",
                 CreatedAtMs = 1_785_628_800_000,
@@ -1451,7 +1451,7 @@ internal sealed class CaptureHandler(Queue<object> answers) : HttpMessageHandler
         ContentDigests.Add(request.Headers.GetValues("Content-Digest").Single());
         if (request.Content.Headers.ContentLength != Bodies[^1].Length)
             throw new InvalidOperationException("Content-Length required");
-        if (request.Content.Headers.ContentType!.MediaType != BundleLimitsV6.BundleContentType)
+        if (request.Content.Headers.ContentType!.MediaType != BundleLimits.BundleContentType)
             throw new InvalidOperationException("Bundle Content-Type required");
         return answers.Dequeue() switch
         {
@@ -1589,4 +1589,4 @@ internal static class SealInputs
     }
 }
 
-internal sealed record SealedBundle(byte[] Bytes, OpenedBundleV6 Opened, RunPayloadV6 Payload);
+internal sealed record SealedBundle(byte[] Bytes, OpenedBundle Opened, RunPayload Payload);

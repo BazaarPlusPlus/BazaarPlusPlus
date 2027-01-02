@@ -82,10 +82,10 @@ internal sealed class SampleStore
     }
 
     // Commit the Run row first because the battle store attaches only to a Run it can read.
-    public bool Import(OpenedRunBundleV6 bundle, LocalPlayer player, SampleResult result)
+    public bool Import(OpenedRunBundle bundle, LocalPlayer player, SampleResult result)
     {
         var payload = bundle.Payload;
-        var battles = (payload.Battles ?? new List<RunBattleV6>())
+        var battles = (payload.Battles ?? new List<RunBattle>())
             .Where(battle => battle != null)
             .ToList();
         var runId = RunIdPrefix + ShortHash(bundle.Bundle.Manifest.BundleId);
@@ -238,7 +238,7 @@ internal sealed class SampleStore
     private static void InsertRun(
         SqliteConnection connection,
         string runId,
-        RunFactsV6 run,
+        RunFacts run,
         string accountId
     )
     {

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { beforeAll, expect, test } from 'vitest';
-import encoded from '../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64?raw';
+import encoded from '../../bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64?raw';
 import projection from '../../bazaarplusplus-analyzer/tests/fixtures/run-payload-v6.projection.json';
 import { decodeRun, skipRunField } from '../src/bundle';
 import { MessagePack } from '../src/msgpack';

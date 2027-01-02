@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-public sealed class UlidV6Generator
+public sealed class UlidGenerator
 {
     private const long MaxTimestamp = 281_474_976_710_655;
     private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -13,7 +13,7 @@ public sealed class UlidV6Generator
     private readonly byte[] _lastRandom = new byte[10];
     private long _lastTimestamp = -1;
 
-    public UlidV6Generator()
+    public UlidGenerator()
         : this(
             () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             bytes =>
@@ -23,7 +23,7 @@ public sealed class UlidV6Generator
             }
         ) { }
 
-    public UlidV6Generator(Func<long> clock, Action<byte[]> fillRandom)
+    public UlidGenerator(Func<long> clock, Action<byte[]> fillRandom)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _fillRandom = fillRandom ?? throw new ArgumentNullException(nameof(fillRandom));

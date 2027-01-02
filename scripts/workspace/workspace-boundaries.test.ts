@@ -60,7 +60,7 @@ const PRODUCT_LITERALS: Record<string, string[]> = {
   'design/launcher-icon.ts': ['bazaarplusplus-android/app/src/main/res'],
   // Runs verifies the Mod's V6 golden and extracts the schema from local snapshots.
   'packages/runs/test/run-payload.test.ts': [
-    'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64'
+    'bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64'
   ],
   'packages/runs/tools/message-schema/generate.ts': [
     'bazaarplusplus-mod/build/game-libs.lock.json',

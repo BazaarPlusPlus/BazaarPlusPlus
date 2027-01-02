@@ -975,29 +975,29 @@ public sealed class GhostInboxAndDeepLinkTests
         string battleId
     )
     {
-        var payload = new RunPayloadV6
+        var payload = new RunPayload
         {
             RunId = runId,
             PlayerAccountId = uploaderAccountId,
             ReplayableBattleIds = [battleId],
             Battles =
             [
-                new RunBattleV6
+                new RunBattle
                 {
                     BattleId = battleId,
-                    Facts = new BattleFactsV6
+                    Facts = new BattleFacts
                     {
                         RecordedAtMs = 1_790_380_800_000,
                         CombatKind = "PVPCombat",
                         Day = 10,
                         Hour = 18,
                     },
-                    Participants = new BattleParticipantsV6
+                    Participants = new BattleParticipants
                     {
-                        Player = new BattleParticipantV6 { AccountId = uploaderAccountId },
-                        Opponent = new BattleParticipantV6 { AccountId = opponentAccountId },
+                        Player = new BattleParticipant { AccountId = uploaderAccountId },
+                        Opponent = new BattleParticipant { AccountId = opponentAccountId },
                     },
-                    Snapshots = new BattleCardSnapshotsV6
+                    Snapshots = new BattleCardSnapshots
                     {
                         CardSets =
                         [
@@ -1007,14 +1007,14 @@ public sealed class GhostInboxAndDeepLinkTests
                                 "player_skills",
                                 "opponent_hand",
                                 "opponent_skills",
-                            }.Select(label => new BattleCardSetV6
+                            }.Select(label => new BattleCardSet
                             {
                                 Label = label,
                                 Status = "Captured",
                             }),
                         ],
                     },
-                    Replay = new BattleReplayV6
+                    Replay = new BattleReplay
                     {
                         Version = 1,
                         SpawnMessageBytes = [1, 2, 3],
@@ -1026,18 +1026,18 @@ public sealed class GhostInboxAndDeepLinkTests
                 },
             ],
         };
-        return BundleV6Codec
+        return BundleCodec
             .Build(
-                new BundleBuildInputV6
+                new BundleBuildInput
                 {
                     BundleId = bundleId,
                     RunId = payload.RunId,
                     PlayerAccountId = payload.PlayerAccountId,
                     CreatedAtMs = 1_790_380_800_000,
-                    RunPayload = RunPayloadV6Codec.Encode(payload),
+                    RunPayload = RunPayloadCodec.Encode(payload),
                     Battles =
                     [
-                        new BundleBattleProjectionV6
+                        new BundleBattleProjection
                         {
                             BattleId = battleId,
                             RecordedAtMs = 1_790_380_800_000,
@@ -1047,12 +1047,12 @@ public sealed class GhostInboxAndDeepLinkTests
                             Result = "win",
                             WinnerCombatantId = "Player",
                             LoserCombatantId = "Opponent",
-                            Player = new BundleCombatantProjectionV6
+                            Player = new BundleCombatantProjection
                             {
                                 AccountId = uploaderAccountId,
                                 DisplayName = "Challenger",
                             },
-                            Opponent = new BundleCombatantProjectionV6
+                            Opponent = new BundleCombatantProjection
                             {
                                 AccountId = opponentAccountId,
                             },
@@ -1757,29 +1757,29 @@ public sealed class GhostInboxAndDeepLinkTests
         const string remoteBattleId = "battle-real-mpack-01";
         const string locator = "locRealMpack0123456789";
 
-        var runPayload = new RunPayloadV6
+        var runPayload = new RunPayload
         {
             RunId = "run-real-mpack-01",
             PlayerAccountId = challengerAccount,
             ReplayableBattleIds = [remoteBattleId],
             Battles =
             [
-                new RunBattleV6
+                new RunBattle
                 {
                     BattleId = remoteBattleId,
-                    Facts = new BattleFactsV6
+                    Facts = new BattleFacts
                     {
                         RecordedAtMs = 1_790_380_800_000,
                         CombatKind = "PVPCombat",
                         Day = 10,
                         Hour = 18,
                     },
-                    Participants = new BattleParticipantsV6
+                    Participants = new BattleParticipants
                     {
-                        Player = new BattleParticipantV6 { AccountId = challengerAccount },
-                        Opponent = new BattleParticipantV6 { AccountId = localAccount },
+                        Player = new BattleParticipant { AccountId = challengerAccount },
+                        Opponent = new BattleParticipant { AccountId = localAccount },
                     },
-                    Snapshots = new BattleCardSnapshotsV6
+                    Snapshots = new BattleCardSnapshots
                     {
                         CardSets =
                         [
@@ -1789,14 +1789,14 @@ public sealed class GhostInboxAndDeepLinkTests
                                 "player_skills",
                                 "opponent_hand",
                                 "opponent_skills",
-                            }.Select(label => new BattleCardSetV6
+                            }.Select(label => new BattleCardSet
                             {
                                 Label = label,
                                 Status = "Captured",
                             }),
                         ],
                     },
-                    Replay = new BattleReplayV6
+                    Replay = new BattleReplay
                     {
                         Version = realPayload.Version,
                         SpawnMessageBytes = realPayload.SpawnMessageBytes,
@@ -1808,18 +1808,18 @@ public sealed class GhostInboxAndDeepLinkTests
                 },
             ],
         };
-        var bundleBytes = BundleV6Codec
+        var bundleBytes = BundleCodec
             .Build(
-                new BundleBuildInputV6
+                new BundleBuildInput
                 {
                     BundleId = bundleId,
                     RunId = runPayload.RunId,
                     PlayerAccountId = runPayload.PlayerAccountId,
                     CreatedAtMs = 1_790_380_800_000,
-                    RunPayload = RunPayloadV6Codec.Encode(runPayload),
+                    RunPayload = RunPayloadCodec.Encode(runPayload),
                     Battles =
                     [
-                        new BundleBattleProjectionV6
+                        new BundleBattleProjection
                         {
                             BattleId = remoteBattleId,
                             RecordedAtMs = 1_790_380_800_000,
@@ -1829,12 +1829,12 @@ public sealed class GhostInboxAndDeepLinkTests
                             Result = "win",
                             WinnerCombatantId = "Player",
                             LoserCombatantId = "Opponent",
-                            Player = new BundleCombatantProjectionV6
+                            Player = new BundleCombatantProjection
                             {
                                 AccountId = challengerAccount,
                                 DisplayName = "Challenger",
                             },
-                            Opponent = new BundleCombatantProjectionV6 { AccountId = localAccount },
+                            Opponent = new BundleCombatantProjection { AccountId = localAccount },
                         },
                     ],
                 }

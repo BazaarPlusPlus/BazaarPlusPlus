@@ -1,49 +1,49 @@
 #nullable enable
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-public sealed class BundleManifestV6
+public sealed class BundleManifest
 {
     public string BundleId { get; set; } = string.Empty;
-    public int BundleVersion { get; set; } = BundleLimitsV6.BundleVersion;
+    public int BundleVersion { get; set; } = BundleLimits.BundleVersion;
     public long CreatedAtMs { get; set; }
     public string? BundlerVersion { get; set; }
     public string? Platform { get; set; }
-    public BundleEnvironmentIntegrityV6? EnvironmentIntegrity { get; set; }
-    public BundleRunManifestV6 Run { get; set; } = new();
-    public BundleScreenshotManifestV6? Screenshot { get; set; }
+    public BundleEnvironmentIntegrity? EnvironmentIntegrity { get; set; }
+    public BundleRunManifest Run { get; set; } = new();
+    public BundleScreenshotManifest? Screenshot { get; set; }
 }
 
-public sealed class BundleEnvironmentIntegrityV6
+public sealed class BundleEnvironmentIntegrity
 {
     public int SchemaVersion { get; set; } = 1;
     public string Verdict { get; set; } = string.Empty;
     public string Stage { get; set; } = string.Empty;
     public bool HasMinisignVerification { get; set; }
-    public IReadOnlyList<BundleEnvironmentIntegrityFindingV6> Findings { get; set; } =
-        Array.Empty<BundleEnvironmentIntegrityFindingV6>();
+    public IReadOnlyList<BundleEnvironmentIntegrityFinding> Findings { get; set; } =
+        Array.Empty<BundleEnvironmentIntegrityFinding>();
 }
 
-public sealed class BundleEnvironmentIntegrityFindingV6
+public sealed class BundleEnvironmentIntegrityFinding
 {
     public string Code { get; set; } = string.Empty;
     public string? Detail { get; set; }
 }
 
-public sealed class BundleRunManifestV6
+public sealed class BundleRunManifest
 {
     public string RunId { get; set; } = string.Empty;
     public string PlayerAccountId { get; set; } = string.Empty;
-    public int RunFormatVersion { get; set; } = BundleLimitsV6.RunFormatVersion;
-    public BundleProjectionV6 Projection { get; set; } = new();
-    public BundleSegmentManifestV6 Payload { get; set; } = new();
+    public int RunFormatVersion { get; set; } = BundleLimits.RunFormatVersion;
+    public BundleProjection Projection { get; set; } = new();
+    public BundleSegmentManifest Payload { get; set; } = new();
 }
 
-public sealed class BundleProjectionV6
+public sealed class BundleProjection
 {
-    public List<BundleBattleProjectionV6> Battles { get; set; } = new();
+    public List<BundleBattleProjection> Battles { get; set; } = new();
 }
 
-public sealed class BundleBattleProjectionV6
+public sealed class BundleBattleProjection
 {
     public string BattleId { get; set; } = string.Empty;
     public long RecordedAtMs { get; set; }
@@ -55,11 +55,11 @@ public sealed class BundleBattleProjectionV6
     public string WinnerCombatantId { get; set; } = string.Empty;
     public string LoserCombatantId { get; set; } = string.Empty;
     public bool IsFinalBattle { get; set; }
-    public BundleCombatantProjectionV6 Player { get; set; } = new();
-    public BundleCombatantProjectionV6 Opponent { get; set; } = new();
+    public BundleCombatantProjection Player { get; set; } = new();
+    public BundleCombatantProjection Opponent { get; set; } = new();
 }
 
-public sealed class BundleCombatantProjectionV6
+public sealed class BundleCombatantProjection
 {
     public string AccountId { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
@@ -72,7 +72,7 @@ public sealed class BundleCombatantProjectionV6
     public long? Victories { get; set; }
 }
 
-public class BundleSegmentManifestV6
+public class BundleSegmentManifest
 {
     public long Offset { get; set; }
     public long Length { get; set; }
@@ -80,7 +80,7 @@ public class BundleSegmentManifestV6
     public string ContentType { get; set; } = string.Empty;
 }
 
-public sealed class BundleScreenshotManifestV6 : BundleSegmentManifestV6
+public sealed class BundleScreenshotManifest : BundleSegmentManifest
 {
     public long Width { get; set; }
     public long Height { get; set; }
@@ -88,38 +88,38 @@ public sealed class BundleScreenshotManifestV6 : BundleSegmentManifestV6
     public long CapturedAtMs { get; set; }
 }
 
-public sealed class BundleBuildInputV6
+public sealed class BundleBuildInput
 {
     public string BundleId { get; set; } = string.Empty;
     public long CreatedAtMs { get; set; }
     public string? BundlerVersion { get; set; }
     public string? Platform { get; set; }
-    public BundleEnvironmentIntegrityV6? EnvironmentIntegrity { get; set; }
+    public BundleEnvironmentIntegrity? EnvironmentIntegrity { get; set; }
     public string RunId { get; set; } = string.Empty;
     public string PlayerAccountId { get; set; } = string.Empty;
-    public RunFactsV6? RunFacts { get; set; }
-    public IReadOnlyList<BundleBattleProjectionV6> Battles { get; set; } =
-        Array.Empty<BundleBattleProjectionV6>();
+    public RunFacts? RunFacts { get; set; }
+    public IReadOnlyList<BundleBattleProjection> Battles { get; set; } =
+        Array.Empty<BundleBattleProjection>();
     public ReadOnlyMemory<byte> RunPayload { get; set; }
-    public BundleScreenshotBuildInputV6? Screenshot { get; set; }
+    public BundleScreenshotBuildInput? Screenshot { get; set; }
 }
 
-public sealed class BundleScreenshotBuildInputV6
+public sealed class BundleScreenshotBuildInput
 {
     public ReadOnlyMemory<byte> Bytes { get; set; }
-    public string ContentType { get; set; } = BundleLimitsV6.JpegContentType;
+    public string ContentType { get; set; } = BundleLimits.JpegContentType;
     public int Width { get; set; }
     public int Height { get; set; }
     public int Quality { get; set; }
     public long CapturedAtMs { get; set; }
 }
 
-public sealed class BundleBuildResultV6
+public sealed class BundleBuildResult
 {
-    public BundleBuildResultV6(
+    public BundleBuildResult(
         byte[] bytes,
         byte[] manifestBytes,
-        BundleManifestV6 manifest,
+        BundleManifest manifest,
         string sha256Hex,
         string contentDigest
     )
@@ -133,15 +133,15 @@ public sealed class BundleBuildResultV6
 
     public byte[] Bytes { get; }
     public byte[] ManifestBytes { get; }
-    public BundleManifestV6 Manifest { get; }
+    public BundleManifest Manifest { get; }
     public string Sha256Hex { get; }
     public string ContentDigest { get; }
 }
 
-public sealed class OpenedBundleV6
+public sealed class OpenedBundle
 {
-    public OpenedBundleV6(
-        BundleManifestV6 manifest,
+    public OpenedBundle(
+        BundleManifest manifest,
         byte[] manifestBytes,
         byte[] runPayload,
         byte[]? screenshot,
@@ -157,7 +157,7 @@ public sealed class OpenedBundleV6
         ContentDigest = contentDigest;
     }
 
-    public BundleManifestV6 Manifest { get; }
+    public BundleManifest Manifest { get; }
     public byte[] ManifestBytes { get; }
     public byte[] RunPayload { get; }
     public byte[]? Screenshot { get; }
@@ -165,16 +165,16 @@ public sealed class OpenedBundleV6
     public string ContentDigest { get; }
 }
 
-public sealed class BundleV6Exception : Exception
+public sealed class BundleException : Exception
 {
-    public BundleV6Exception(string code, string reason, string message)
+    public BundleException(string code, string reason, string message)
         : base(message)
     {
         Code = code;
         Reason = reason;
     }
 
-    public BundleV6Exception(string code, string reason, string message, Exception innerException)
+    public BundleException(string code, string reason, string message, Exception innerException)
         : base(message, innerException)
     {
         Code = code;

@@ -126,16 +126,16 @@ static async Task<SampleResult> Import(SampleStore store, Options options)
     return result;
 }
 
-static OpenedRunBundleV6? OpenBundle(byte[] bytes, string label)
+static OpenedRunBundle? OpenBundle(byte[] bytes, string label)
 {
-    var opened = RunBundleV6Contract.Open(bytes);
+    var opened = RunBundleContract.Open(bytes);
     if (opened.Succeeded)
         return opened.Value;
     Console.Error.WriteLine($"history-sample: {label} does not open: {opened.Reason}");
     return null;
 }
 
-static bool HasBoards(OpenedRunBundleV6 bundle) =>
+static bool HasBoards(OpenedRunBundle bundle) =>
     bundle.Payload.Battles?.Any(battle =>
         battle?.Snapshots?.CardSets is { Count: 4 } sets
         && sets.All(set =>

@@ -1,4 +1,4 @@
-// Builds a Run segment (RunPayloadV6, gzip) from a Run exported from a local history database,
+// Builds a Run segment (RunPayload, gzip) from a Run exported from a local history database,
 // and by default removes the identities in it so it can be committed as a fixture.
 //
 //   bun packages/runs/tools/run-fixture/build.ts <events.json> <run.json> <history.db> <out.b64>
@@ -27,6 +27,7 @@ import {
 } from '../../message-stream/translate';
 import { unwrapMessage } from '../../message-stream/wire';
 import { decodeMessagePackValue, MpMap } from '../../msgpack';
+import { PAYLOAD_FORMAT_VERSION } from '../../run-payload';
 import { gzipRun } from '../../test/fixtures/run-payload';
 import { rewriteStrings, wrapLz4BlockArray } from '../../test/fixtures/rewrite';
 
@@ -318,7 +319,7 @@ function main() {
     n(b[`${side}_skill_count`])
   ];
   const payload = [
-    6,
+    PAYLOAD_FORMAT_VERSION,
     swap(runId),
     swap(run.player_account_id),
     [

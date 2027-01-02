@@ -3,6 +3,11 @@ import { canonicalHero } from './commands';
 import { MessagePack } from './msgpack';
 import type { Battle, BundleRef, Card, Run } from './model';
 
+const BUNDLE_MAGIC = 'BPPBNDL6';
+const BUNDLE_VERSION = 6;
+const RUN_FORMAT_VERSION = 6;
+const RUN_CONTENT_TYPE = 'application/x-bpp-run-v6';
+
 function slots(value: unknown, size: number): unknown[] {
   if (!Array.isArray(value) || value.length < size)
     throw new Error('Invalid Run array');
@@ -72,7 +77,7 @@ function battle(value: unknown): Battle {
     cards: cards(b[3])
   };
 }
-// Keep RunPayloadV6 projections within the Worker isolate's 128 MiB limit.
+// Keep RunPayload projections within the Worker isolate's 128 MiB limit.
 export function skipRunField(path: readonly number[]): boolean {
   return (
     // Events, replayable Battle ids, degradation and the Run Message Stream.
@@ -92,7 +97,11 @@ export async function decodeRun(
     new DecompressionStream('gzip')
   );
   const root = slots(await new MessagePack(stream, skipRunField).decode(), 8);
-  if (root[0] !== 6 || root[1] !== runId || root[2] !== accountId)
+  if (
+    root[0] !== RUN_FORMAT_VERSION ||
+    root[1] !== runId ||
+    root[2] !== accountId
+  )
     throw new Error('Run identity/version mismatch');
   const r = slots(root[3], 22);
   return {
@@ -177,8 +186,8 @@ export async function decodeBundle(
     throw new Error('Bundle digest/size mismatch');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
-    new TextDecoder().decode(bytes.subarray(0, 8)) !== 'BPPBNDL6' ||
-    view.getUint32(8) !== 6
+    new TextDecoder().decode(bytes.subarray(0, 8)) !== BUNDLE_MAGIC ||
+    view.getUint32(8) !== BUNDLE_VERSION
   )
     throw new Error('Invalid Bundle prefix');
   const length = view.getUint32(12);
@@ -190,9 +199,9 @@ export async function decodeBundle(
     )
   ) as Manifest;
   if (
-    m.bundle_version !== 6 ||
+    m.bundle_version !== BUNDLE_VERSION ||
     m.bundle_id !== ref.bundle_id ||
-    m.run.run_format_version !== 6 ||
+    m.run.run_format_version !== RUN_FORMAT_VERSION ||
     m.run.run_id !== ref.run_id ||
     m.run.player_account_id !== account
   )
@@ -201,7 +210,7 @@ export async function decodeBundle(
   if (
     payload.length > 2097151 ||
     payload.offset !== 0 ||
-    payload.content_type !== 'application/x-bpp-run-v6'
+    payload.content_type !== RUN_CONTENT_TYPE
   )
     throw new Error('Invalid Run segment');
   const segment = async (s: Segment) => {

@@ -4,10 +4,10 @@ using MessagePack;
 namespace BazaarPlusPlus.ModApi.Bundle;
 
 [MessagePackObject]
-public sealed class RunPayloadV6
+public sealed class RunPayload
 {
     [Key(0)]
-    public int PayloadFormatVersion { get; set; } = 6;
+    public int PayloadFormatVersion { get; set; } = BundleLimits.RunFormatVersion;
 
     [Key(1)]
     public string RunId { get; set; } = string.Empty;
@@ -16,26 +16,26 @@ public sealed class RunPayloadV6
     public string PlayerAccountId { get; set; } = string.Empty;
 
     [Key(3)]
-    public RunFactsV6 Run { get; set; } = new();
+    public RunFacts Run { get; set; } = new();
 
     [Key(4)]
-    public List<RunEventV6> Events { get; set; } = new();
+    public List<RunEvent> Events { get; set; } = new();
 
     [Key(5)]
-    public List<RunBattleV6> Battles { get; set; } = new();
+    public List<RunBattle> Battles { get; set; } = new();
 
     [Key(6)]
     public List<string> ReplayableBattleIds { get; set; } = new();
 
     [Key(7)]
-    public PayloadDegradationV6 Degradation { get; set; } = new();
+    public PayloadDegradation Degradation { get; set; } = new();
 
     [Key(8)]
-    public List<RunMessageFrameV6>? MessageStream { get; set; }
+    public List<RunMessageFrame>? MessageStream { get; set; }
 }
 
 [MessagePackObject]
-public sealed class RunFactsV6
+public sealed class RunFacts
 {
     [Key(0)]
     public string Hero { get; set; } = string.Empty;
@@ -123,7 +123,7 @@ public sealed class RunFactsV6
 }
 
 [MessagePackObject]
-public sealed class RunEventV6
+public sealed class RunEvent
 {
     [Key(0)]
     public long Seq { get; set; }
@@ -140,7 +140,7 @@ public sealed class RunEventV6
 
 /// <summary>Exactly one of <see cref="Message"/> and <see cref="Command"/> is set.</summary>
 [MessagePackObject]
-public sealed class RunMessageFrameV6
+public sealed class RunMessageFrame
 {
     [Key(0)]
     public long Seq { get; set; }
@@ -162,26 +162,26 @@ public sealed class RunMessageFrameV6
 }
 
 [MessagePackObject]
-public sealed class RunBattleV6
+public sealed class RunBattle
 {
     [Key(0)]
     public string BattleId { get; set; } = string.Empty;
 
     [Key(1)]
-    public BattleFactsV6 Facts { get; set; } = new();
+    public BattleFacts Facts { get; set; } = new();
 
     [Key(2)]
-    public BattleParticipantsV6 Participants { get; set; } = new();
+    public BattleParticipants Participants { get; set; } = new();
 
     [Key(3)]
-    public BattleCardSnapshotsV6? Snapshots { get; set; }
+    public BattleCardSnapshots? Snapshots { get; set; }
 
     [Key(4)]
-    public BattleReplayV6? Replay { get; set; }
+    public BattleReplay? Replay { get; set; }
 }
 
 [MessagePackObject]
-public sealed class BattleFactsV6
+public sealed class BattleFacts
 {
     [Key(0)]
     public long RecordedAtMs { get; set; }
@@ -212,17 +212,17 @@ public sealed class BattleFactsV6
 }
 
 [MessagePackObject]
-public sealed class BattleParticipantsV6
+public sealed class BattleParticipants
 {
     [Key(0)]
-    public BattleParticipantV6 Player { get; set; } = new();
+    public BattleParticipant Player { get; set; } = new();
 
     [Key(1)]
-    public BattleParticipantV6 Opponent { get; set; } = new();
+    public BattleParticipant Opponent { get; set; } = new();
 }
 
 [MessagePackObject]
-public sealed class BattleParticipantV6
+public sealed class BattleParticipant
 {
     [Key(0)]
     public string? AccountId { get; set; }
@@ -262,14 +262,14 @@ public sealed class BattleParticipantV6
 }
 
 [MessagePackObject]
-public sealed class BattleCardSnapshotsV6
+public sealed class BattleCardSnapshots
 {
     [Key(0)]
-    public List<BattleCardSetV6> CardSets { get; set; } = new();
+    public List<BattleCardSet> CardSets { get; set; } = new();
 }
 
 [MessagePackObject]
-public sealed class BattleCardSetV6
+public sealed class BattleCardSet
 {
     [Key(0)]
     public string Label { get; set; } = string.Empty;
@@ -281,11 +281,11 @@ public sealed class BattleCardSetV6
     public string? Source { get; set; }
 
     [Key(3)]
-    public List<BattleCardV6> Items { get; set; } = new();
+    public List<BattleCard> Items { get; set; } = new();
 }
 
 [MessagePackObject]
-public sealed class BattleCardV6
+public sealed class BattleCard
 {
     [Key(0)]
     public string InstanceId { get; set; } = string.Empty;
@@ -325,7 +325,7 @@ public sealed class BattleCardV6
 }
 
 [MessagePackObject]
-public sealed class BattleReplayV6
+public sealed class BattleReplay
 {
     [Key(0)]
     public int Version { get; set; } = 1;
@@ -343,7 +343,7 @@ public sealed class BattleReplayV6
     public Dictionary<string, int>? PlayerAttributes { get; set; }
 
     [Key(5)]
-    public List<BattleCardV6>? PlayerStash { get; set; }
+    public List<BattleCard>? PlayerStash { get; set; }
 
     [Key(6)]
     public int? PlayerUnlockedHandSockets { get; set; }
@@ -353,7 +353,7 @@ public sealed class BattleReplayV6
 }
 
 [MessagePackObject]
-public sealed class PayloadDegradationV6
+public sealed class PayloadDegradation
 {
     [Key(0)]
     public List<string> Categories { get; set; } = new();

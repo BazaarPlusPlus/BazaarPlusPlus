@@ -178,7 +178,7 @@ public sealed class TenWinBuildTests
     }
 
     [Fact]
-    public void TestRemoteUrlsUseMetricsV6Latest()
+    public void TestRemoteUrlsUseMetricsLatest()
     {
         const string expected = "https://cdn.bazaarplusplus.com/metrics/v6/builds/latest.json";
         var runtimeUrl = TenWinBuildCatalogSettings.RemoteUrl;

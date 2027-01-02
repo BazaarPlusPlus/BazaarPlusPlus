@@ -4,7 +4,7 @@ using MessagePack.Resolvers;
 
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-public static class RunPayloadV6Codec
+public static class RunPayloadCodec
 {
     public const int MaxDecompressedBytes = 64 * 1024 * 1024;
 
@@ -12,17 +12,20 @@ public static class RunPayloadV6Codec
         .Standard.WithResolver(ContractlessStandardResolverAllowPrivate.Instance)
         .WithSecurity(MessagePackSecurity.UntrustedData);
 
-    public static byte[] Encode(RunPayloadV6 payload)
+    public static byte[] Encode(RunPayload payload)
     {
         if (payload == null)
             throw new ArgumentNullException(nameof(payload));
-        if (payload.PayloadFormatVersion != BundleLimitsV6.RunFormatVersion)
-            throw new ArgumentException("Run payload format version must be 6.", nameof(payload));
+        if (payload.PayloadFormatVersion != BundleLimits.RunFormatVersion)
+            throw new ArgumentException(
+                $"Run payload format version must be {BundleLimits.RunFormatVersion}.",
+                nameof(payload)
+            );
 
         return MessagePackGzipFraming.Encode(payload, Options);
     }
 
-    public static RunPayloadV6 Decode(ReadOnlyMemory<byte> bytes)
+    public static RunPayload Decode(ReadOnlyMemory<byte> bytes)
     {
         if (!TryDecode(bytes, out var payload, out var reason))
             throw new InvalidDataException($"Run payload is invalid ({reason}).");
@@ -31,7 +34,7 @@ public static class RunPayloadV6Codec
 
     public static bool TryDecode(
         ReadOnlyMemory<byte> bytes,
-        out RunPayloadV6? payload,
+        out RunPayload? payload,
         out string? reason
     )
     {
@@ -49,7 +52,7 @@ public static class RunPayloadV6Codec
             return false;
         }
 
-        var result = MessagePackGzipFraming.TryDecode<RunPayloadV6>(
+        var result = MessagePackGzipFraming.TryDecode<RunPayload>(
             bytes,
             Options,
             MaxDecompressedBytes
@@ -69,7 +72,7 @@ public static class RunPayloadV6Codec
         }
 
         payload = result.Value;
-        if (payload!.PayloadFormatVersion != BundleLimitsV6.RunFormatVersion)
+        if (payload!.PayloadFormatVersion != BundleLimits.RunFormatVersion)
         {
             payload = null;
             reason = "unsupported_run_payload_version";
