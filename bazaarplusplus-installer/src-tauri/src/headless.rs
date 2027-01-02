@@ -1,12 +1,42 @@
 use anyhow::{anyhow, bail, Context as _};
+#[cfg(any(target_os = "windows", test))]
+use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const TOAST_ACTIVATED_ARG: &str = "--ghost-toast-activated";
+
+/// Returns true when the command-line arguments after argv[0] represent a Windows COM
+/// `LocalServer32` toast activation launch (`--ghost-toast-activated`, optionally followed by
+/// a single COM `-Embedding` / `/Embedding` switch).
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn is_toast_activation_args<S: AsRef<OsStr>>(args: &[S]) -> bool {
+    let Some((first, rest)) = args.split_first() else {
+        return false;
+    };
+    if first.as_ref() != OsStr::new(TOAST_ACTIVATED_ARG) {
+        return false;
+    }
+    match rest {
+        [] => true,
+        [only] => only.as_ref().to_str().is_some_and(|s| {
+            s.eq_ignore_ascii_case("-Embedding") || s.eq_ignore_ascii_case("/Embedding")
+        }),
+        _ => false,
+    }
+}
+
 const HELP: &str = "Usage:\n  bppinstaller repair --game <directory> [--stub <file>] [--manifest <file>]\n  bppinstaller card-catalog --data <directory> --game-data <file> --translations <file> --out <directory> --revision <id> [--gamedata-etag <etag>] [--zh-etag <etag>] [--catalog-hash <hex>] [--no-art-cache]\n\nrepair: Repair the macOS launch trampoline of an existing BepInEx installation.\nKeeps the installed Payload and user data. With --manifest, writes a sorted\npath/sha256 manifest outside the game directory. Packaged apps use their bundled\nstub; source checkouts must supply --stub.\n\ncard-catalog: Export the card catalog History shows from the installed game.\nWith --catalog-hash, cache art locally. --no-art-cache rebuilds it from bundles.\nThe desktop app runs it as a child process and stops it by closing stdin.\n\nWithout arguments, starts the desktop app.";
 
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> Option<i32> {
-    let mut args = arguments.into_iter();
+    let collected: Vec<OsString> = arguments.into_iter().collect();
+    #[cfg(target_os = "windows")]
+    if is_toast_activation_args(&collected) {
+        return None;
+    }
+    let mut args = collected.into_iter();
     let command = args.next()?;
     if command == "--help" || command == "-h" {
         println!("{HELP}");
@@ -178,5 +208,60 @@ mod tests {
         for option in ExportArgs::CLI_OPTIONS {
             assert!(HELP.contains(option));
         }
+    }
+
+    #[test]
+    fn toast_activation_args_fall_through_on_windows_and_reject_unexpected_flags() {
+        assert!(is_toast_activation_args(&[TOAST_ACTIVATED_ARG]));
+        assert!(is_toast_activation_args(&[
+            TOAST_ACTIVATED_ARG,
+            "-Embedding"
+        ]));
+        assert!(is_toast_activation_args(&[
+            TOAST_ACTIVATED_ARG,
+            "/embedding"
+        ]));
+        assert!(!is_toast_activation_args(&[] as &[&str]));
+        assert!(!is_toast_activation_args(&["-Embedding"]));
+        assert!(!is_toast_activation_args(&[
+            TOAST_ACTIVATED_ARG,
+            "-Embedding",
+            "-Embedding"
+        ]));
+        assert!(!is_toast_activation_args(&[
+            TOAST_ACTIVATED_ARG,
+            "--unexpected"
+        ]));
+
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(run([OsString::from(TOAST_ACTIVATED_ARG)]), None);
+            assert_eq!(
+                run([
+                    OsString::from(TOAST_ACTIVATED_ARG),
+                    OsString::from("-Embedding")
+                ]),
+                None
+            );
+            assert_eq!(
+                run([
+                    OsString::from(TOAST_ACTIVATED_ARG),
+                    OsString::from("-Embedding"),
+                    OsString::from("-Embedding")
+                ]),
+                Some(1)
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(run([OsString::from(TOAST_ACTIVATED_ARG)]), Some(1));
+        }
+        assert_eq!(
+            run([
+                OsString::from(TOAST_ACTIVATED_ARG),
+                OsString::from("--unexpected")
+            ]),
+            Some(1)
+        );
     }
 }

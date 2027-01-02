@@ -4,7 +4,7 @@ use windows::Win32::System::Registry::{
     REG_VALUE_TYPE,
 };
 
-pub(super) fn read_string(
+pub(crate) fn read_string(
     root: HKEY,
     path: &str,
     name: &str,

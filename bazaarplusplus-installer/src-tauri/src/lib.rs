@@ -26,6 +26,14 @@ use tray::{build_tray, TrayMenuState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    crate::ghost_push::notifier::init_windows_app_identity();
+
+    #[cfg(target_os = "windows")]
+    let launch_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(target_os = "windows")]
+    let toast_activation_launch = crate::headless::is_toast_activation_args(&launch_args);
+
     let builder = tauri::Builder::default();
     let command_builder = crate::commands::registry::builder();
 
@@ -33,7 +41,13 @@ pub fn run() {
     // geometry and maximization, never visibility or frame configuration.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            #[cfg(target_os = "windows")]
+            if crate::headless::is_toast_activation_args(args.get(1..).unwrap_or(&[])) {
+                return;
+            }
+            #[cfg(not(target_os = "windows"))]
+            let _ = args;
             crate::main_window::restore(app);
         }))
         .plugin(
@@ -78,14 +92,18 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             crate::main_window::handle_page_load(webview, payload);
         })
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "windows")]
             {
                 let window = app
                     .get_webview_window(crate::main_window::MAIN_WINDOW_LABEL)
                     .ok_or_else(|| std::io::Error::other("main window is unavailable"))?;
                 crate::main_window::configure_main_window(&window)?;
-                window.show()?;
+                if toast_activation_launch {
+                    window.hide()?;
+                } else {
+                    window.show()?;
+                }
             }
 
             let handle = app.app_handle();

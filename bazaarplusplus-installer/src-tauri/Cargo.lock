@@ -372,6 +372,7 @@ dependencies = [
  "tokio",
  "tower",
  "windows",
+ "windows-core",
  "zip",
 ]
 
