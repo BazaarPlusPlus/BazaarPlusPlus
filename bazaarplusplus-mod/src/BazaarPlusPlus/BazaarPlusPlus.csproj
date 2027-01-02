@@ -54,6 +54,12 @@ public static class MyPluginInfo
     </MSBuild>
   </Target>
   <Import Project="$(MSBuildThisFileDirectory)../../../release/generated/Payload.targets" />
+  <ItemGroup>
+    <Compile
+      Include="$(MSBuildThisFileDirectory)../../../release/generated/IntegrityAllowlists.g.cs"
+      Link="Generated/IntegrityAllowlists.g.cs"
+    />
+  </ItemGroup>
 
   <!-- The Kit Gallery is a Debug-build panel (ADR-0026): a Release build does not compile it. -->
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">

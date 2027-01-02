@@ -3,6 +3,8 @@
   <Target Name="ValidatePayloadInventoryProjection" BeforeTargets="PrepareForBuild;CollectPayloadFiles">
     <GetFileHash Files="$(MSBuildThisFileDirectory)../payload.json" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_PayloadInventoryHash" /></GetFileHash>
     <Error Condition="'%(_PayloadInventoryHash.FileHash)' != '117A851B9625AE33E05E658FF3D4C46A220A7F2701BC5F6DA8622D43384990EE'" Text="Payload Inventory projection is stale. Run bun release/cli.ts sync." />
+    <GetFileHash Files="$(MSBuildThisFileDirectory)IntegrityAllowlists.g.cs" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_IntegrityAllowlistsHash" /></GetFileHash>
+    <Error Condition="'%(_IntegrityAllowlistsHash.FileHash)' != '47768EAD1F1019B88F7C01210FAE358AB4FD062D88453019B9E166C9F5013257'" Text="IntegrityAllowlists.g.cs is stale. Run bun release/cli.ts sync." />
   </Target>
   <Target Name="CollectPayloadFiles" DependsOnTargets="ValidatePayloadInventoryProjection">
     <PropertyGroup>

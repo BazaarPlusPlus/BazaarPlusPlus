@@ -8,6 +8,7 @@ import {
   platformInventory,
   readInventory,
   requiredPayloadPaths,
+  synchronizePayloadProjection,
   validateInventory
 } from './payload-inventory.ts';
 import type {
@@ -452,3 +453,30 @@ test('the assembly gate reads compiled metadata and rejects a mixed-version Payl
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, 60000);
+
+test('integrity projection rejects an edited entry and sync restores it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bpp-integrity-'));
+  try {
+    fs.mkdirSync(path.join(root, 'release'));
+    fs.copyFileSync(
+      path.join(WORKSPACE_ROOT, 'release/payload.json'),
+      path.join(root, 'release/payload.json')
+    );
+    synchronizePayloadProjection(root);
+    const file = path.join(root, 'release/generated/IntegrityAllowlists.g.cs');
+    const original = fs.readFileSync(file, 'utf8');
+    expect(original).toContain('"BazaarPlusPlus.Android.dll"');
+    fs.writeFileSync(
+      file,
+      original.replace('"BazaarPlusPlus.Android.dll"', '"Unexpected.dll"')
+    );
+    expect(() => synchronizePayloadProjection(root, { check: true })).toThrow(
+      /IntegrityAllowlists\.g\.cs is stale/
+    );
+    synchronizePayloadProjection(root);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
+    synchronizePayloadProjection(root, { check: true });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
