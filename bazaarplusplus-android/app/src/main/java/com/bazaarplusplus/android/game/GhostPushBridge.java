@@ -458,10 +458,6 @@ public final class GhostPushBridge {
         }
     }
 
-    static GhostPushCoordinator coordinatorForPackage() {
-        return coordinator;
-    }
-
     static void postDebugNotificationAsync(String locator, Consumer<Boolean> callback) {
         GhostPushCoordinator coord = coordinator;
         if (coord == null || !GhostPollEngine.isValidLocator(locator)) {

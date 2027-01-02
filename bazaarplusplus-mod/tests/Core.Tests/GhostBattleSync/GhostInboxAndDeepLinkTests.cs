@@ -1529,12 +1529,7 @@ public sealed class GhostInboxAndDeepLinkTests
                 Bridge,
                 () => DateTimeOffset.FromUnixTimeMilliseconds(1780000000000)
             );
-            Scheduler = new(
-                Controller,
-                Bridge,
-                () => Now,
-                () => BppGameAuthSnapshot.ForSdk("tok-7")
-            );
+            Scheduler = new(Controller, () => Now, () => BppGameAuthSnapshot.ForSdk("tok-7"));
         }
 
         public ValueTask<GhostPushRegistrationResult?> Tick() =>

@@ -975,9 +975,6 @@ public sealed class MobileHapticController
         TryEmitImmediate(HapticCue.SoftReject, liveInteractive, isDomainEvent: true);
     }
 
-    public void OnCombatSpeedChanged(bool uiTapAllowed) =>
-        TryEmitImmediate(HapticCue.SoftTick, uiTapAllowed, isDomainEvent: true);
-
     public void OnCombatSimReceived(HapticCombatResult result, bool liveCombatAllowed)
     {
         ClearDragState();

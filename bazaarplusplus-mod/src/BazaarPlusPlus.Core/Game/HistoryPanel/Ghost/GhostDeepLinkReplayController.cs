@@ -104,7 +104,6 @@ public sealed class GhostDeepLinkReplayController
         Func<DateTimeOffset>? utcNow = null,
         Action<string>? onBattleImported = null,
         Action? beforeReplay = null,
-        Func<bool>? isTapStillValid = null,
         Func<GhostTapCommitValidity>? checkTapValidity = null,
         Func<CancellationToken, Task<GhostTapCommitValidity>>? checkTapValidityAsync = null
     )
@@ -118,16 +117,7 @@ public sealed class GhostDeepLinkReplayController
         _onBattleImported = onBattleImported;
         _beforeReplay = beforeReplay;
         _checkTapValidityAsync = checkTapValidityAsync;
-        _checkTapValidity =
-            checkTapValidity
-            ?? (
-                isTapStillValid == null
-                    ? null
-                    : () =>
-                        isTapStillValid()
-                            ? GhostTapCommitValidity.Valid
-                            : GhostTapCommitValidity.Invalidated
-            );
+        _checkTapValidity = checkTapValidity;
     }
 
     public bool HasPendingLocator

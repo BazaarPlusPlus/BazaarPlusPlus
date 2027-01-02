@@ -57,7 +57,6 @@ internal sealed class GhostPushDeepLinkObserver : MonoBehaviour, IGhostPushHostO
         _registrationController = new GhostPushRegistrationController(modApiSession, bridge);
         _scheduler = new GhostPushRegistrationScheduler(
             _registrationController,
-            bridge,
             () => Time.unscaledTime,
             gameAuthReader ?? BppGameAuthBridge.TryRead
         );

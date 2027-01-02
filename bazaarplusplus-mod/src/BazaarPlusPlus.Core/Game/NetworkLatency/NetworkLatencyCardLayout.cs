@@ -79,9 +79,6 @@ public static class NetworkLatencyCardLayout
     // Shortest single-line card without Tip (12 + 22 + 8 + 1 + 8 + 21 + 2 + 21 + 12 = 107).
     public const float MinCardHeightUnits = 107f;
 
-    // Conservative single-line height with Tip (12 + 22 + 2 + 18 + 8 + 1 + 8 + 21 + 2 + 21 + 12 = 127).
-    public const float BaselinePopoverHeightUnits = 128f;
-
     public static NetworkLatencyWidthPlan ComputeWidth(
         float scale,
         float availableWidth,

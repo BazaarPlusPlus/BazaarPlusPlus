@@ -47,20 +47,7 @@ public sealed class GhostPushRegistrationScheduler
         _readAuth = readAuth ?? throw new ArgumentNullException(nameof(readAuth));
     }
 
-    public GhostPushRegistrationScheduler(
-        GhostPushRegistrationController controller,
-        IGhostPushPlatformBridge bridge,
-        Func<float> clock,
-        Func<BppGameAuthSnapshot?> readAuth
-    )
-        : this(controller, clock, readAuth)
-    {
-        _ = bridge ?? throw new ArgumentNullException(nameof(bridge));
-    }
-
     public bool IsBusy => _busy;
-
-    public bool HasExplicitPendingDisable => _pendingDisable || (_busy && _disabling);
 
     public bool PendingDisable =>
         _pendingDisable || (_busy && _disabling) || _driver.HasPendingRevoke;

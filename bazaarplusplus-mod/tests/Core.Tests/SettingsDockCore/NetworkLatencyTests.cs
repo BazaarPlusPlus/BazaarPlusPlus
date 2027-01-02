@@ -983,6 +983,8 @@ public sealed class NetworkLatencyTests
             rowRightEdge: Math.Min(layout600.Visual.Left, layout600.Hit.Left),
             avoid: avoid600
         );
+        Assert.Equal(2, shortcuts600.Count);
+        Assert.False(shortcuts600.First.Overlaps(shortcuts600.Second));
         var budget600 = TouchHudLayout.MaxLatencyPopoverWidth(
             m600,
             shortcuts600,

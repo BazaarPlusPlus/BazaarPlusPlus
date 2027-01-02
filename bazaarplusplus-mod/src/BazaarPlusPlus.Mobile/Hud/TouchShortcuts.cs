@@ -265,13 +265,17 @@ internal sealed class TouchShortcuts : IDisposable
             _canvas.transform,
             new(0, 0, metrics.CanvasWidth, metrics.CanvasHeight)
         );
-        var placedCount = 0;
-        TouchRect placed0 = default;
-        TouchRect placed1 = default;
+        _laidOutShortcuts = TouchHudLayout.ResolveShortcuts(
+            metrics,
+            gear,
+            _inRun,
+            shortcutCount,
+            rowRightEdge,
+            avoid
+        );
         Add("Collection", Icons.Collection, 0, false, _openCollection);
         if (_openLiveBuild != null)
             Add("TenWinBuilds", Icons.TenWins, 1, true, _openLiveBuild);
-        _laidOutShortcuts = new TouchShortcutBounds(placedCount, placed0, placed1);
         Relayouts++;
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Touch, "touch.hud.shortcuts_layout"),
@@ -289,15 +293,18 @@ internal sealed class TouchShortcuts : IDisposable
             Func<string, OverlayRequestOutcome> open
         )
         {
-            var area = TouchHudLayout.Shortcut(
-                metrics,
-                gear,
-                index,
-                _inRun,
-                rowRightEdge,
-                shortcutCount,
-                avoid
-            );
+            var area =
+                index < _laidOutShortcuts.Count
+                    ? _laidOutShortcuts[index]
+                    : TouchHudLayout.Shortcut(
+                        metrics,
+                        gear,
+                        index,
+                        _inRun,
+                        rowRightEdge,
+                        shortcutCount,
+                        avoid
+                    );
             var rect = TouchScreen.Child(name, _shortcuts, area);
             TouchRoundControl.Create(
                 rect,
@@ -308,14 +315,6 @@ internal sealed class TouchShortcuts : IDisposable
                 () => LogOpenOutcome(name, open(Source))
             );
             _entries.Add((rect.gameObject, inRunOnly));
-            if (!inRunOnly || _inRun)
-            {
-                if (placedCount == 0)
-                    placed0 = area;
-                else if (placedCount == 1)
-                    placed1 = area;
-                placedCount++;
-            }
         }
     }
 
