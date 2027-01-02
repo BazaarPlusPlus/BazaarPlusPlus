@@ -248,7 +248,7 @@ async function migrationFixture(
   const options = fixture();
   const migration = path.join(
     options.workspaceRoot,
-    ['bazaarplusplus', 'v6', 'migration'].join('-')
+    'bazaarplusplus-v6-migration'
   );
   if (entry === 'directory') fs.mkdirSync(migration);
   if (entry === 'file') fs.writeFileSync(migration, 'legacy');

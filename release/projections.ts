@@ -68,8 +68,7 @@ export function synchronizeProductProjections(
   return version;
 }
 
-const PRODUCT_SLUG = 'bazaarplusplus';
-const V6_MIGRATION = `${PRODUCT_SLUG}-v6-migration`;
+const V6_MIGRATION = 'bazaarplusplus-v6-migration';
 const V6_MIGRATION_REMOVED_IN = '7.1.0';
 
 function assertV6MigrationRemoved(
