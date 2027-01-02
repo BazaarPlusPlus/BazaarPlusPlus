@@ -9,7 +9,6 @@ using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.BundlePipeline;
 using BazaarPlusPlus.Game.CombatReplay;
-using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.HistoryPanel.Storage;
 using BazaarPlusPlus.Game.PvpBattles;
@@ -37,7 +36,7 @@ public sealed class DesktopGhostPushTests
     [InlineData(42, GhostPushUiState.Unavailable)]
     public void MapUiStateCode_CoversAllExpectedCodes(int code, GhostPushUiState expected)
     {
-        Assert.Equal(expected, DesktopGhostPushBridge.MapUiStateCode(code));
+        Assert.Equal(expected, ExternalGhostPushDriver.MapUiStateCode(code));
     }
 
     [Fact]
@@ -81,8 +80,8 @@ public sealed class DesktopGhostPushTests
 
             using var bridge = new DesktopGhostPushBridge(tempDir);
             var sync1 = await bridge.SyncSessionAsync(
-                new DesktopGhostSessionSnapshot(
-                    DesktopGhostSessionKind.SignedIn,
+                new ExternalGhostSessionSnapshot(
+                    ExternalGhostSessionKind.SignedIn,
                     AccountId: "9001",
                     GameToken: "sdk-tok-1",
                     AuthProvider: "sdk",
@@ -98,7 +97,7 @@ public sealed class DesktopGhostPushTests
             Assert.Equal(GhostPushUiState.Disabled, bridge.ReadUiState("9002"));
 
             var peek = bridge.PeekTap();
-            Assert.Equal(DesktopGhostTapPeekStatus.Present, peek.Status);
+            Assert.Equal(ExternalGhostTapPeekStatus.Present, peek.Status);
             Assert.Equal("tap_01", peek.Tap?.TapId);
             Assert.Equal(locator, peek.Tap?.Locator);
 
@@ -133,7 +132,7 @@ public sealed class DesktopGhostPushTests
             );
 
             Assert.True(await bridge.TryAckTapAsync("tap_01", CancellationToken.None));
-            Assert.Equal(DesktopGhostTapPeekStatus.None, bridge.PeekTap().Status);
+            Assert.Equal(ExternalGhostTapPeekStatus.None, bridge.PeekTap().Status);
             Assert.True(
                 await bridge.SetEnabledAsync(
                     enable: true,
@@ -161,7 +160,7 @@ public sealed class DesktopGhostPushTests
                 )
             );
             var signOutOffline = await bridge.SyncSessionAsync(
-                new DesktopGhostSessionSnapshot(DesktopGhostSessionKind.SignedOut),
+                new ExternalGhostSessionSnapshot(ExternalGhostSessionKind.SignedOut),
                 CancellationToken.None
             );
             Assert.True(signOutOffline.OfflineDisablePersisted);
@@ -234,8 +233,8 @@ public sealed class DesktopGhostPushTests
                 new DynamicHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))
             )!;
             var repo = new HistoryPanelRepository(Path.Combine(tempDir, "history.db"));
-            var currentSession = new DesktopGhostSessionSnapshot(
-                DesktopGhostSessionKind.SignedIn,
+            var currentSession = new ExternalGhostSessionSnapshot(
+                ExternalGhostSessionKind.SignedIn,
                 AccountId: "7701",
                 GameToken: "tok-offline-settings",
                 AuthProvider: "sdk",
@@ -252,7 +251,7 @@ public sealed class DesktopGhostPushTests
                 () => BppGameAuthSnapshot.ForSdk("tok-offline-settings")
             );
 
-            using var driver = new DesktopGhostPushDriver(
+            using var driver = new ExternalGhostPushDriver(
                 bridge,
                 sync,
                 new FakeRunContext(),
@@ -346,7 +345,11 @@ public sealed class DesktopGhostPushTests
             );
             using var bridge = new DesktopGhostPushBridge(root.FullName, client);
             await bridge.SyncSessionAsync(
-                new DesktopGhostSessionSnapshot(DesktopGhostSessionKind.SignedIn, "4103", "token"),
+                new ExternalGhostSessionSnapshot(
+                    ExternalGhostSessionKind.SignedIn,
+                    "4103",
+                    "token"
+                ),
                 CancellationToken.None
             );
             var toggle = bridge.SetEnabledAsync(enable, false, "4103", CancellationToken.None);
@@ -385,7 +388,11 @@ public sealed class DesktopGhostPushTests
             );
             using var bridge = new DesktopGhostPushBridge(root.FullName);
             await bridge.SyncSessionAsync(
-                new DesktopGhostSessionSnapshot(DesktopGhostSessionKind.SignedIn, "3751", "token"),
+                new ExternalGhostSessionSnapshot(
+                    ExternalGhostSessionKind.SignedIn,
+                    "3751",
+                    "token"
+                ),
                 CancellationToken.None
             );
 
@@ -523,8 +530,8 @@ public sealed class DesktopGhostPushTests
                 handler
             )!;
             var repo = new HistoryPanelRepository(Path.Combine(tempDir, "history.db"));
-            var currentSession = new DesktopGhostSessionSnapshot(
-                DesktopGhostSessionKind.SignedIn,
+            var currentSession = new ExternalGhostSessionSnapshot(
+                ExternalGhostSessionKind.SignedIn,
                 AccountId: localAccount,
                 GameToken: "tok-desktop-1",
                 AuthProvider: "sdk",
@@ -536,7 +543,7 @@ public sealed class DesktopGhostPushTests
                 repo,
                 modSession,
                 () =>
-                    currentSession.Kind == DesktopGhostSessionKind.SignedIn
+                    currentSession.Kind == ExternalGhostSessionKind.SignedIn
                         ? currentSession.AccountId
                         : null,
                 StubEvidence.Instance,
@@ -551,7 +558,7 @@ public sealed class DesktopGhostPushTests
             var closedPanels = 0;
             var importedIds = new List<string>();
 
-            using var driver = new DesktopGhostPushDriver(
+            using var driver = new ExternalGhostPushDriver(
                 fakeBridge,
                 sync,
                 new FakeRunContext(),
@@ -567,7 +574,7 @@ public sealed class DesktopGhostPushTests
 
             driver.Tick(1.0f);
             await WaitUntilAsync(() => fakeBridge.SyncedSessions.Count == 1);
-            Assert.Equal(DesktopGhostSessionKind.SignedIn, fakeBridge.SyncedSessions[0].Kind);
+            Assert.Equal(ExternalGhostSessionKind.SignedIn, fakeBridge.SyncedSessions[0].Kind);
             Assert.Equal(GhostPushUiState.ConflictOtherDevice, driver.ReadUiState());
 
             // Toggling ON from ConflictOtherDevice sends replace: true AND binds localAccount!
@@ -578,7 +585,7 @@ public sealed class DesktopGhostPushTests
             // Start T1 download, then replace host live tap with T2 BEFORE the next sync tick!
             fakeBridge.UiState = GhostPushUiState.Enabled;
             fakeBridge.TapHint = true;
-            var tap1 = new DesktopGhostTap(
+            var tap1 = new ExternalGhostTap(
                 "tap_desk_1",
                 locator1,
                 localAccount,
@@ -591,7 +598,7 @@ public sealed class DesktopGhostPushTests
             await t1DownloadEntered.Task;
 
             // Re-taps reach the driver during the download. A different locator arrives at verification.
-            var tap2 = new DesktopGhostTap(
+            var tap2 = new ExternalGhostTap(
                 "tap_desk_2",
                 retapSameLocator ? locator1 : locator2,
                 localAccount,
@@ -634,8 +641,8 @@ public sealed class DesktopGhostPushTests
             Assert.Single(importedIds);
 
             // Require 3 consecutive SignedOut polls before revoking session on host!
-            currentSession = new DesktopGhostSessionSnapshot(
-                DesktopGhostSessionKind.SignedOut,
+            currentSession = new ExternalGhostSessionSnapshot(
+                ExternalGhostSessionKind.SignedOut,
                 UploadEligible: true
             );
             var syncCountBeforeSignOut = fakeBridge.SyncedSessions.Count;
@@ -647,7 +654,7 @@ public sealed class DesktopGhostPushTests
             driver.Tick(simTime + 2.2f);
             await WaitUntilAsync(() =>
                 fakeBridge.SyncedSessions.Count == syncCountBeforeSignOut + 1
-                && fakeBridge.SyncedSessions[^1].Kind == DesktopGhostSessionKind.SignedOut
+                && fakeBridge.SyncedSessions[^1].Kind == ExternalGhostSessionKind.SignedOut
             );
         }
         finally
@@ -748,8 +755,8 @@ public sealed class DesktopGhostPushTests
                 handler
             )!;
             var repo = new HistoryPanelRepository(Path.Combine(tempDir, "history.db"));
-            var currentSession = new DesktopGhostSessionSnapshot(
-                DesktopGhostSessionKind.SignedIn,
+            var currentSession = new ExternalGhostSessionSnapshot(
+                ExternalGhostSessionKind.SignedIn,
                 AccountId: localAccount,
                 GameToken: "tok-blk-1",
                 AuthProvider: "sdk",
@@ -779,7 +786,7 @@ public sealed class DesktopGhostPushTests
                 VerifyTapGate = (peekEntered, peekRelease),
             };
             fakeBridge.SetBothCachedAndHostTap(
-                new DesktopGhostTap(
+                new ExternalGhostTap(
                     "tap_blk_1",
                     locator,
                     localAccount,
@@ -789,7 +796,7 @@ public sealed class DesktopGhostPushTests
             );
             var replayRuntime = new StubReplayRuntime();
 
-            using var driver = new DesktopGhostPushDriver(
+            using var driver = new ExternalGhostPushDriver(
                 fakeBridge,
                 sync,
                 new FakeRunContext(),
@@ -1185,13 +1192,13 @@ public sealed class DesktopGhostPushTests
         }
     }
 
-    private sealed class FakeDesktopBridge : IDesktopGhostPushBridge
+    private sealed class FakeDesktopBridge : IExternalGhostPushBridge
     {
         private readonly SemaphoreSlim _ioGate = new(1, 1);
         public bool IsAvailable { get; set; } = true;
         public GhostPushUiState UiState { get; set; } = GhostPushUiState.Disabled;
-        public DesktopGhostTap? CachedTap { get; set; }
-        public DesktopGhostTap? HostLiveTap { get; set; }
+        public ExternalGhostTap? CachedTap { get; set; }
+        public ExternalGhostTap? HostLiveTap { get; set; }
         public bool TapHint { get; set; }
         public (
             TaskCompletionSource<bool> Entered,
@@ -1199,11 +1206,11 @@ public sealed class DesktopGhostPushTests
         )? VerifyTapGate { get; set; }
         public GhostTapCommitValidity? LastReturnedTapValidity { get; private set; }
         public int VerifyTapReturnCount { get; private set; }
-        public List<DesktopGhostSessionSnapshot> SyncedSessions { get; } = new();
+        public List<ExternalGhostSessionSnapshot> SyncedSessions { get; } = new();
         public List<(bool Enable, bool Replace, string? AccountId)> ToggleCalls { get; } = new();
         public List<string> AckedTapIds { get; } = new();
 
-        public void SetBothCachedAndHostTap(DesktopGhostTap? tap)
+        public void SetBothCachedAndHostTap(ExternalGhostTap? tap)
         {
             CachedTap = tap;
             HostLiveTap = tap;
@@ -1211,12 +1218,12 @@ public sealed class DesktopGhostPushTests
 
         public GhostPushUiState ReadUiState(string? currentAccountId) => UiState;
 
-        public DesktopGhostTapPeek PeekTap() =>
-            !IsAvailable ? new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.Unavailable)
-            : CachedTap == null ? new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.None)
-            : new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.Present, CachedTap);
+        public ExternalGhostTapPeek PeekTap() =>
+            !IsAvailable ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Unavailable)
+            : CachedTap == null ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.None)
+            : new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Present, CachedTap);
 
-        public Task<bool> HasTapFileHintAsync(CancellationToken ct) => Task.FromResult(TapHint);
+        public Task<bool> HasTapHintAsync(CancellationToken ct) => Task.FromResult(TapHint);
 
         public async Task<GhostTapCommitValidity> VerifyTapStillCurrentAsync(
             string expectedTapId,
@@ -1261,15 +1268,15 @@ public sealed class DesktopGhostPushTests
             }
         }
 
-        public Task<DesktopBridgeSyncOutcome> SyncSessionAsync(
-            DesktopGhostSessionSnapshot session,
+        public Task<ExternalGhostSyncOutcome> SyncSessionAsync(
+            ExternalGhostSessionSnapshot session,
             CancellationToken ct
         )
         {
             SyncedSessions.Add(session);
             TapHint = false;
             CachedTap = HostLiveTap;
-            return Task.FromResult(new DesktopBridgeSyncOutcome(true, false));
+            return Task.FromResult(new ExternalGhostSyncOutcome(true, false));
         }
 
         public Task<bool> SetEnabledAsync(

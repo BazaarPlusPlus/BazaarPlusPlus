@@ -10,76 +10,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BazaarPlusPlus.Host.Desktop;
 
-internal enum DesktopGhostSessionKind
-{
-    Unavailable = 0,
-    SignedOut = 1,
-    SignedIn = 2,
-}
-
-internal readonly record struct DesktopGhostSessionSnapshot(
-    DesktopGhostSessionKind Kind,
-    string? AccountId = null,
-    string? GameToken = null,
-    string AuthProvider = "sdk",
-    string? Platform = null,
-    string? Flavor = null,
-    bool UploadEligible = false,
-    string? GamePath = null,
-    string? Locale = null
-);
-
-internal sealed record DesktopGhostTap(
-    string TapId,
-    string Locator,
-    string? AccountId,
-    long ExpiresAtMs,
-    long TappedAtMs
-);
-
-internal enum DesktopGhostTapPeekStatus
-{
-    Unavailable = 0,
-    None = 1,
-    Present = 2,
-}
-
-internal readonly record struct DesktopGhostTapPeek(
-    DesktopGhostTapPeekStatus Status,
-    DesktopGhostTap? Tap = null
-);
-
-internal readonly record struct DesktopBridgeSyncOutcome(
-    bool Accepted,
-    bool OfflineDisablePersisted
-);
-
-internal interface IDesktopGhostPushBridge : IDisposable
-{
-    bool IsAvailable { get; }
-
-    GhostPushUiState ReadUiState(string? currentAccountId);
-
-    DesktopGhostTapPeek PeekTap();
-
-    Task<bool> HasTapFileHintAsync(CancellationToken ct);
-
-    Task<GhostTapCommitValidity> VerifyTapStillCurrentAsync(
-        string expectedTapId,
-        CancellationToken ct
-    );
-
-    Task<DesktopBridgeSyncOutcome> SyncSessionAsync(
-        DesktopGhostSessionSnapshot session,
-        CancellationToken ct
-    );
-
-    Task<bool> SetEnabledAsync(bool enable, bool replace, string? accountId, CancellationToken ct);
-
-    Task<bool> TryAckTapAsync(string tapId, CancellationToken ct);
-}
-
-internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
+internal sealed class DesktopGhostPushBridge : IExternalGhostPushBridge
 {
     private const string InstallerStateDirectoryName = "BazaarPlusPlusInstaller";
     private const string GhostPushDirectoryName = "ghost-push";
@@ -106,7 +37,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
     private bool _hasProbedOfflineState;
     private GhostPushUiState _cachedUiState = GhostPushUiState.Unavailable;
     private string? _cachedAccountId;
-    private DesktopGhostTap? _latestTap;
+    private ExternalGhostTap? _latestTap;
     private long _mutationVersion;
     private bool _disposed;
 
@@ -180,19 +111,19 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
         }
     }
 
-    public DesktopGhostTapPeek PeekTap()
+    public ExternalGhostTapPeek PeekTap()
     {
         lock (_stateLock)
         {
             if (_disposed || !_isAvailable)
-                return new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.Unavailable);
+                return new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Unavailable);
             return _latestTap == null
-                ? new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.None)
-                : new DesktopGhostTapPeek(DesktopGhostTapPeekStatus.Present, _latestTap);
+                ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.None)
+                : new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Present, _latestTap);
         }
     }
 
-    public Task<bool> HasTapFileHintAsync(CancellationToken ct) =>
+    public Task<bool> HasTapHintAsync(CancellationToken ct) =>
         Task.Run(
             () =>
             {
@@ -253,13 +184,13 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
         }
     }
 
-    public async Task<DesktopBridgeSyncOutcome> SyncSessionAsync(
-        DesktopGhostSessionSnapshot session,
+    public async Task<ExternalGhostSyncOutcome> SyncSessionAsync(
+        ExternalGhostSessionSnapshot session,
         CancellationToken ct
     )
     {
         if (_disposed)
-            return new DesktopBridgeSyncOutcome(false, false);
+            return new ExternalGhostSyncOutcome(false, false);
 
         await _ioGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -284,38 +215,38 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
                     _hasProbedOfflineState = true;
                     if (_mutationVersion == versionBefore)
                     {
-                        _cachedUiState = MapUiStateCode(parsed.UiState);
+                        _cachedUiState = ExternalGhostPushDriver.MapUiStateCode(parsed.UiState);
                         _cachedAccountId =
-                            session.Kind == DesktopGhostSessionKind.SignedIn
+                            session.Kind == ExternalGhostSessionKind.SignedIn
                                 ? session.AccountId?.Trim()
                                 : null;
                         _latestTap = parsed.Tap;
                     }
                 }
-                if (!parsed.Accepted && session.Kind == DesktopGhostSessionKind.SignedOut)
+                if (!parsed.Accepted && session.Kind == ExternalGhostSessionKind.SignedOut)
                 {
                     var persisted = await Task.Run(
                             () => TryWriteOfflineDisableMarker(optOutAccountId: null),
                             ct
                         )
                         .ConfigureAwait(false);
-                    return new DesktopBridgeSyncOutcome(false, persisted);
+                    return new ExternalGhostSyncOutcome(false, persisted);
                 }
-                return new DesktopBridgeSyncOutcome(parsed.Accepted, false);
+                return new ExternalGhostSyncOutcome(parsed.Accepted, false);
             }
 
             MarkOffline();
             await Task.Run(RefreshOfflineOptOutCacheFromDisk, ct).ConfigureAwait(false);
-            if (session.Kind == DesktopGhostSessionKind.SignedOut)
+            if (session.Kind == ExternalGhostSessionKind.SignedOut)
             {
                 var persisted = await Task.Run(
                         () => TryWriteOfflineDisableMarker(optOutAccountId: null),
                         ct
                     )
                     .ConfigureAwait(false);
-                return new DesktopBridgeSyncOutcome(false, persisted);
+                return new ExternalGhostSyncOutcome(false, persisted);
             }
-            return new DesktopBridgeSyncOutcome(false, false);
+            return new ExternalGhostSyncOutcome(false, false);
         }
         finally
         {
@@ -362,7 +293,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
                     _hasProbedOfflineState = true;
                     if (accepted)
                     {
-                        _cachedUiState = MapUiStateCode(uiState);
+                        _cachedUiState = ExternalGhostPushDriver.MapUiStateCode(uiState);
                         if (!string.IsNullOrEmpty(trimmedAccount))
                         {
                             _cachedAccountId = trimmedAccount;
@@ -503,25 +434,12 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
         return Path.Combine(baseDir, InstallerStateDirectoryName, GhostPushDirectoryName);
     }
 
-    internal static GhostPushUiState MapUiStateCode(int code) =>
-        code switch
-        {
-            1 => GhostPushUiState.SignInRequired,
-            2 => GhostPushUiState.Enabling,
-            3 => GhostPushUiState.Disabling,
-            4 => GhostPushUiState.ConflictOtherDevice,
-            5 => GhostPushUiState.PermissionDenied,
-            6 => GhostPushUiState.Enabled,
-            7 => GhostPushUiState.Disabled,
-            _ => GhostPushUiState.Unavailable,
-        };
-
-    internal static string SerializeSessionJson(DesktopGhostSessionSnapshot session)
+    internal static string SerializeSessionJson(ExternalGhostSessionSnapshot session)
     {
         var kind = session.Kind switch
         {
-            DesktopGhostSessionKind.SignedIn => "signed_in",
-            DesktopGhostSessionKind.SignedOut => "signed_out",
+            ExternalGhostSessionKind.SignedIn => "signed_in",
+            ExternalGhostSessionKind.SignedOut => "signed_out",
             _ => "unavailable",
         };
         var obj = new JObject { ["kind"] = kind, ["upload_eligible"] = session.UploadEligible };
@@ -529,7 +447,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
             obj["game_path"] = session.GamePath!.Trim();
         if (!string.IsNullOrWhiteSpace(session.Locale))
             obj["locale"] = session.Locale!.Trim();
-        if (session.Kind == DesktopGhostSessionKind.SignedIn)
+        if (session.Kind == ExternalGhostSessionKind.SignedIn)
         {
             obj["account_id"] = session.AccountId?.Trim() ?? string.Empty;
             obj["game_token"] = session.GameToken?.Trim() ?? string.Empty;
@@ -928,7 +846,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
     [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
     private static extern int UnixChmod(string pathname, ushort mode);
 
-    private static DesktopGhostTap? ParseTapObject(JObject? tapObj)
+    private static ExternalGhostTap? ParseTapObject(JObject? tapObj)
     {
         if (tapObj == null)
             return null;
@@ -942,7 +860,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
         {
             return null;
         }
-        return new DesktopGhostTap(
+        return new ExternalGhostTap(
             tapId!,
             locator!,
             ReadNonEmptyString(tapObj, "account_id"),
@@ -953,7 +871,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
 
     private static bool TryParseSessionResponse(
         string json,
-        out (bool Accepted, int UiState, DesktopGhostTap? Tap) result
+        out (bool Accepted, int UiState, ExternalGhostTap? Tap) result
     )
     {
         result = default;
@@ -973,7 +891,7 @@ internal sealed class DesktopGhostPushBridge : IDesktopGhostPushBridge
         }
     }
 
-    private static bool TryParsePeekTapResponse(string json, out DesktopGhostTap? tap)
+    private static bool TryParsePeekTapResponse(string json, out ExternalGhostTap? tap)
     {
         tap = null;
         try

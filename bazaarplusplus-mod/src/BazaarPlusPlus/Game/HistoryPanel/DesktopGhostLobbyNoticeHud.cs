@@ -125,7 +125,7 @@ internal sealed class DesktopGhostLobbyNoticeHud : MonoBehaviour
                         "history_panel.ghost_lobby_notice.replay_fallback"
                     ),
                     ("outcome", outcome),
-                    ("error", DesktopGhostPushDriver.SanitizeLogToken(error))
+                    ("error", ExternalGhostPushDriver.SanitizeLogToken(error))
                 )
         );
         _current = this;
