@@ -2,7 +2,9 @@
 
 ## Context
 
-Root [ADR-0006](../../../docs/adr/0006-v6-data-root.md) moves the mod to `BazaarPlusPlusV6/`. Game directories can therefore hold several Data Roots: the current one and Legacy Roots (`BazaarPlusPlus/`, `BazaarPlusPlusV4/`, `BazaarPlusPlusV5/`). Resetting BazaarPlusPlus data is destructive but distinct from uninstalling the mod. `BundleOutbox/` and the `bundle_outbox` table are the mod's durable upload queue.
+In 6.x the current Data Root is `BazaarPlusPlusV6/` ([root ADR 0006](../../../docs/adr/0006-v6-data-root.md)). In 7.0.0 it changes to `BazaarPlusPlusV7/` ([root ADR 0027](../../../docs/adr/0027-v7-cutover.md)). `BazaarPlusPlusV6/` joins `BazaarPlusPlus/`, `BazaarPlusPlusV4/`, and `BazaarPlusPlusV5/` as a Legacy Root. The mod imports V6 history once at first startup. The installer has no role in that import.
+
+Resetting BazaarPlusPlus data is destructive but distinct from uninstalling the mod. `BundleOutbox/` and the `bundle_outbox` table are the mod's durable upload queue.
 
 Installers 6.0.0 to 6.1.x imported V5 history once as History-Only Runs, sometimes by hard link. 6.2.0 removed the import; the runs it wrote stay History-Only.
 

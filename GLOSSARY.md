@@ -119,10 +119,10 @@ The persistent material effect on an enchanted item, published as a material des
 ### Local data
 
 **Data Root** (数据根目录):
-The folder where the mod keeps its local database, screenshots, and replays: in the game directory on Steam, beside the game build on Tempo Launcher, in the game's external files on Android, and under the app's `Documents/` on iOS. The mod, the installer, and the **Android App** must agree on its name. Not the analyzer's state directory.
+The folder where the mod keeps its local database, screenshots, and replays: in the game directory on Steam, beside the game build on Tempo Launcher, in the game's external files on Android, and under the app's `Documents/` on iOS. The mod, the installer, and the **Android App** must agree on its name, `BazaarPlusPlusV6/` in 6.x and `BazaarPlusPlusV7/` from 7.0.0 ([ADR 0027](docs/adr/0027-v7-cutover.md)). Not the analyzer's state directory.
 
 **Legacy Root** (旧数据根目录):
-A **Data Root** that an earlier major version wrote. It belongs to the user: the mod never reads it, and the installer deletes one only when the user confirms.
+A **Data Root** that an earlier major version wrote. In 7.0.0, `BazaarPlusPlusV6/` becomes a **Legacy Root**. Only the mod’s one-time migration reads it to import local history. Legacy Roots belong to the user. The installer deletes a root only when the user confirms.
 
 **History-Only Run** (仅历史对局):
 A run in the **Data Root** that the mod never seals, uploads, or protects from cleanup: runs imported from V5, and development sample runs. Unlike a **Run**, it is never carried in a **Bundle**.
