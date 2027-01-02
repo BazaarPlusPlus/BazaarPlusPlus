@@ -7,7 +7,7 @@ import java.util.List;
 final class LauncherScreen {
     enum Status {
         CHECKING(Tone.BUSY), PREPARING(Tone.BUSY), DOWNLOADING(Tone.BUSY), UNPACKING(Tone.BUSY),
-        READY(Tone.OK), WAITING(Tone.WARN), GAME_UPDATE(Tone.WARN),
+        READY(Tone.OK), WAITING(Tone.WARN), GAME_UPDATE(Tone.WARN), APP_UPDATE(Tone.WARN),
         NOT_INSTALLED(Tone.NEUTRAL), REPLACE(Tone.BAD), OFFLINE(Tone.NEUTRAL);
 
         final Tone tone;
@@ -19,11 +19,11 @@ final class LauncherScreen {
 
     enum Tone { OK, WARN, BAD, BUSY, NEUTRAL }
 
-    enum Action { PLAY, INSTALL_FROM_PLAY, UPDATE_FROM_PLAY, DOWNLOAD_FROM_PUBLISHER, OPEN_OFFICIAL, RETRY }
+    enum Action { PLAY, UPDATE_APP, INSTALL_FROM_PLAY, UPDATE_FROM_PLAY, DOWNLOAD_FROM_PUBLISHER, OPEN_OFFICIAL, RETRY }
 
     enum Note {
         FROM_CACHE, LAST_INSTALL_FAILED, RUNTIME_MISSING, REPLACE_GAME, RELEASE_UNAVAILABLE, DEV_INTEROP,
-        GAME_NOT_ADAPTED, UPDATE_GAME
+        GAME_NOT_ADAPTED, UPDATE_GAME, UPDATE_APP
     }
 
     static final class Failure {
@@ -145,7 +145,11 @@ final class LauncherScreen {
         Action primary = null;
         AppUpdate update = facts.appUpdate;
 
-        if (decision.bppLaunch()) {
+        if (decision.bppLaunch() && !decision.developmentInterop && update != null) {
+            status = Status.APP_UPDATE;
+            primary = Action.UPDATE_APP;
+            notes.add(Note.UPDATE_APP);
+        } else if (decision.bppLaunch()) {
             status = Status.READY;
             if (decision.developmentInterop) notes.add(Note.DEV_INTEROP);
             primary = play(facts, notes);
