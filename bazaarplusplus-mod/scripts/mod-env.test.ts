@@ -71,21 +71,21 @@ test('desktopDataRoot resolves stable parent layout for macOS and Windows Tempo 
   fs.mkdirSync(path.join(macBuild, 'TheBazaar_ARM64.app'), { recursive: true });
   assert.equal(
     desktopDataRoot(macBuild, 'darwin'),
-    path.join(root, 'game', 'BazaarPlusPlusV6')
+    path.join(root, 'game', 'BazaarPlusPlusV7')
   );
 
   // When only the legacy data dir exists inside buildarm64, stay on it.
-  fs.mkdirSync(path.join(macBuild, 'BazaarPlusPlusV6'), { recursive: true });
+  fs.mkdirSync(path.join(macBuild, 'BazaarPlusPlusV7'), { recursive: true });
   assert.equal(
     desktopDataRoot(macBuild, 'darwin'),
-    path.join(macBuild, 'BazaarPlusPlusV6')
+    path.join(macBuild, 'BazaarPlusPlusV7')
   );
 
   const winBuild = path.join(root, 'Game', 'buildx64');
   fs.mkdirSync(winBuild, { recursive: true });
   assert.equal(
     desktopDataRoot(winBuild, 'win32'),
-    path.join(root, 'Game', 'BazaarPlusPlusV6')
+    path.join(root, 'Game', 'BazaarPlusPlusV7')
   );
 });
 

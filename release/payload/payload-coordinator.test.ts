@@ -96,7 +96,7 @@ function fixture() {
     path.join(rootDir, 'src-tauri/history-database-compatibility.json'),
     JSON.stringify({
       formatVersion: 1,
-      dataRootDirectoryName: 'BazaarPlusPlusV6',
+      dataRootDirectoryName: 'BazaarPlusPlusV7',
       supportedUserVersions: [2]
     })
   );
@@ -139,7 +139,7 @@ function stage(
     path.join(source, 'BepInEx/plugins/BazaarPlusPlus.history-database.json'),
     JSON.stringify({
       formatVersion: 1,
-      dataRootDirectoryName: 'BazaarPlusPlusV6',
+      dataRootDirectoryName: 'BazaarPlusPlusV7',
       historyDatabaseUserVersion: 2
     })
   );

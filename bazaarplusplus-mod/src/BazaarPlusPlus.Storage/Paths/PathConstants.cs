@@ -6,7 +6,7 @@ public static class PathConstants
     public const string RunLogDatabaseFileName = "bazaarplusplus.db";
     public const string LiveOverlayStateFileName = "live-overlay.json";
     public const string GhostLobbyNoticeStateFileName = "ghost-lobby-notice.json";
-    public const string DataRootDirectoryName = "BazaarPlusPlusV6";
+    public const string DataRootDirectoryName = "BazaarPlusPlusV7";
     private const string RunSkillImpactDirectoryName = "RunSkillImpact";
     private const string CombatReplayDirectoryName = "CombatReplays";
     private const string ScreenshotsDirectoryName = "Screenshots";

@@ -50,7 +50,7 @@ export interface WalkthroughManifest {
 const root = path.resolve(import.meta.dirname, '../..');
 const runs = path.join(root, 'artifacts/walkthrough');
 const commandFile = 'walkthrough-command.txt';
-const dataRootName = 'BazaarPlusPlusV6';
+const dataRootName = 'BazaarPlusPlusV7';
 const androidApp = ANDROID_DEV_APP;
 const androidCommand = `${ANDROID_GAME_FILES}/${dataRootName}/${commandFile}`;
 const defaultGameRoot = path.join(

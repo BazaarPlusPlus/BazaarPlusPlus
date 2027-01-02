@@ -22,7 +22,7 @@ function state(overrides: Partial<LegacyDataState>): LegacyDataState {
     game_path: GAME,
     roots: [
       {
-        name: 'BazaarPlusPlusV5',
+        name: 'BazaarPlusPlusV6',
         size_bytes: 4096,
         file_count: 3,
         hard_linked_file_count: 0,
@@ -98,7 +98,7 @@ describe('legacy data panel', () => {
       if (installed)
         expect(
           container.querySelector('[role="status"]')?.textContent
-        ).toContain('请重新安装，让它改用 BazaarPlusPlusV6。');
+        ).toContain('请重新安装，让它改用 BazaarPlusPlusV7。');
       else expect(container.childElementCount).toBe(0);
       expect(container.querySelector('button')).toBeNull();
     }
@@ -120,14 +120,14 @@ describe('legacy data panel', () => {
     const request = vi.spyOn(workflow, 'requestDelete');
     const button = () =>
       container.querySelector<HTMLButtonElement>(
-        'button[aria-label="删除 BazaarPlusPlusV5"]'
+        'button[aria-label="删除 BazaarPlusPlusV6"]'
       )!;
     expect(container.textContent).not.toContain('请重新安装');
     expect(container.textContent).not.toContain('共用磁盘空间');
     expect(container.textContent).not.toContain('无法读取');
     expect(button().disabled).toBe(false);
     button().click();
-    expect(request).toHaveBeenCalledWith('BazaarPlusPlusV5');
+    expect(request).toHaveBeenCalledWith('BazaarPlusPlusV6');
     await render();
     expect(button().disabled).toBe(true);
     button().click();

@@ -133,4 +133,79 @@ public sealed class SelfUpdatePolicyTests
             SelfUpdatePolicy.Decide(running, "3.3.0", Release(historyVersion: 1), false)
         );
     }
+
+    [Theory]
+    [InlineData("6.9.0.prod", 1)]
+    [InlineData("6.9.9.prod", 2)]
+    public void A_6_9_x_client_encountering_a_7_0_0_release_with_changed_updater_digest_resolves_to_manual_update(
+        string runningVersion,
+        int runningHistorySchema
+    )
+    {
+        var v6UpdaterDigest = new string('6', 64);
+        var v7UpdaterDigest = new string('7', 64);
+        var release700 = Release(version: "7.0.0", historyVersion: 1, digest: v7UpdaterDigest);
+
+        Assert.Equal(
+            SelfUpdateDecision.ManualUpdate,
+            SelfUpdatePolicy.Decide(
+                Running(runningVersion, runningHistorySchema, v6UpdaterDigest),
+                "7.0.0",
+                release700,
+                staged: false,
+                SelfUpdateHost.Desktop
+            )
+        );
+        Assert.Equal(
+            SelfUpdateDecision.ManualUpdate,
+            SelfUpdatePolicy.Decide(
+                Running(runningVersion, runningHistorySchema, v6UpdaterDigest),
+                "7.0.0",
+                release700,
+                staged: false,
+                SelfUpdateHost.Android
+            )
+        );
+
+        var tempRoot = Directory.CreateTempSubdirectory("bpp-69x-to-700-").FullName;
+        try
+        {
+            var installRoot = Path.Combine(tempRoot, "game");
+            var manifestPath = SelfUpdatePaths.InstalledManifest(
+                installRoot,
+                SelfUpdateHost.Desktop
+            );
+            Directory.CreateDirectory(Path.GetDirectoryName(manifestPath)!);
+            File.WriteAllText(
+                manifestPath,
+                "bpp-managed-payload-manifest 1\n"
+                    + "version 6.9.9\n"
+                    + "platform darwin-aarch64\n"
+                    + $"history-database-user-version {runningHistorySchema}\n"
+                    + $"non-managed-payload-digest {v6UpdaterDigest}\n"
+                    + $"file {new string('a', 64)} 4 BepInEx/plugins/BazaarPlusPlus.dll\n"
+            );
+
+            var runningFromDisk = RunningManagedPayload.Read(
+                manifestPath,
+                runningVersion,
+                runningHistorySchema
+            );
+            Assert.Equal(v6UpdaterDigest, runningFromDisk.NonManagedPayloadDigest);
+            Assert.Equal(
+                SelfUpdateDecision.ManualUpdate,
+                SelfUpdatePolicy.Decide(
+                    runningFromDisk,
+                    "7.0.0",
+                    release700,
+                    staged: false,
+                    SelfUpdateHost.Desktop
+                )
+            );
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

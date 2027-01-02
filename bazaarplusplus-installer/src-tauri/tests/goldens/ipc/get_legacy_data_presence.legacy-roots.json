@@ -3,7 +3,8 @@
   "roots": [
     "BazaarPlusPlus",
     "BazaarPlusPlusV4",
-    "BazaarPlusPlusV5"
+    "BazaarPlusPlusV5",
+    "BazaarPlusPlusV6"
   ],
   "installed_mod_data_root": "current"
 }

@@ -503,7 +503,7 @@ public class BppLaunchTest {
     }
 
     File historyFile() {
-        return new File(dirs().external, "BazaarPlusPlusV6/bazaarplusplus.db");
+        return new File(dirs().external, "BazaarPlusPlusV7/bazaarplusplus.db");
     }
 
     void installPreviousSchema() throws Exception {

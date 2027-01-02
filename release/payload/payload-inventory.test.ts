@@ -89,6 +89,7 @@ test.each([
   'BepInEx/../other',
   'C:\\game',
   'BepInEx',
+  'BazaarPlusPlusV7',
   'BazaarPlusPlusV6'
 ])('inventory rejects unsafe ownership %s', (name) => {
   expect(() =>
@@ -108,6 +109,7 @@ test.each([
 });
 
 test.each([
+  'BazaarPlusPlusV7/data',
   'BazaarPlusPlusV6/data',
   'BazaarPlusPlusV4/data',
   'BundleOutbox/queue',

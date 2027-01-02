@@ -8,7 +8,7 @@ namespace BazaarPlusPlus.Updater;
 internal static class UpdaterRun
 {
     /// <summary>PathConstants.DataRootDirectoryName, which the Updater may not reference.</summary>
-    public const string DataRootDirectoryName = "BazaarPlusPlusV6";
+    public const string DataRootDirectoryName = "BazaarPlusPlusV7";
 
     // MelonInfo requires a constant. A test pins it to the assembly's fixed project version.
     public const string Version = "1.0.0";

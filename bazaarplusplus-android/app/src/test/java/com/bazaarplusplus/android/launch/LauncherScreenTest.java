@@ -265,6 +265,22 @@ public class LauncherScreenTest {
     }
 
     @Test
+    public void a69xAppEncounteringA700ReleaseWithChangedUpdaterDigestRequiresAppUpdate() {
+        String v6UpdaterDigest = "6".repeat(64);
+        String v7UpdaterDigest = "7".repeat(64);
+        LauncherScreen.AppUpdate update700 = LauncherScreen.appUpdate(
+                v6UpdaterDigest, 6009009, v7UpdaterDigest, 7000000, "7.0.0",
+                "https://cdn.example/7.0.0/android-aarch64/app/BazaarPlusPlus.apk");
+        LauncherScreen screen = LauncherScreen.ready(new LauncherScreen.Facts(decision(Tier.NORMAL, false),
+                "1.0.12825", "1.0.12825", false, false, false, update700, true, true));
+        assertEquals(Status.APP_UPDATE, screen.status);
+        assertEquals(Action.UPDATE_APP, screen.primary);
+        assertEquals(Action.OPEN_OFFICIAL, screen.source);
+        assertEquals(List.of(Note.UPDATE_APP), screen.notes);
+        assertEquals("7.0.0", screen.appUpdate.version);
+    }
+
+    @Test
     public void aBuildWithoutRuntimeHidesPlayAndSaysWhy() {
         LaunchGate.Decision decision = decision(installed(12825, true), LaunchGateTest.RELEASE);
         LauncherScreen screen = LauncherScreen.ready(new LauncherScreen.Facts(decision, "1.0.12825", "1.0.12825", true,

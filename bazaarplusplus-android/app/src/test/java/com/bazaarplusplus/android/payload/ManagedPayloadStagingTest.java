@@ -54,7 +54,7 @@ public class ManagedPayloadStagingTest {
     }
 
     File updates() {
-        return new File(tmp.getRoot(), "BazaarPlusPlusV6/Updates");
+        return new File(tmp.getRoot(), "BazaarPlusPlusV7/Updates");
     }
 
     void assertNothingStaged() {
@@ -123,7 +123,7 @@ public class ManagedPayloadStagingTest {
     @Test
     public void aStrayEntryRejectsTheWholeZip() throws Exception {
         for (String stray : List.of("files/MelonLoader/Plugins/BazaarPlusPlus.Updater.dll",
-                "files/MelonLoader/Mods/sub/x.dll", "files/BazaarPlusPlusV6/history.db", "README.txt",
+                "files/MelonLoader/Mods/sub/x.dll", "files/BazaarPlusPlusV7/history.db", "README.txt",
                 "files/MelonLoader/Mods/")) {
             Map<String, String> entries = payload();
             entries.put(stray, "x");

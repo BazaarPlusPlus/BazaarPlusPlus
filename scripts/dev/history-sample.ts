@@ -27,7 +27,7 @@ const SAMPLER_PROJECT = path.join(
   MOD_ROOT,
   'tools/HistorySampler/HistorySampler.csproj'
 );
-const DATA_ROOT_NAME = 'BazaarPlusPlusV6';
+const DATA_ROOT_NAME = 'BazaarPlusPlusV7';
 const DATABASE = 'bazaarplusplus.db';
 const ANALYZER_ENV = path.join(
   WORKSPACE_ROOT,

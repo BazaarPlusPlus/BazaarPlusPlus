@@ -16,6 +16,13 @@
         "file_count": 1,
         "hard_linked_file_count": 0,
         "unreadable_entry_count": 0
+      },
+      {
+        "name": "BazaarPlusPlusV6",
+        "size_bytes": 87,
+        "file_count": 2,
+        "hard_linked_file_count": 0,
+        "unreadable_entry_count": 0
       }
     ],
     "installed_mod_data_root": "current"

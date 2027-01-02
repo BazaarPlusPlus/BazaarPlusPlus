@@ -51,13 +51,17 @@ function fixture() {
     'release/generated/IntegrityAllowlists.g.cs',
     GAME_LIBS_LOCK_PATH,
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
+    'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/Paths/PathConstants.cs',
+    'bazaarplusplus-mod/src/BazaarPlusPlus.Updater/UpdaterRun.cs',
     'bazaarplusplus-installer/package.json',
     'bazaarplusplus-installer/src-tauri/Cargo.toml',
     'bazaarplusplus-installer/src-tauri/Cargo.lock',
     'bazaarplusplus-installer/src-tauri/history-database-compatibility.json',
+    'bazaarplusplus-installer/src-tauri/src/config.rs',
     'bazaarplusplus-installer/src-tauri/tauri.conf.json',
     'bazaarplusplus-installer/src-tauri/tauri.macos.conf.json',
-    'bazaarplusplus-installer/src-tauri/tauri.windows.conf.json'
+    'bazaarplusplus-installer/src-tauri/tauri.windows.conf.json',
+    'bazaarplusplus-android/app/src/main/java/com/bazaarplusplus/android/launch/AppFiles.java'
   ]) {
     const target = path.join(workspaceRoot, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -887,6 +891,31 @@ test.each([
   );
   expect(options.createStore).not.toHaveBeenCalled();
 });
+
+test.each([
+  'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/Paths/PathConstants.cs',
+  'bazaarplusplus-mod/src/BazaarPlusPlus.Updater/UpdaterRun.cs',
+  'bazaarplusplus-installer/src-tauri/src/config.rs',
+  'bazaarplusplus-android/app/src/main/java/com/bazaarplusplus/android/launch/AppFiles.java'
+])(
+  'check fails when source constant in %s drifts from the Data Root',
+  async (file) => {
+    const options = fixture();
+    await main(['check'], options);
+    const target = path.join(options.workspaceRoot, file);
+    const original = fs.readFileSync(target, 'utf8');
+    const mutated = original.replace(
+      '"BazaarPlusPlusV7"',
+      '"BazaarPlusPlusV6"'
+    );
+    expect(mutated).not.toBe(original);
+    fs.writeFileSync(target, mutated);
+    await expect(main(['check'], options)).rejects.toThrow(
+      /Data Root directory name must agree across mod, Updater, installer, and Android[\s\S]*BazaarPlusPlusV6/
+    );
+    expect(options.createStore).not.toHaveBeenCalled();
+  }
+);
 
 test('check and announcements commands reject invalid tracked data before any upload', async () => {
   const options = fixture();

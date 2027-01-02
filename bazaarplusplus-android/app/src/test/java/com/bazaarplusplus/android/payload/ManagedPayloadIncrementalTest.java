@@ -132,7 +132,7 @@ public class ManagedPayloadIncrementalTest {
         System.arraycopy(patch, 0, coreNew, coreNew.length - patch.length, patch.length);
 
         File external = tmp.newFolder("external");
-        File updates = new File(external, "BazaarPlusPlusV6/Updates");
+        File updates = new File(external, "BazaarPlusPlusV7/Updates");
         writeInstalled(external, "6.4.4", Map.of(
                 "MelonLoader/UserLibs/Shared.dll", sharedLib,
                 "MelonLoader/Mods/BazaarPlusPlus.Core.dll", coreOld,
@@ -196,7 +196,7 @@ public class ManagedPayloadIncrementalTest {
         coreNew[coreNew.length - 1] ^= (byte) 0xff;
 
         File external = tmp.newFolder("external-fail");
-        File updates = new File(external, "BazaarPlusPlusV6/Updates");
+        File updates = new File(external, "BazaarPlusPlusV7/Updates");
         writeInstalled(external, "6.4.4", Map.of(
                 "MelonLoader/UserLibs/Shared.dll", sharedLib,
                 "MelonLoader/Mods/BazaarPlusPlus.Core.dll", coreOld));
@@ -227,7 +227,7 @@ public class ManagedPayloadIncrementalTest {
     @Test
     public void thresholdExceededWithoutSeedsFallsBackWithoutFetchingChunks() throws Exception {
         File external = tmp.newFolder("external-empty");
-        File updates = new File(external, "BazaarPlusPlusV6/Updates");
+        File updates = new File(external, "BazaarPlusPlusV7/Updates");
         Map<String, byte[]> targetFiles = new TreeMap<>();
         targetFiles.put("MelonLoader/Mods/BazaarPlusPlus.Core.dll", prngBytes(44, 24 * 1024));
         FixtureRelease bundle = buildBundle("6.4.5", targetFiles, 24 * 1024);

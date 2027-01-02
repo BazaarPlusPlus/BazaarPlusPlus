@@ -38,7 +38,7 @@ export const installable: InstallState = {
     can_uninstall: false,
     can_launch: true
   },
-  data_root_path: '/Games/The Bazaar/BazaarPlusPlusV6',
+  data_root_path: '/Games/The Bazaar/BazaarPlusPlusV7',
   has_resettable_data: false,
   has_bepinex_files: false,
   warnings: []
@@ -59,7 +59,7 @@ export const installed: InstallState = {
   has_bepinex_files: true
 };
 
-/** An upgraded 5.x user who has not reinstalled yet: three Legacy Roots, one
+/** An upgraded 6.x user who has not reinstalled yet: four Legacy Roots, one
  * sharing files by hard link, and a mod that still writes an old root. */
 export const legacyRootsNeedingReinstall: LegacyDataState = {
   game_path: '/Games/The Bazaar',
@@ -84,6 +84,13 @@ export const legacyRootsNeedingReinstall: LegacyDataState = {
       file_count: 1200,
       hard_linked_file_count: 12,
       unreadable_entry_count: 1
+    },
+    {
+      name: 'BazaarPlusPlusV6',
+      size_bytes: 2_684_354_560,
+      file_count: 1850,
+      hard_linked_file_count: 0,
+      unreadable_entry_count: 0
     }
   ],
   installed_mod_data_root: 'reinstall_required'

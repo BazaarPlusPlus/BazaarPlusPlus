@@ -100,7 +100,7 @@ export function desktopDataRoot(
   gameDir: string,
   platform: NodeJS.Platform = process.platform
 ): string {
-  const old = path.join(gameDir, 'BazaarPlusPlusV6');
+  const old = path.join(gameDir, 'BazaarPlusPlusV7');
   const parent = path.dirname(gameDir);
   const base = path.basename(gameDir);
   const layout = `${path.basename(parent)}/${base}`;
@@ -115,7 +115,7 @@ export function desktopDataRoot(
       })
       ?.isDirectory();
   if (isWinStable || isMacStable) {
-    const stable = path.join(parent, 'BazaarPlusPlusV6');
+    const stable = path.join(parent, 'BazaarPlusPlusV7');
     if (
       fs.statSync(stable, { throwIfNoEntry: false })?.isDirectory() ||
       (!fs.existsSync(stable) &&
