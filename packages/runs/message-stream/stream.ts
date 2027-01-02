@@ -10,7 +10,7 @@ import {
 } from './translate';
 import { unwrapMessage } from './wire';
 
-/** One `RunMessageFrameV6` (Run segment key 8), with all six fields. */
+/** One `RunMessageFrame` (Run segment key 8), with all six fields. */
 export type StreamFrame = {
   seq: number;
   timestampMs: number;

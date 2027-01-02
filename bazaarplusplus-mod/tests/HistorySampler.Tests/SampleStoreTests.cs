@@ -135,18 +135,18 @@ public sealed class SampleStoreTests : IDisposable
         Assert.Equal("other", store.ResolveLocalPlayer("other").AccountId);
     }
 
-    private static OpenedRunBundleV6 Open(byte[] bytes) =>
-        RunBundleV6Contract.Open(bytes).Value
+    private static OpenedRunBundle Open(byte[] bytes) =>
+        RunBundleContract.Open(bytes).Value
         ?? throw new InvalidOperationException("Bundle does not open.");
 
     private static byte[] BuildBundle()
     {
         const string replayable = "battle-replayable";
-        var payload = new RunPayloadV6
+        var payload = new RunPayload
         {
             RunId = "uploader-run",
             PlayerAccountId = Uploader,
-            Run = new RunFactsV6
+            Run = new RunFacts
             {
                 Hero = "Pygmalien",
                 GameMode = "ranked",
@@ -165,17 +165,17 @@ public sealed class SampleStoreTests : IDisposable
                 Battle("battle-bare", "Second", withBoards: false),
             ],
         };
-        return BundleV6Codec
+        return BundleCodec
             .Build(
-                new BundleBuildInputV6
+                new BundleBuildInput
                 {
                     BundleId = "01J00000000000000000000777",
                     RunId = payload.RunId,
                     PlayerAccountId = payload.PlayerAccountId,
                     CreatedAtMs = 1_790_381_000_000,
-                    RunPayload = RunPayloadV6Codec.Encode(payload),
+                    RunPayload = RunPayloadCodec.Encode(payload),
                     Battles = payload
-                        .Battles.Select(battle => new BundleBattleProjectionV6
+                        .Battles.Select(battle => new BundleBattleProjection
                         {
                             BattleId = battle.BattleId,
                             RecordedAtMs = battle.Facts.RecordedAtMs,
@@ -183,12 +183,12 @@ public sealed class SampleStoreTests : IDisposable
                             Result = "win",
                             WinnerCombatantId = "Player",
                             LoserCombatantId = "Opponent",
-                            Player = new BundleCombatantProjectionV6
+                            Player = new BundleCombatantProjection
                             {
                                 AccountId = Uploader,
                                 DisplayName = "Uploader",
                             },
-                            Opponent = new BundleCombatantProjectionV6
+                            Opponent = new BundleCombatantProjection
                             {
                                 AccountId = "account-opponent",
                                 DisplayName =
@@ -201,11 +201,11 @@ public sealed class SampleStoreTests : IDisposable
             .Bytes;
     }
 
-    private static RunBattleV6 Battle(string battleId, string opponent, bool withBoards) =>
+    private static RunBattle Battle(string battleId, string opponent, bool withBoards) =>
         new()
         {
             BattleId = battleId,
-            Facts = new BattleFactsV6
+            Facts = new BattleFacts
             {
                 RecordedAtMs = 1_790_380_500_000,
                 Day = 3,
@@ -214,15 +214,15 @@ public sealed class SampleStoreTests : IDisposable
                 WinnerCombatantId = "Player",
                 LoserCombatantId = "Opponent",
             },
-            Participants = new BattleParticipantsV6
+            Participants = new BattleParticipants
             {
-                Player = new BattleParticipantV6
+                Player = new BattleParticipant
                 {
                     AccountId = Uploader,
                     DisplayName = "Uploader",
                     HeroName = "Pygmalien",
                 },
-                Opponent = new BattleParticipantV6
+                Opponent = new BattleParticipant
                 {
                     AccountId = "account-opponent",
                     DisplayName = opponent,
@@ -230,7 +230,7 @@ public sealed class SampleStoreTests : IDisposable
                 },
             },
             Snapshots = withBoards
-                ? new BattleCardSnapshotsV6
+                ? new BattleCardSnapshots
                 {
                     CardSets =
                     [
@@ -240,7 +240,7 @@ public sealed class SampleStoreTests : IDisposable
                             "player_skills",
                             "opponent_hand",
                             "opponent_skills",
-                        }.Select(label => new BattleCardSetV6
+                        }.Select(label => new BattleCardSet
                         {
                             Label = label,
                             Status = "Captured",
@@ -248,7 +248,7 @@ public sealed class SampleStoreTests : IDisposable
                                 label == "player_hand"
                                     ?
                                     [
-                                        new BattleCardV6
+                                        new BattleCard
                                         {
                                             InstanceId = "i1",
                                             TemplateId = "t1",
@@ -263,7 +263,7 @@ public sealed class SampleStoreTests : IDisposable
                 }
                 : null,
             Replay = withBoards
-                ? new BattleReplayV6
+                ? new BattleReplay
                 {
                     Version = 1,
                     SpawnMessageBytes = [1, 2, 3],

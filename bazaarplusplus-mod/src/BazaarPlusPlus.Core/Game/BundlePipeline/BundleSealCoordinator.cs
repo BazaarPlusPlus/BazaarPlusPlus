@@ -29,7 +29,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
     private readonly RunScreenshotSqliteStore _screenshotStore;
     private readonly RunPayloadComposer _composer;
     private readonly IBundleScreenshotEncoder _screenshotEncoder;
-    private readonly UlidV6Generator _ulid = new();
+    private readonly UlidGenerator _ulid = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly ConcurrentQueue<ScreenshotCaptureTerminal> _screenshotTerminals = new();
     private readonly CancellationTokenSource _shutdown = new();
@@ -89,14 +89,14 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
         _screenshotStore = new RunScreenshotSqliteStore(_databasePath, databaseOptions);
     }
 
-    private BundleEnvironmentIntegrityV6? ReadEnvironmentIntegrity()
+    private BundleEnvironmentIntegrity? ReadEnvironmentIntegrity()
     {
         try
         {
             var report = _readEnvironmentIntegrity?.Invoke();
             if (report == null)
                 return null;
-            return new BundleEnvironmentIntegrityV6
+            return new BundleEnvironmentIntegrity
             {
                 SchemaVersion = EnvironmentIntegrityReport.SchemaVersion,
                 Verdict = report.Verdict.ToWireName(),
@@ -104,7 +104,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                 HasMinisignVerification = report.HasMinisignVerification,
                 Findings = report
                     .Findings.Take(EnvironmentIntegrityEvaluator.MaxFindings)
-                    .Select(f => new BundleEnvironmentIntegrityFindingV6
+                    .Select(f => new BundleEnvironmentIntegrityFinding
                     {
                         Code = f.Code.ToWireName(),
                         Detail = f.Detail,
@@ -537,7 +537,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
 
             stage = BundleSealStage.Screenshot;
             Probe(stage, runId);
-            BundleScreenshotBuildInputV6? screenshot = null;
+            BundleScreenshotBuildInput? screenshot = null;
             if (source != null)
             {
                 screenshot = await _screenshotEncoder
@@ -562,7 +562,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                     jobFacts,
                     secondsUntilInputDeadline,
                     BundleSealInputObservation.EncodedPayload(
-                        encodedPayload.Length > BundleLimitsV6.MaxRunBytes
+                        encodedPayload.Length > BundleLimits.MaxRunBytes
                     )
                 ) == BundleSealConvergenceDecision.MarkTerminal
             )
@@ -584,8 +584,8 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
 
             stage = BundleSealStage.Build;
             Probe(stage, runId);
-            var built = BundleV6Codec.Build(
-                new BundleBuildInputV6
+            var built = BundleCodec.Build(
+                new BundleBuildInput
                 {
                     BundleId = allocation.BundleId,
                     CreatedAtMs = allocation.CreatedAtMs,
@@ -600,7 +600,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                     Screenshot = screenshot,
                 }
             );
-            _ = BundleV6Codec.Open(built.Bytes);
+            _ = BundleCodec.Open(built.Bytes);
 
             stage = BundleSealStage.Publish;
             Probe(stage, runId);
@@ -693,7 +693,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
                 return;
             Probe(BundleSealStage.OrphanAdoption, bundleId);
             var bytes = File.ReadAllBytes(file);
-            var opened = BundleV6Codec.Open(bytes);
+            var opened = BundleCodec.Open(bytes);
             var job = _queueStore.ReadJob(opened.Manifest.Run.RunId);
             if (
                 job?.BundleId != opened.Manifest.BundleId
@@ -745,7 +745,7 @@ public sealed class BundleSealCoordinator : IBppFeature, IDisposable
             var path = Path.Combine(_outboxRoot, row.FileName);
             if (
                 File.Exists(path)
-                && BundleV6Codec.Open(File.ReadAllBytes(path)).Manifest.BundleId == row.BundleId
+                && BundleCodec.Open(File.ReadAllBytes(path)).Manifest.BundleId == row.BundleId
             )
                 return;
         }

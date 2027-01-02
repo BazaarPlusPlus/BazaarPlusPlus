@@ -67,7 +67,7 @@ internal sealed class BundleUploadClient
                 );
             request.Content = new StreamContent(sealedFile);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(
-                Bundle.BundleLimitsV6.BundleContentType
+                Bundle.BundleLimits.BundleContentType
             );
             request.Content.Headers.ContentLength = contentLength;
             request.Headers.TryAddWithoutValidation("Content-Digest", contentDigest);

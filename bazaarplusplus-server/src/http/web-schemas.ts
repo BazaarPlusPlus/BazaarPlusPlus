@@ -2,6 +2,7 @@ import { createDocument } from 'zod-openapi';
 import { z } from 'zod';
 
 import catalog from '../../../governance/domain/review-catalog.json';
+import { RUN_CONTENT_TYPE } from '../bundle/prefix';
 import { ApiErrorResponse, PublicReviewPayload } from './schemas';
 
 const idEnum = (values: readonly string[]) =>
@@ -242,7 +243,7 @@ export function buildWebApiOpenApiDocument() {
             '200': {
               description: 'The Run payload bytes',
               content: {
-                'application/x-bpp-run-v6': {
+                [RUN_CONTENT_TYPE]: {
                   schema: z.string().meta({ format: 'binary' })
                 }
               }

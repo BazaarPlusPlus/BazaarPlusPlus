@@ -200,35 +200,35 @@ public sealed class AndroidGhostPushBridgeTests
         const string remoteBattleId = "battle-transient-ack-01";
         const string locator = "locTransientAck0123456";
 
-        var runPayload = new BazaarPlusPlus.ModApi.Bundle.RunPayloadV6
+        var runPayload = new BazaarPlusPlus.ModApi.Bundle.RunPayload
         {
             RunId = "run-transient-ack-01",
             PlayerAccountId = challengerAccount,
             ReplayableBattleIds = [remoteBattleId],
             Battles =
             [
-                new BazaarPlusPlus.ModApi.Bundle.RunBattleV6
+                new BazaarPlusPlus.ModApi.Bundle.RunBattle
                 {
                     BattleId = remoteBattleId,
-                    Facts = new BazaarPlusPlus.ModApi.Bundle.BattleFactsV6
+                    Facts = new BazaarPlusPlus.ModApi.Bundle.BattleFacts
                     {
                         RecordedAtMs = 1_790_380_800_000,
                         CombatKind = "PVPCombat",
                         Day = 5,
                         Hour = 12,
                     },
-                    Participants = new BazaarPlusPlus.ModApi.Bundle.BattleParticipantsV6
+                    Participants = new BazaarPlusPlus.ModApi.Bundle.BattleParticipants
                     {
-                        Player = new BazaarPlusPlus.ModApi.Bundle.BattleParticipantV6
+                        Player = new BazaarPlusPlus.ModApi.Bundle.BattleParticipant
                         {
                             AccountId = challengerAccount,
                         },
-                        Opponent = new BazaarPlusPlus.ModApi.Bundle.BattleParticipantV6
+                        Opponent = new BazaarPlusPlus.ModApi.Bundle.BattleParticipant
                         {
                             AccountId = localAccount,
                         },
                     },
-                    Snapshots = new BazaarPlusPlus.ModApi.Bundle.BattleCardSnapshotsV6
+                    Snapshots = new BazaarPlusPlus.ModApi.Bundle.BattleCardSnapshots
                     {
                         CardSets =
                         [
@@ -238,14 +238,14 @@ public sealed class AndroidGhostPushBridgeTests
                                 "player_skills",
                                 "opponent_hand",
                                 "opponent_skills",
-                            }.Select(label => new BazaarPlusPlus.ModApi.Bundle.BattleCardSetV6
+                            }.Select(label => new BazaarPlusPlus.ModApi.Bundle.BattleCardSet
                             {
                                 Label = label,
                                 Status = "Captured",
                             }),
                         ],
                     },
-                    Replay = new BazaarPlusPlus.ModApi.Bundle.BattleReplayV6
+                    Replay = new BazaarPlusPlus.ModApi.Bundle.BattleReplay
                     {
                         Version = 1,
                         SpawnMessageBytes = [1, 2, 3],
@@ -256,17 +256,17 @@ public sealed class AndroidGhostPushBridgeTests
             ],
         };
         var bundleBytes = BazaarPlusPlus
-            .ModApi.Bundle.BundleV6Codec.Build(
-                new BazaarPlusPlus.ModApi.Bundle.BundleBuildInputV6
+            .ModApi.Bundle.BundleCodec.Build(
+                new BazaarPlusPlus.ModApi.Bundle.BundleBuildInput
                 {
                     BundleId = bundleId,
                     RunId = runPayload.RunId,
                     PlayerAccountId = challengerAccount,
                     CreatedAtMs = 1_790_380_800_000,
-                    RunPayload = BazaarPlusPlus.ModApi.Bundle.RunPayloadV6Codec.Encode(runPayload),
+                    RunPayload = BazaarPlusPlus.ModApi.Bundle.RunPayloadCodec.Encode(runPayload),
                     Battles =
                     [
-                        new BazaarPlusPlus.ModApi.Bundle.BundleBattleProjectionV6
+                        new BazaarPlusPlus.ModApi.Bundle.BundleBattleProjection
                         {
                             BattleId = remoteBattleId,
                             RecordedAtMs = 1_790_380_800_000,
@@ -276,12 +276,12 @@ public sealed class AndroidGhostPushBridgeTests
                             Result = "win",
                             WinnerCombatantId = "Player",
                             LoserCombatantId = "Opponent",
-                            Player = new BazaarPlusPlus.ModApi.Bundle.BundleCombatantProjectionV6
+                            Player = new BazaarPlusPlus.ModApi.Bundle.BundleCombatantProjection
                             {
                                 AccountId = challengerAccount,
                                 DisplayName = "Challenger",
                             },
-                            Opponent = new BazaarPlusPlus.ModApi.Bundle.BundleCombatantProjectionV6
+                            Opponent = new BazaarPlusPlus.ModApi.Bundle.BundleCombatantProjection
                             {
                                 AccountId = localAccount,
                             },

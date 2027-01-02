@@ -27,7 +27,7 @@ public interface IPvpBattleEvidenceBinding
 
 public interface IBundleScreenshotEncoder
 {
-    Task<BundleScreenshotBuildInputV6?> EncodeAsync(
+    Task<BundleScreenshotBuildInput?> EncodeAsync(
         string absolutePath,
         long capturedAtMs,
         CancellationToken cancellationToken
@@ -35,8 +35,8 @@ public interface IBundleScreenshotEncoder
 }
 
 public sealed record RunPayloadComposition(
-    RunPayloadV6 Payload,
-    List<BundleBattleProjectionV6> Projections,
+    RunPayload Payload,
+    List<BundleBattleProjection> Projections,
     IReadOnlyList<ReplayLoadFailure> ReplayFailures
 );
 

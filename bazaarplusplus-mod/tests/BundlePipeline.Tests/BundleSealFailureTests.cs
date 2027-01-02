@@ -390,7 +390,7 @@ public sealed class BundleSealFailureTests : IDisposable
     }
 
     // Seeded random text survives gzip at about three quarters of its length, so the Run segment
-    // stays over BundleLimitsV6.MaxRunBytes until the size budget trims this replay.
+    // stays over BundleLimits.MaxRunBytes until the size budget trims this replay.
     private static byte[] OversizedSpawn(int entropy, int seed)
     {
         var random = new byte[entropy];
@@ -439,7 +439,7 @@ public sealed class BundleSealFailureTests : IDisposable
                     )
                     && opened.Manifest.Run.Projection.Battles.Count == 3
                     && payload.Degradation.ScreenshotOmitted == omitScreenshot
-                    && opened.RunPayload.Length < BundleLimitsV6.MaxRunBytes,
+                    && opened.RunPayload.Length < BundleLimits.MaxRunBytes,
                 "The selected fitting candidate, projections and final screenshot flag must agree."
             );
         }
@@ -451,7 +451,7 @@ public sealed class BundleSealFailureTests : IDisposable
         var root = Path.Combine(_root, "budget-terminal");
         using var fixture = new Fixture(root);
         fixture.AddCompletedRun("terminal-run", endedMinutesAgo: 10);
-        var random = new byte[BundleLimitsV6.MaxRunBytes * 2];
+        var random = new byte[BundleLimits.MaxRunBytes * 2];
         new Random(565).NextBytes(random);
         new RunLogStore(new TestPaths(root)).AppendEvent(
             "terminal-run",
@@ -567,7 +567,7 @@ public sealed class BundleSealFailureTests : IDisposable
         );
         await coordinator.ReconcileAsync(CancellationToken.None);
         Assert.Equal(1, calls);
-        var opened = BundleV6Codec.Open(TestInputs.ScratchBytes(fixture.PendingFile("shadow-run")));
+        var opened = BundleCodec.Open(TestInputs.ScratchBytes(fixture.PendingFile("shadow-run")));
         using var json = System.Text.Json.JsonDocument.Parse(opened.ManifestBytes);
         if (probeFails)
             Assert.False(json.RootElement.TryGetProperty("environment_integrity", out _));
@@ -789,8 +789,8 @@ public sealed class BundleSealFailureTests : IDisposable
         using var coordinator = DesktopBundleSealCoordinator.Create(fixture.Services);
         await coordinator.ReconcileAsync(CancellationToken.None);
         var file = fixture.PendingFile("replay-run");
-        var payload = RunPayloadV6Codec.Decode(
-            BundleV6Codec.Open(TestInputs.ScratchBytes(file)).RunPayload
+        var payload = RunPayloadCodec.Decode(
+            BundleCodec.Open(TestInputs.ScratchBytes(file)).RunPayload
         );
         Require(
             payload.Degradation.ReplayOmittedBattleIds.Contains("battle-not-gzip")
@@ -873,15 +873,15 @@ public sealed class BundleSealFailureTests : IDisposable
         using var fixture = new Fixture(root);
         var outbox = PathConstants.BundleOutbox(root);
         Directory.CreateDirectory(outbox);
-        var built = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var built = BundleCodec.Build(
+            new BundleBuildInput
             {
-                BundleId = new UlidV6Generator().Next(),
+                BundleId = new UlidGenerator().Next(),
                 CreatedAtMs = 1000,
                 RunId = "orphan-run",
                 PlayerAccountId = "account-failure",
-                RunPayload = RunPayloadV6Codec.Encode(
-                    new RunPayloadV6 { RunId = "orphan-run", PlayerAccountId = "account-failure" }
+                RunPayload = RunPayloadCodec.Encode(
+                    new RunPayload { RunId = "orphan-run", PlayerAccountId = "account-failure" }
                 ),
             }
         );
@@ -951,7 +951,7 @@ public sealed class BundleSealFailureTests : IDisposable
 
         internal int Calls { get; private set; }
 
-        public Task<BundleScreenshotBuildInputV6?> EncodeAsync(
+        public Task<BundleScreenshotBuildInput?> EncodeAsync(
             string absolutePath,
             long capturedAtMs,
             CancellationToken cancellationToken
@@ -1065,10 +1065,10 @@ public sealed class BundleSealFailureTests : IDisposable
             );
         }
 
-        internal RunPayloadV6 PendingPayload(string runId, out OpenedBundleV6 opened)
+        internal RunPayload PendingPayload(string runId, out OpenedBundle opened)
         {
-            opened = BundleV6Codec.Open(TestInputs.ScratchBytes(PendingFile(runId)));
-            return RunPayloadV6Codec.Decode(opened.RunPayload);
+            opened = BundleCodec.Open(TestInputs.ScratchBytes(PendingFile(runId)));
+            return RunPayloadCodec.Decode(opened.RunPayload);
         }
 
         internal int OutboxCount(string runId) =>

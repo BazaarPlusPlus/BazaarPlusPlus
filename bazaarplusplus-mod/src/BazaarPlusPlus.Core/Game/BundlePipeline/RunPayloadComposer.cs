@@ -70,7 +70,7 @@ public sealed class RunPayloadComposer
             .Where(stored => RunMessageStreamKinds.Contains(stored.Kind))
             .Select(MapStreamFrame)
             .ToList();
-        var payload = new RunPayloadV6
+        var payload = new RunPayload
         {
             RunId = runId,
             PlayerAccountId = playerAccountId,
@@ -93,7 +93,7 @@ public sealed class RunPayloadComposer
         {
             var battle = MapBattle(manifest, finalBattleId, replayFailures);
             payload.Battles.Add(battle);
-            if (RunBundleV6Contract.IsReplayable(battle))
+            if (RunBundleContract.IsReplayable(battle))
                 payload.ReplayableBattleIds.Add(battle.BattleId);
             else
                 payload.Degradation.ReplayOmittedBattleIds.Add(battle.BattleId);
@@ -113,16 +113,16 @@ public sealed class RunPayloadComposer
 
         // Setting ScreenshotOmitted before budgeting can change which trims fit near the limit.
         composition.Payload.Degradation.ScreenshotOmitted = screenshotOmitted;
-        return RunPayloadV6Codec.Encode(composition.Payload);
+        return RunPayloadCodec.Encode(composition.Payload);
     }
 
-    private RunFactsV6 ReadRunFacts(string runId, IReadOnlyList<RunLogStoredEvent> events)
+    private RunFacts ReadRunFacts(string runId, IReadOnlyList<RunLogStoredEvent> events)
     {
         var run =
             _runs.TryReadEndedRun(runId)
             ?? throw new BundleCompositionException("source_run_missing");
         var started = RunStartedEventBody(events);
-        return new RunFactsV6
+        return new RunFacts
         {
             Hero = run.Hero,
             GameMode = run.GameMode,
@@ -162,7 +162,7 @@ public sealed class RunPayloadComposer
         return started == null ? null : LoadEventJson(started.PayloadJson);
     }
 
-    private static RunEventV6 MapEvent(RunLogStoredEvent stored) =>
+    private static RunEvent MapEvent(RunLogStoredEvent stored) =>
         new()
         {
             Seq = stored.Seq,
@@ -171,11 +171,11 @@ public sealed class RunPayloadComposer
             PayloadJson = EventPayloadBody(stored.PayloadJson),
         };
 
-    private static RunMessageFrameV6 MapStreamFrame(RunLogStoredEvent stored)
+    private static RunMessageFrame MapStreamFrame(RunLogStoredEvent stored)
     {
         var body = LoadEventJson(stored.PayloadJson);
         var message = body.Value<string>("message");
-        return new RunMessageFrameV6
+        return new RunMessageFrame
         {
             Seq = stored.Seq,
             TimestampMs = stored.TimestampMs,
@@ -186,13 +186,13 @@ public sealed class RunPayloadComposer
         };
     }
 
-    private RunBattleV6 MapBattle(
+    private RunBattle MapBattle(
         PvpBattleRecord manifest,
         string? finalBattleId,
         List<ReplayLoadFailure> replayFailures
     )
     {
-        BattleReplayV6? replay = null;
+        BattleReplay? replay = null;
         var loaded = _replayStore.LoadDetailed(manifest.BattleId);
         if (loaded.Status == FileBackedPayloadLoadStatus.Unreadable)
             replayFailures.Add(new(manifest.BattleId, Unreadable: true, loaded.Exception));
@@ -203,7 +203,7 @@ public sealed class RunPayloadComposer
             try
             {
                 _evidence.VerifyReplay(loaded.Payload);
-                replay = new BattleReplayV6
+                replay = new BattleReplay
                 {
                     Version = loaded.Payload.Version,
                     SpawnMessageBytes = loaded.Payload.SpawnMessageBytes.ToArray(),
@@ -225,10 +225,10 @@ public sealed class RunPayloadComposer
         var playerSkills = ReadCardSet(manifest.Snapshots?.PlayerSkills);
         var opponentHand = ReadCardSet(manifest.Snapshots?.OpponentHand);
         var opponentSkills = ReadCardSet(manifest.Snapshots?.OpponentSkills);
-        return new RunBattleV6
+        return new RunBattle
         {
             BattleId = manifest.BattleId,
-            Facts = new BattleFactsV6
+            Facts = new BattleFacts
             {
                 RecordedAtMs = manifest.RecordedAtUtc.ToUnixTimeMilliseconds(),
                 Day = NonNegative(manifest.Day),
@@ -244,7 +244,7 @@ public sealed class RunPayloadComposer
                     StringComparison.Ordinal
                 ),
             },
-            Participants = new BattleParticipantsV6
+            Participants = new BattleParticipants
             {
                 Player = MapParticipant(manifest.Participants, playerHand, playerSkills, true),
                 Opponent = MapParticipant(
@@ -254,7 +254,7 @@ public sealed class RunPayloadComposer
                     player: false
                 ),
             },
-            Snapshots = new BattleCardSnapshotsV6
+            Snapshots = new BattleCardSnapshots
             {
                 CardSets =
                 [
@@ -273,7 +273,7 @@ public sealed class RunPayloadComposer
             ? new PvpBattleCardSetDocument()
             : PvpBattleCardSetDocument.Deserialize(document);
 
-    private BattleParticipantV6 MapParticipant(
+    private BattleParticipant MapParticipant(
         PvpBattleParticipants participants,
         PvpBattleCardSetDocument hand,
         PvpBattleCardSetDocument skills,
@@ -310,7 +310,7 @@ public sealed class RunPayloadComposer
         );
     }
 
-    private BattleCardSetV6 MapCardSet(string label, PvpBattleCardSetDocument source) =>
+    private BattleCardSet MapCardSet(string label, PvpBattleCardSetDocument source) =>
         new()
         {
             Label = label,
@@ -319,7 +319,7 @@ public sealed class RunPayloadComposer
             Items = source.Items.Select(MapCard).ToList(),
         };
 
-    private BattleCardV6 MapCard(PvpBattleCardDocument source) =>
+    private BattleCard MapCard(PvpBattleCardDocument source) =>
         new()
         {
             InstanceId = source.InstanceId,
@@ -342,22 +342,22 @@ public sealed class RunPayloadComposer
             HiddenTags = source.HiddenTags?.Select(tag => Limit(tag) ?? string.Empty).ToList(),
         };
 
-    private static List<BundleBattleProjectionV6> BuildProjections(
-        RunPayloadV6 payload,
+    private static List<BundleBattleProjection> BuildProjections(
+        RunPayload payload,
         string playerAccountId
     ) =>
         payload
-            .Battles.Where(RunBundleV6Contract.IsReplayable)
+            .Battles.Where(RunBundleContract.IsReplayable)
             .Where(battle => IsValidProjectionCandidate(battle, playerAccountId))
             .OrderByDescending(battle => battle.Facts.RecordedAtMs)
             .ThenByDescending(battle => battle.BattleId, StringComparer.Ordinal)
-            .Take(BundleLimitsV6.MaxBattlesPerBundle)
+            .Take(BundleLimits.MaxBattlesPerBundle)
             .Select(battle => MapProjection(battle, playerAccountId))
             .OrderBy(projection => projection.RecordedAtMs)
             .ThenBy(projection => projection.BattleId, StringComparer.Ordinal)
             .ToList();
 
-    private static bool IsValidProjectionCandidate(RunBattleV6 battle, string playerAccountId) =>
+    private static bool IsValidProjectionCandidate(RunBattle battle, string playerAccountId) =>
         Identifier.IsMatch(battle.BattleId)
         && battle.Facts.RecordedAtMs >= 0
         && battle.Facts.Day is >= 0
@@ -367,10 +367,7 @@ public sealed class RunPayloadComposer
         && NormalizeIdentifier(battle.Facts.WinnerCombatantId) != null
         && NormalizeIdentifier(battle.Facts.LoserCombatantId) != null;
 
-    private static BundleBattleProjectionV6 MapProjection(
-        RunBattleV6 battle,
-        string playerAccountId
-    ) =>
+    private static BundleBattleProjection MapProjection(RunBattle battle, string playerAccountId) =>
         new()
         {
             BattleId = battle.BattleId,
@@ -390,8 +387,8 @@ public sealed class RunPayloadComposer
             ),
         };
 
-    private static BundleCombatantProjectionV6 MapCombatant(
-        BattleParticipantV6 participant,
+    private static BundleCombatantProjection MapCombatant(
+        BattleParticipant participant,
         string accountId
     ) =>
         new()
@@ -410,12 +407,12 @@ public sealed class RunPayloadComposer
     // A partial Run Message Stream cannot be followed, so budget it as one unit.
     // The search assumes each additional trim cannot increase the gzip size.
     private static byte[] ApplySizeBudget(
-        RunPayloadV6 payload,
-        List<BundleBattleProjectionV6> projections
+        RunPayload payload,
+        List<BundleBattleProjection> projections
     )
     {
-        var encoded = RunPayloadV6Codec.Encode(payload);
-        if (encoded.Length <= BundleLimitsV6.MaxRunBytes)
+        var encoded = RunPayloadCodec.Encode(payload);
+        if (encoded.Length <= BundleLimits.MaxRunBytes)
             return encoded;
         var projected = projections
             .Select(value => value.BattleId)
@@ -427,16 +424,16 @@ public sealed class RunPayloadComposer
             payload.ReplayableBattleIds.Remove(battle.BattleId);
             AddDegradation(payload, "non_projection_replay_trimmed", battle.BattleId);
         }
-        encoded = RunPayloadV6Codec.Encode(payload);
-        if (encoded.Length <= BundleLimitsV6.MaxRunBytes)
+        encoded = RunPayloadCodec.Encode(payload);
+        if (encoded.Length <= BundleLimits.MaxRunBytes)
             return encoded;
 
         if (payload.MessageStream != null)
         {
             payload.MessageStream = null;
             payload.Degradation.Categories.Add("message_stream_omitted");
-            encoded = RunPayloadV6Codec.Encode(payload);
-            if (encoded.Length <= BundleLimitsV6.MaxRunBytes)
+            encoded = RunPayloadCodec.Encode(payload);
+            if (encoded.Length <= BundleLimits.MaxRunBytes)
                 return encoded;
         }
 
@@ -459,8 +456,8 @@ public sealed class RunPayloadComposer
             snapshotsDropped = true;
         }
         if (snapshotsDropped)
-            encoded = RunPayloadV6Codec.Encode(payload);
-        if (encoded.Length <= BundleLimitsV6.MaxRunBytes)
+            encoded = RunPayloadCodec.Encode(payload);
+        if (encoded.Length <= BundleLimits.MaxRunBytes)
             return encoded;
 
         var eventTrim = new EventTrim(payload);
@@ -483,7 +480,7 @@ public sealed class RunPayloadComposer
         for (var probe = 1; ; probe = Math.Min(probe * 2, count))
         {
             var bytes = measure(probe);
-            if (bytes.Length <= BundleLimitsV6.MaxRunBytes)
+            if (bytes.Length <= BundleLimits.MaxRunBytes)
                 return Bisect(over, probe, bytes, measure);
             if (probe == count)
                 return (count, bytes);
@@ -502,7 +499,7 @@ public sealed class RunPayloadComposer
         {
             var middle = over + (fits - over) / 2;
             var bytes = measure(middle);
-            if (bytes.Length <= BundleLimitsV6.MaxRunBytes)
+            if (bytes.Length <= BundleLimits.MaxRunBytes)
             {
                 fits = middle;
                 fitsBytes = bytes;
@@ -515,15 +512,15 @@ public sealed class RunPayloadComposer
 
     private sealed class ProjectionTrim
     {
-        private readonly RunPayloadV6 _payload;
-        private readonly RunBattleV6[] _battles;
-        private readonly BattleCardSnapshotsV6?[] _snapshots;
-        private readonly BattleReplayV6?[] _replays;
+        private readonly RunPayload _payload;
+        private readonly RunBattle[] _battles;
+        private readonly BattleCardSnapshots?[] _snapshots;
+        private readonly BattleReplay?[] _replays;
         private readonly List<string> _replayable;
         private readonly List<string> _categories;
         private readonly List<string> _omitted;
 
-        internal ProjectionTrim(RunPayloadV6 payload, List<BundleBattleProjectionV6> projections)
+        internal ProjectionTrim(RunPayload payload, List<BundleBattleProjection> projections)
         {
             _payload = payload;
             _battles = projections
@@ -541,7 +538,7 @@ public sealed class RunPayloadComposer
         internal byte[] Measure(int count)
         {
             Apply(count);
-            return RunPayloadV6Codec.Encode(_payload);
+            return RunPayloadCodec.Encode(_payload);
         }
 
         internal void Apply(int count)
@@ -567,12 +564,12 @@ public sealed class RunPayloadComposer
 
     private sealed class EventTrim
     {
-        private readonly RunPayloadV6 _payload;
-        private readonly List<RunEventV6> _events;
+        private readonly RunPayload _payload;
+        private readonly List<RunEvent> _events;
         private readonly List<string> _categories;
         private readonly int _omitted;
 
-        internal EventTrim(RunPayloadV6 payload)
+        internal EventTrim(RunPayload payload)
         {
             _payload = payload;
             _events = [.. payload.Events];
@@ -586,7 +583,7 @@ public sealed class RunPayloadComposer
         internal byte[] Measure(int count)
         {
             Apply(count);
-            return RunPayloadV6Codec.Encode(_payload);
+            return RunPayloadCodec.Encode(_payload);
         }
 
         internal void Apply(int count)
@@ -615,7 +612,7 @@ public sealed class RunPayloadComposer
         target.AddRange(original);
     }
 
-    private static void AddDegradation(RunPayloadV6 payload, string category, string battleId)
+    private static void AddDegradation(RunPayload payload, string category, string battleId)
     {
         if (!payload.Degradation.Categories.Contains(category))
             payload.Degradation.Categories.Add(category);
@@ -627,7 +624,7 @@ public sealed class RunPayloadComposer
     private static bool IsProtectedEvent(string kind) =>
         kind is "run_started" or "run_resumed" or "run_completed" or "run_abandoned";
 
-    // Stored payload_json repeats the RunEventV6 envelope fields. Keep those fields solely in the wire envelope.
+    // Stored payload_json repeats the RunEvent envelope fields. Keep those fields solely in the wire envelope.
     private static readonly string[] EventEnvelopeKeys = ["run_id", "seq", "ts", "kind"];
 
     internal static string EventPayloadBody(string payloadJson)

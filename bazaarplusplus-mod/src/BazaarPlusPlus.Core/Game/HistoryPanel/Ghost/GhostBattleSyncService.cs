@@ -859,7 +859,7 @@ public sealed class GhostBattleSyncService
     {
         try
         {
-            var openResult = RunBundleV6Contract.Open(bundleBytes);
+            var openResult = RunBundleContract.Open(bundleBytes);
             if (!openResult.Succeeded)
             {
                 var runIdentityMismatch =

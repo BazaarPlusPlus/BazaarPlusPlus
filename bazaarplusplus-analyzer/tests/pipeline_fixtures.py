@@ -19,7 +19,7 @@ from tests.bundle_fixtures import Card, bundle_bytes, envelope, payload
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER_FIXTURES = REPO_ROOT / "bazaarplusplus-server/contracts/v6/fixtures"
 MOD_RUN_FIXTURE = (
-    REPO_ROOT / "bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64"
+    REPO_ROOT / "bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64"
 )
 CONTRACT_FIXTURES = REPO_ROOT / "bazaarplusplus-analyzer/contracts/v6/fixtures"
 TEST_FIXTURES = Path(__file__).parent / "fixtures"

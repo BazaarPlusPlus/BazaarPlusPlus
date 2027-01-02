@@ -256,7 +256,7 @@ test('shared inputs select owners and every contract consumer', () => {
       ['mod-macos', 'server', 'analyzer', 'bot', 'release']
     ],
     [
-      'bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64',
+      'bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64',
       ['mod', 'server', 'analyzer', 'bot', 'release']
     ],
     [

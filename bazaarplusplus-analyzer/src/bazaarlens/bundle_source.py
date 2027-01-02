@@ -25,6 +25,7 @@ DOWNLOAD_LOOKAHEAD = 2 * DOWNLOAD_CONCURRENCY
 
 BUNDLE_MAGIC = b"BPPBNDL6"
 BUNDLE_VERSION = 6
+RUN_FORMAT_VERSION = 6
 RUN_CONTENT_TYPE = "application/x-bpp-run-v6"
 MAX_BUNDLE_BYTES = 8_388_607
 MAX_MANIFEST_BYTES = 2_097_152
@@ -607,7 +608,7 @@ def validate_bundle(content: bytes, *, expected_bundle_id: str) -> Mapping[str, 
         )
     _integer(manifest.get("created_at_ms"), "created_at_ms")
     run = _mapping(manifest.get("run"), "run")
-    if run.get("run_format_version") != BUNDLE_VERSION:
+    if run.get("run_format_version") != RUN_FORMAT_VERSION:
         raise SourceContractError("unsupported_run_format", "Run format is unsupported")
     if not isinstance(run.get("run_id"), str) or not isinstance(run.get("player_account_id"), str):
         raise SourceContractError("manifest_schema_invalid", "Run identities are invalid")

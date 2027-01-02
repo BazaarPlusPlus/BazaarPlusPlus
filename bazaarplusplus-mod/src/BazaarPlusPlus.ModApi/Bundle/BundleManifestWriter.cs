@@ -5,9 +5,9 @@ using Newtonsoft.Json;
 
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-internal static class BundleManifestV6Writer
+internal static class BundleManifestWriter
 {
-    internal static byte[] Write(BundleManifestV6 manifest, RunFactsV6? facts = null)
+    internal static byte[] Write(BundleManifest manifest, RunFacts? facts = null)
     {
         using var text = new StringWriter(CultureInfo.InvariantCulture);
         using (var writer = new JsonTextWriter(text))
@@ -21,11 +21,7 @@ internal static class BundleManifestV6Writer
         return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text.ToString());
     }
 
-    private static void WriteManifest(
-        JsonWriter writer,
-        BundleManifestV6 manifest,
-        RunFactsV6? facts
-    )
+    private static void WriteManifest(JsonWriter writer, BundleManifest manifest, RunFacts? facts)
     {
         writer.WriteStartObject();
         Write(writer, "bundle_id", manifest.BundleId);
@@ -66,7 +62,7 @@ internal static class BundleManifestV6Writer
         writer.WriteEndObject();
     }
 
-    private static void WriteRun(JsonWriter writer, BundleRunManifestV6 run, RunFactsV6? facts)
+    private static void WriteRun(JsonWriter writer, BundleRunManifest run, RunFacts? facts)
     {
         writer.WriteStartObject();
         Write(writer, "run_id", run.RunId);
@@ -104,7 +100,7 @@ internal static class BundleManifestV6Writer
         writer.WriteEndObject();
     }
 
-    private static void WriteBattle(JsonWriter writer, BundleBattleProjectionV6 battle)
+    private static void WriteBattle(JsonWriter writer, BundleBattleProjection battle)
     {
         writer.WriteStartObject();
         Write(writer, "battle_id", battle.BattleId);
@@ -124,7 +120,7 @@ internal static class BundleManifestV6Writer
         writer.WriteEndObject();
     }
 
-    private static void WriteCombatant(JsonWriter writer, BundleCombatantProjectionV6 combatant)
+    private static void WriteCombatant(JsonWriter writer, BundleCombatantProjection combatant)
     {
         writer.WriteStartObject();
         Write(writer, "account_id", combatant.AccountId);
@@ -139,7 +135,7 @@ internal static class BundleManifestV6Writer
         writer.WriteEndObject();
     }
 
-    private static void WriteSegment(JsonWriter writer, BundleSegmentManifestV6 segment)
+    private static void WriteSegment(JsonWriter writer, BundleSegmentManifest segment)
     {
         writer.WriteStartObject();
         Write(writer, "offset", segment.Offset);
@@ -149,7 +145,7 @@ internal static class BundleManifestV6Writer
         writer.WriteEndObject();
     }
 
-    private static void WriteScreenshot(JsonWriter writer, BundleScreenshotManifestV6 screenshot)
+    private static void WriteScreenshot(JsonWriter writer, BundleScreenshotManifest screenshot)
     {
         writer.WriteStartObject();
         Write(writer, "offset", screenshot.Offset);

@@ -9,7 +9,7 @@ using MessagePack;
 using MessagePack.Resolvers;
 using Xunit;
 
-public sealed class BundleV6CodecTests
+public sealed class BundleCodecTests
 {
     private static readonly string fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
 
@@ -31,16 +31,16 @@ public sealed class BundleV6CodecTests
                 type
             );
             True(
-                formatter?.GetType().Assembly == typeof(RunPayloadV6).Assembly,
+                formatter?.GetType().Assembly == typeof(RunPayload).Assembly,
                 $"source-generated formatter for {type.Name}: {formatter?.GetType().FullName}"
             );
         }
     }
 
     private static Type[] MessagePackDtoTypes() =>
-        typeof(RunPayloadV6)
+        typeof(RunPayload)
             .Assembly.GetTypes()
-            .Where(type => type.Namespace == typeof(RunPayloadV6).Namespace)
+            .Where(type => type.Namespace == typeof(RunPayload).Namespace)
             .Where(type =>
                 type.GetCustomAttributes(inherit: false)
                     .Any(attribute => attribute.GetType().Name == "MessagePackObjectAttribute")
@@ -51,13 +51,13 @@ public sealed class BundleV6CodecTests
     public void RunProjectionCarriesFinalPrestige()
     {
         var input = BaseInput();
-        input.RunFacts = new RunFactsV6
+        input.RunFacts = new RunFacts
         {
             Victories = 10,
             Losses = 2,
             Prestige = 20,
         };
-        using var manifest = JsonDocument.Parse(BundleV6Codec.Build(input).ManifestBytes);
+        using var manifest = JsonDocument.Parse(BundleCodec.Build(input).ManifestBytes);
         var projection = manifest.RootElement.GetProperty("run").GetProperty("projection");
         Equal(20, projection.GetProperty("run").GetProperty("prestige").GetInt32(), "prestige");
     }
@@ -72,8 +72,8 @@ public sealed class BundleV6CodecTests
         var run = root.GetProperty("run");
         var golden = ReadBundle("run-only.bundle.b64");
         var payload = golden[^9..];
-        var built = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var built = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = root.GetProperty("bundle_id").GetString()!,
                 CreatedAtMs = root.GetProperty("created_at_ms").GetInt64(),
@@ -113,12 +113,12 @@ public sealed class BundleV6CodecTests
     public void CorruptFixtures()
     {
         ThrowsReason(
-            () => BundleV6Codec.Open(ReadBundle("corrupt-magic.bundle.b64")),
+            () => BundleCodec.Open(ReadBundle("corrupt-magic.bundle.b64")),
             "invalid_bundle",
             "invalid_prefix"
         );
         ThrowsReason(
-            () => BundleV6Codec.Open(ReadBundle("segment-digest-mismatch.bundle.b64")),
+            () => BundleCodec.Open(ReadBundle("segment-digest-mismatch.bundle.b64")),
             "segment_digest_mismatch",
             "segment_digest_mismatch"
         );
@@ -128,11 +128,11 @@ public sealed class BundleV6CodecTests
     public void RoundTrip()
     {
         var battles = Enumerable.Range(0, 30).Select(index => Battle(index, "玩家😀")).ToList();
-        var payload = RunPayloadV6Codec.Encode(
+        var payload = RunPayloadCodec.Encode(
             SamplePayload(battles.Select(value => value.BattleId))
         );
-        var result = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var result = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000902",
                 CreatedAtMs = 1_785_628_800_000,
@@ -140,10 +140,10 @@ public sealed class BundleV6CodecTests
                 PlayerAccountId = "golden-account",
                 Battles = battles,
                 RunPayload = payload,
-                Screenshot = new BundleScreenshotBuildInputV6
+                Screenshot = new BundleScreenshotBuildInput
                 {
                     Bytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 },
-                    ContentType = BundleLimitsV6.JpegContentType,
+                    ContentType = BundleLimits.JpegContentType,
                     Width = 1600,
                     Height = 900,
                     Quality = 82,
@@ -151,7 +151,7 @@ public sealed class BundleV6CodecTests
                 },
             }
         );
-        var opened = BundleV6Codec.Open(result.Bytes);
+        var opened = BundleCodec.Open(result.Bytes);
         Equal(30, opened.Manifest.Run.Projection.Battles.Count, "30 Battle projection round-trip");
         Equal(
             "玩家😀",
@@ -241,29 +241,29 @@ public sealed class BundleV6CodecTests
         ThrowsReason(
             () =>
                 BuildWith(
-                    Array.Empty<BundleBattleProjectionV6>(),
-                    new byte[BundleLimitsV6.MaxRunBytes + 1]
+                    Array.Empty<BundleBattleProjection>(),
+                    new byte[BundleLimits.MaxRunBytes + 1]
                 ),
             "invalid_bundle",
             "run_too_large"
         );
         var maximumRun = BuildWith(
-            Array.Empty<BundleBattleProjectionV6>(),
-            new byte[BundleLimitsV6.MaxRunBytes]
+            Array.Empty<BundleBattleProjection>(),
+            new byte[BundleLimits.MaxRunBytes]
         );
         Equal(
-            BundleLimitsV6.MaxRunBytes,
+            BundleLimits.MaxRunBytes,
             maximumRun.Manifest.Run.Payload.Length,
             "maximum Run accepted"
         );
 
         ThrowsReason(
             () =>
-                BundleV6Codec.Build(
+                BundleCodec.Build(
                     BaseInput(
-                        screenshot: new BundleScreenshotBuildInputV6
+                        screenshot: new BundleScreenshotBuildInput
                         {
-                            Bytes = new byte[BundleLimitsV6.MaxScreenshotBytes + 1],
+                            Bytes = new byte[BundleLimits.MaxScreenshotBytes + 1],
                             Width = 1,
                             Height = 1,
                             Quality = 1,
@@ -273,11 +273,11 @@ public sealed class BundleV6CodecTests
             "invalid_bundle",
             "screenshot_too_large"
         );
-        var maximumScreenshot = BundleV6Codec.Build(
+        var maximumScreenshot = BundleCodec.Build(
             BaseInput(
-                screenshot: new BundleScreenshotBuildInputV6
+                screenshot: new BundleScreenshotBuildInput
                 {
-                    Bytes = new byte[BundleLimitsV6.MaxScreenshotBytes],
+                    Bytes = new byte[BundleLimits.MaxScreenshotBytes],
                     Width = 1,
                     Height = 1,
                     Quality = 1,
@@ -285,7 +285,7 @@ public sealed class BundleV6CodecTests
             )
         );
         Equal(
-            BundleLimitsV6.MaxScreenshotBytes,
+            BundleLimits.MaxScreenshotBytes,
             maximumScreenshot.Manifest.Screenshot!.Length,
             "maximum Screenshot accepted"
         );
@@ -294,53 +294,53 @@ public sealed class BundleV6CodecTests
     [Fact]
     public void ReaderBoundsAndUnknownFields()
     {
-        Equal(8_388_607, BundleLimitsV6.MaxBundleBytes, "Bundle limit");
-        Equal(2_097_152, BundleLimitsV6.MaxManifestBytes, "manifest limit");
-        Equal(2_097_151, BundleLimitsV6.MaxRunBytes, "Run limit");
-        Equal(1_048_576, BundleLimitsV6.MaxScreenshotBytes, "Screenshot limit");
-        Equal(524_288, BundleLimitsV6.MaxProjectionBytes, "projection limit");
+        Equal(8_388_607, BundleLimits.MaxBundleBytes, "Bundle limit");
+        Equal(2_097_152, BundleLimits.MaxManifestBytes, "manifest limit");
+        Equal(2_097_151, BundleLimits.MaxRunBytes, "Run limit");
+        Equal(1_048_576, BundleLimits.MaxScreenshotBytes, "Screenshot limit");
+        Equal(524_288, BundleLimits.MaxProjectionBytes, "projection limit");
 
         var payload = new byte[] { 1 };
-        var payloadDigest = BundleV6Codec.ComputeSha256Hex(payload);
+        var payloadDigest = BundleCodec.ComputeSha256Hex(payload);
         var minimal = MinimalManifest(payloadDigest);
         var withUnknown = minimal[..^1] + ",\"future\":{\"accepted\":true}}";
-        var opened = BundleV6Codec.Open(RawBundle(withUnknown, payload));
+        var opened = BundleCodec.Open(RawBundle(withUnknown, payload));
         Equal("reader-run", opened.Manifest.Run.RunId, "unknown manifest fields ignored");
 
         var oversizedProjection = minimal.Replace(
             "\"run\":{},\"battles\":[]",
             "\"run\":{},\"battles\":[],\"future\":\""
-                + new string('x', BundleLimitsV6.MaxProjectionBytes)
+                + new string('x', BundleLimits.MaxProjectionBytes)
                 + "\"",
             StringComparison.Ordinal
         );
         ThrowsReason(
-            () => BundleV6Codec.Open(RawBundle(oversizedProjection, payload)),
+            () => BundleCodec.Open(RawBundle(oversizedProjection, payload)),
             "invalid_bundle",
             "projection_too_large"
         );
 
         var trailing = RawBundle(minimal, new byte[] { 1, 2 });
         ThrowsReason(
-            () => BundleV6Codec.Open(trailing),
+            () => BundleCodec.Open(trailing),
             "invalid_bundle",
             "undeclared_trailing_bytes"
         );
 
-        var tooLarge = new byte[BundleLimitsV6.MaxBundleBytes + 1];
-        ThrowsReason(() => BundleV6Codec.Open(tooLarge), "bundle_too_large", "bundle_too_large");
+        var tooLarge = new byte[BundleLimits.MaxBundleBytes + 1];
+        ThrowsReason(() => BundleCodec.Open(tooLarge), "bundle_too_large", "bundle_too_large");
 
-        var exactManifest = PadUnknownRootToLength(minimal, BundleLimitsV6.MaxManifestBytes);
+        var exactManifest = PadUnknownRootToLength(minimal, BundleLimits.MaxManifestBytes);
         Equal(
-            BundleLimitsV6.MaxManifestBytes,
+            BundleLimits.MaxManifestBytes,
             Encoding.UTF8.GetByteCount(exactManifest),
             "exact maximum manifest construction"
         );
-        BundleV6Codec.Open(RawBundle(exactManifest, payload));
+        BundleCodec.Open(RawBundle(exactManifest, payload));
 
         var tooLongManifest = RawBundle(exactManifest + " ", payload);
         ThrowsReason(
-            () => BundleV6Codec.Open(tooLongManifest),
+            () => BundleCodec.Open(tooLongManifest),
             "invalid_bundle",
             "manifest_too_large"
         );
@@ -349,21 +349,21 @@ public sealed class BundleV6CodecTests
     [Fact]
     public void Ulids()
     {
-        var generator = new UlidV6Generator(() => 0, bytes => Array.Clear(bytes));
+        var generator = new UlidGenerator(() => 0, bytes => Array.Clear(bytes));
         var first = generator.Next();
         var second = generator.Next();
         Equal("00000000000000000000000000", first, "deterministic zero ULID");
-        True(UlidV6Generator.IsCanonical(first), "canonical ULID");
+        True(UlidGenerator.IsCanonical(first), "canonical ULID");
         True(string.CompareOrdinal(first, second) < 0, "same-clock ULIDs are monotonic");
-        True(!UlidV6Generator.IsCanonical("01j00000000000000000000000"), "lowercase ULID rejected");
+        True(!UlidGenerator.IsCanonical("01j00000000000000000000000"), "lowercase ULID rejected");
     }
 
     [Fact]
     public void RunPayloadRoundTrip()
     {
         var payload = GoldenPayload();
-        var encoded = RunPayloadV6Codec.Encode(payload);
-        var decoded = RunPayloadV6Codec.Decode(encoded);
+        var encoded = RunPayloadCodec.Encode(payload);
+        var decoded = RunPayloadCodec.Decode(encoded);
         Equal(payload.RunId, decoded.RunId, "Run payload Run ID");
         Equal(payload.PlayerAccountId, decoded.PlayerAccountId, "Run payload player ID");
         Equal("战斗", decoded.Events[0].Kind, "Run payload Unicode");
@@ -373,7 +373,7 @@ public sealed class BundleV6CodecTests
             File.WriteAllText(
                 Path.Combine(
                     TestInputs.RepoRoot,
-                    "tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64"
+                    "tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64"
                 ),
                 Convert.ToBase64String(encoded) + "\n"
             );
@@ -386,10 +386,10 @@ public sealed class BundleV6CodecTests
         // Gzip headers and deflate output vary by OS/runtime. The wire contract is
         // the decompressed MessagePack, including every field and its encoding.
         SequenceEqual(Ungzip(golden), Ungzip(encoded), "stable Run payload MessagePack fixture");
-        var goldenDecoded = RunPayloadV6Codec.Decode(golden);
+        var goldenDecoded = RunPayloadCodec.Decode(golden);
         SequenceEqual(
             Ungzip(golden),
-            Ungzip(RunPayloadV6Codec.Encode(goldenDecoded)),
+            Ungzip(RunPayloadCodec.Encode(goldenDecoded)),
             "golden Run payload decode and re-encode"
         );
 
@@ -400,32 +400,32 @@ public sealed class BundleV6CodecTests
         var futureBattle = (object[])((object[])graph[5])[0];
         var replaySlots = (object[])futureBattle[4];
         futureBattle[4] = replaySlots.Append("future").ToArray();
-        var future = RunPayloadV6Codec.Decode(
+        var future = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(future.Battles[0]),
+            RunBundleContract.IsReplayable(future.Battles[0]),
             "a replay with an unknown trailing key stays replayable"
         );
         Equal(12, future.Battles[0].Replay!.PlayerAttributes!["HealthRegen"], "known keys decode");
 
         futureBattle[4] = replaySlots.Take(4).ToArray();
-        var earlier = RunPayloadV6Codec.Decode(
+        var earlier = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(earlier.Battles[0]),
+            RunBundleContract.IsReplayable(earlier.Battles[0]),
             "a replay without the player attributes stays replayable"
         );
         True(earlier.Battles[0].Replay!.PlayerAttributes == null, "an absent key decodes as null");
         True(earlier.Battles[0].Replay!.PlayerStash == null, "an absent stash decodes as null");
 
         futureBattle[4] = replaySlots.Take(5).ToArray();
-        var beforeStash = RunPayloadV6Codec.Decode(
+        var beforeStash = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(beforeStash.Battles[0])
+            RunBundleContract.IsReplayable(beforeStash.Battles[0])
                 && beforeStash.Battles[0].Replay!.PlayerStash == null
                 && beforeStash.Battles[0].Replay!.PlayerUnlockedHandSockets == null
                 && beforeStash.Battles[0].Replay!.PlayerUnlockedStashSockets == null
@@ -433,22 +433,22 @@ public sealed class BundleV6CodecTests
             "a replay without the stash stays replayable and decodes the stash and sockets as null"
         );
         futureBattle[4] = replaySlots.Take(6).ToArray();
-        var beforeSockets = RunPayloadV6Codec.Decode(
+        var beforeSockets = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(beforeSockets.Battles[0])
+            RunBundleContract.IsReplayable(beforeSockets.Battles[0])
                 && beforeSockets.Battles[0].Replay!.PlayerStash![0].InstanceId == "itm_stash"
                 && beforeSockets.Battles[0].Replay!.PlayerUnlockedHandSockets == null
                 && beforeSockets.Battles[0].Replay!.PlayerUnlockedStashSockets == null,
             "a replay without unlocked sockets stays replayable and decodes them as null"
         );
         futureBattle[4] = replaySlots.Take(7).ToArray();
-        var beforeStashSockets = RunPayloadV6Codec.Decode(
+        var beforeStashSockets = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(beforeStashSockets.Battles[0])
+            RunBundleContract.IsReplayable(beforeStashSockets.Battles[0])
                 && beforeStashSockets.Battles[0].Replay!.PlayerUnlockedHandSockets == 0x1F8
                 && beforeStashSockets.Battles[0].Replay!.PlayerUnlockedStashSockets == null,
             "a replay with only hand unlocked sockets stays replayable and decodes stash sockets as null"
@@ -473,20 +473,20 @@ public sealed class BundleV6CodecTests
         var goldenCardSets = goldenDecoded.Battles[0].Snapshots!.CardSets;
         True(
             goldenCardSets[0].Items[0].HiddenTags!.SequenceEqual(["Burn", "Damage"]),
-            "populated BattleCardV6.HiddenTags round-trips"
+            "populated BattleCard.HiddenTags round-trips"
         );
         True(
             goldenCardSets[1].Items[0].HiddenTags != null
                 && goldenCardSets[1].Items[0].HiddenTags!.Count == 0,
-            "empty BattleCardV6.HiddenTags stays empty list distinct from null"
+            "empty BattleCard.HiddenTags stays empty list distinct from null"
         );
         True(
             goldenCardSets[2].Items[0].HiddenTags == null,
-            "null BattleCardV6.HiddenTags stays null"
+            "null BattleCard.HiddenTags stays null"
         );
         True(
             goldenDecoded.Battles[0].Replay!.PlayerStash![0].HiddenTags!.SequenceEqual(["Quest"]),
-            "PlayerStash BattleCardV6.HiddenTags round-trips"
+            "PlayerStash BattleCard.HiddenTags round-trips"
         );
 
         var snapshots = (object[])futureBattle[3];
@@ -495,32 +495,32 @@ public sealed class BundleV6CodecTests
         var firstSetItems = (object[])firstSet[3];
         var originalCard = (object[])firstSetItems[0];
         firstSetItems[0] = originalCard.Take(11).ToArray();
-        var beforeHiddenTags = RunPayloadV6Codec.Decode(
+        var beforeHiddenTags = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(beforeHiddenTags.Battles[0])
+            RunBundleContract.IsReplayable(beforeHiddenTags.Battles[0])
                 && beforeHiddenTags.Battles[0].Snapshots!.CardSets[0].Items[0].HiddenTags == null,
-            "a BattleCardV6 without key 11 stays replayable and decodes HiddenTags as null"
+            "a BattleCard without key 11 stays replayable and decodes HiddenTags as null"
         );
         firstSetItems[0] = originalCard.Append("future").ToArray();
-        var futureCard = RunPayloadV6Codec.Decode(
+        var futureCard = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
-            RunBundleV6Contract.IsReplayable(futureCard.Battles[0])
+            RunBundleContract.IsReplayable(futureCard.Battles[0])
                 && futureCard
                     .Battles[0]
                     .Snapshots!.CardSets[0]
                     .Items[0]
                     .HiddenTags!.SequenceEqual(["Burn", "Damage"]),
-            "a BattleCardV6 with an unknown trailing key stays replayable and keeps HiddenTags"
+            "a BattleCard with an unknown trailing key stays replayable and keeps HiddenTags"
         );
         firstSetItems[0] = originalCard;
 
         var run = (object[])graph[3];
         graph[3] = run.Append("future").ToArray();
-        var futureRun = RunPayloadV6Codec.Decode(
+        var futureRun = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         Equal("Online", futureRun.Run.BuildChannel, "known Run keys decode past an unknown one");
@@ -530,7 +530,7 @@ public sealed class BundleV6CodecTests
         Equal(1250, futureRun.Run.PlayerPeakRating, "starting account peak");
         Equal(1250, futureRun.Run.FinalPlayerPeakRating, "final account peak");
         graph[3] = run.Take(26).ToArray();
-        var beforePeaks = RunPayloadV6Codec.Decode(
+        var beforePeaks = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         True(
@@ -539,7 +539,7 @@ public sealed class BundleV6CodecTests
             "absent account peaks decode as null"
         );
         graph[3] = run.Take(24).ToArray();
-        var withoutProvenance = RunPayloadV6Codec.Decode(
+        var withoutProvenance = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         Equal(
@@ -552,7 +552,7 @@ public sealed class BundleV6CodecTests
             "absent provenance keys decode as null"
         );
         graph[3] = run.Take(22).ToArray();
-        var earlierRun = RunPayloadV6Codec.Decode(
+        var earlierRun = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph, untyped))
         );
         Equal("Online", earlierRun.Run.BuildChannel, "a Run without the game version decodes");
@@ -565,15 +565,15 @@ public sealed class BundleV6CodecTests
         );
         graph[3] = run;
 
-        var stream = RunPayloadV6Codec.Decode(golden).MessageStream!;
+        var stream = RunPayloadCodec.Decode(golden).MessageStream!;
         Equal(2, stream.Count, "the golden carries a message and its command");
         Equal(stream[0].Seq, stream[1].RespondsToSeq, "the message names the command it answers");
         True(stream[1].Message!.Length > 255, "a message uses the 16-bit binary length");
-        var futureRoot = RunPayloadV6Codec.Decode(
+        var futureRoot = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph.Append("future").ToArray(), untyped))
         );
         Equal(2, futureRoot.MessageStream!.Count, "known root keys decode past an unknown one");
-        var earlierRoot = RunPayloadV6Codec.Decode(
+        var earlierRoot = RunPayloadCodec.Decode(
             Gzip(MessagePackSerializer.Serialize<object>(graph.Take(8).ToArray(), untyped))
         );
         Equal("battle-000", earlierRoot.ReplayableBattleIds[0], "a root without key 8 decodes");
@@ -593,16 +593,14 @@ public sealed class BundleV6CodecTests
     public void EnvironmentIntegrityRoundTripsWithoutChangingLegacyManifests()
     {
         var input = BaseInput();
-        var legacy = BundleV6Codec.Build(input);
+        var legacy = BundleCodec.Build(input);
         using var json = JsonDocument.Parse(legacy.ManifestBytes);
         Assert.False(json.RootElement.TryGetProperty("environment_integrity", out _));
-        Assert.Null(BundleV6Codec.Open(legacy.Bytes).Manifest.EnvironmentIntegrity);
+        Assert.Null(BundleCodec.Open(legacy.Bytes).Manifest.EnvironmentIntegrity);
         Assert.Null(OpenIntegrity("null"));
 
         input.EnvironmentIntegrity = new() { Verdict = "clean", Stage = "startup" };
-        var clean = BundleV6Codec
-            .Open(BundleV6Codec.Build(input).Bytes)
-            .Manifest.EnvironmentIntegrity!;
+        var clean = BundleCodec.Open(BundleCodec.Build(input).Bytes).Manifest.EnvironmentIntegrity!;
         Assert.Equal("clean", clean.Verdict);
         Assert.Equal("startup", clean.Stage);
         Assert.False(clean.HasMinisignVerification);
@@ -619,7 +617,7 @@ public sealed class BundleV6CodecTests
                 new() { Code = "probe_error", Detail = "" },
             ],
         };
-        var built = BundleV6Codec.Build(input);
+        var built = BundleCodec.Build(input);
         using var dirtyJson = JsonDocument.Parse(built.ManifestBytes);
         Assert.False(
             dirtyJson
@@ -627,7 +625,7 @@ public sealed class BundleV6CodecTests
                 .GetProperty("findings")[1]
                 .TryGetProperty("detail", out _)
         );
-        var dirty = BundleV6Codec.Open(built.Bytes).Manifest.EnvironmentIntegrity!;
+        var dirty = BundleCodec.Open(built.Bytes).Manifest.EnvironmentIntegrity!;
         Assert.Equal(1, dirty.SchemaVersion);
         Assert.Equal("dirty", dirty.Verdict);
         Assert.Equal("action", dirty.Stage);
@@ -638,15 +636,15 @@ public sealed class BundleV6CodecTests
         Assert.Null(dirty.Findings[1].Detail);
     }
 
-    private static BundleEnvironmentIntegrityV6? OpenIntegrity(string report)
+    private static BundleEnvironmentIntegrity? OpenIntegrity(string report)
     {
         byte[] payload = [37];
         var manifest =
-            MinimalManifest(BundleV6Codec.ComputeSha256Hex(payload))[..^1]
+            MinimalManifest(BundleCodec.ComputeSha256Hex(payload))[..^1]
             + ",\"environment_integrity\":"
             + report
             + "}";
-        return BundleV6Codec.Open(RawBundle(manifest, payload)).Manifest.EnvironmentIntegrity;
+        return BundleCodec.Open(RawBundle(manifest, payload)).Manifest.EnvironmentIntegrity;
     }
 
     [Theory]
@@ -680,12 +678,12 @@ public sealed class BundleV6CodecTests
     public void EnvironmentIntegrityEnforcesLimits()
     {
         var input = BaseInput();
-        var finding = new BundleEnvironmentIntegrityFindingV6
+        var finding = new BundleEnvironmentIntegrityFinding
         {
             Code = "probe_error",
             Detail = new string('a', 64),
         };
-        var report = new BundleEnvironmentIntegrityV6
+        var report = new BundleEnvironmentIntegrity
         {
             Verdict = "dirty",
             Stage = "action",
@@ -694,13 +692,13 @@ public sealed class BundleV6CodecTests
         input.EnvironmentIntegrity = report;
         Assert.Equal(
             16,
-            BundleV6Codec
-                .Open(BundleV6Codec.Build(input).Bytes)
+            BundleCodec
+                .Open(BundleCodec.Build(input).Bytes)
                 .Manifest.EnvironmentIntegrity!.Findings.Count
         );
         void Reject() =>
             ThrowsReason(
-                () => BundleV6Codec.Build(input),
+                () => BundleCodec.Build(input),
                 "invalid_bundle",
                 "manifest_schema_invalid"
             );
@@ -730,10 +728,10 @@ public sealed class BundleV6CodecTests
     public void BundleManifestProvenanceRoundTripAndValidation()
     {
         var payload = new byte[] { 1 };
-        var digest = BundleV6Codec.ComputeSha256Hex(payload);
+        var digest = BundleCodec.ComputeSha256Hex(payload);
 
-        var minimal = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var minimal = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000951",
                 CreatedAtMs = 1_785_628_800_000,
@@ -748,15 +746,15 @@ public sealed class BundleV6CodecTests
                 && !minimalText.Contains("\"platform\"", StringComparison.Ordinal),
             "omitted provenance fields are not written to the manifest"
         );
-        var openedMinimal = BundleV6Codec.Open(minimal.Bytes);
+        var openedMinimal = BundleCodec.Open(minimal.Bytes);
         True(
             openedMinimal.Manifest.BundlerVersion == null
                 && openedMinimal.Manifest.Platform == null,
             "omitted provenance fields open as null"
         );
 
-        var stamped = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var stamped = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000952",
                 CreatedAtMs = 1_785_628_800_000,
@@ -767,13 +765,13 @@ public sealed class BundleV6CodecTests
                 RunPayload = payload,
             }
         );
-        var openedStamped = BundleV6Codec.Open(stamped.Bytes);
+        var openedStamped = BundleCodec.Open(stamped.Bytes);
         Equal("6.5.0", openedStamped.Manifest.BundlerVersion, "bundler_version round-trips");
         Equal("android", openedStamped.Manifest.Platform, "platform round-trips");
 
         var nullManifest =
             MinimalManifest(digest)[..^1] + ",\"bundler_version\":null,\"platform\":null}";
-        var openedNull = BundleV6Codec.Open(RawBundle(nullManifest, payload));
+        var openedNull = BundleCodec.Open(RawBundle(nullManifest, payload));
         True(
             openedNull.Manifest.BundlerVersion == null && openedNull.Manifest.Platform == null,
             "explicit null provenance fields open as null"
@@ -781,7 +779,7 @@ public sealed class BundleV6CodecTests
 
         var wrongType = MinimalManifest(digest)[..^1] + ",\"bundler_version\":123}";
         ThrowsReason(
-            () => BundleV6Codec.Open(RawBundle(wrongType, payload)),
+            () => BundleCodec.Open(RawBundle(wrongType, payload)),
             "invalid_bundle",
             "manifest_schema_invalid"
         );
@@ -789,8 +787,8 @@ public sealed class BundleV6CodecTests
         var tooLong = new string('x', 257);
         ThrowsReason(
             () =>
-                BundleV6Codec.Build(
-                    new BundleBuildInputV6
+                BundleCodec.Build(
+                    new BundleBuildInput
                     {
                         BundleId = "01J00000000000000000000953",
                         CreatedAtMs = 1_785_628_800_000,
@@ -809,7 +807,7 @@ public sealed class BundleV6CodecTests
     public void RunPayloadFailureBoundaries()
     {
         True(
-            !RunPayloadV6Codec.TryDecode(new byte[] { 0x1F }, out _, out var shortReason)
+            !RunPayloadCodec.TryDecode(new byte[] { 0x1F }, out _, out var shortReason)
                 && shortReason == "run_payload_empty",
             "short payload keeps its closed empty reason"
         );
@@ -821,14 +819,14 @@ public sealed class BundleV6CodecTests
             .WithSecurity(MessagePackSecurity.UntrustedData);
         var versionFourBytes = Gzip(MessagePackSerializer.Serialize(versionFour, options));
         True(
-            !RunPayloadV6Codec.TryDecode(versionFourBytes, out _, out var versionReason)
+            !RunPayloadCodec.TryDecode(versionFourBytes, out _, out var versionReason)
                 && versionReason == "unsupported_run_payload_version",
             "wrong Run payload version keeps its closed reason"
         );
 
-        var oversizedBytes = Gzip(new byte[RunPayloadV6Codec.MaxDecompressedBytes + 1]);
+        var oversizedBytes = Gzip(new byte[RunPayloadCodec.MaxDecompressedBytes + 1]);
         True(
-            !RunPayloadV6Codec.TryDecode(oversizedBytes, out _, out var sizeReason)
+            !RunPayloadCodec.TryDecode(oversizedBytes, out _, out var sizeReason)
                 && sizeReason == "run_payload_decompressed_too_large",
             "decompressed Run payload limit is enforced before MessagePack decoding"
         );
@@ -843,23 +841,23 @@ public sealed class BundleV6CodecTests
     }
 
     [Fact]
-    public void RunBundleContract()
+    public void RunBundleContractValidation()
     {
         var battle = ReplayBattle("battle-contract");
         var payload = SamplePayload(new[] { battle.BattleId });
         payload.Battles.Add(battle);
-        var built = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var built = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000905",
                 CreatedAtMs = 1_785_628_800_000,
                 RunId = payload.RunId,
                 PlayerAccountId = payload.PlayerAccountId,
-                RunPayload = RunPayloadV6Codec.Encode(payload),
+                RunPayload = RunPayloadCodec.Encode(payload),
             }
         );
 
-        var opened = RunBundleV6Contract.Open(built.Bytes);
+        var opened = RunBundleContract.Open(built.Bytes);
         True(opened.Succeeded, "Run Bundle contract opens a self-consistent bundle");
         True(
             opened.Value!.TryGetReplayableBattle(battle.BattleId, out var replayable),
@@ -867,44 +865,41 @@ public sealed class BundleV6CodecTests
         );
         Equal(battle.BattleId, replayable!.BattleId, "resolved replayable battle ID");
 
-        var identityMismatch = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var identityMismatch = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = "01J00000000000000000000906",
                 CreatedAtMs = 1_785_628_800_000,
                 RunId = "different-run",
                 PlayerAccountId = payload.PlayerAccountId,
-                RunPayload = RunPayloadV6Codec.Encode(payload),
+                RunPayload = RunPayloadCodec.Encode(payload),
             }
         );
         Equal(
             RunBundleOpenFailureKind.RunIdentityMismatch,
-            RunBundleV6Contract.Open(identityMismatch.Bytes).FailureKind,
+            RunBundleContract.Open(identityMismatch.Bytes).FailureKind,
             "manifest/payload identity mismatch classification"
         );
 
         var missingLabel = ReplayBattle("missing-label");
         missingLabel.Snapshots!.CardSets.RemoveAt(0);
-        True(!RunBundleV6Contract.IsReplayable(missingLabel), "missing card-set label rejected");
+        True(!RunBundleContract.IsReplayable(missingLabel), "missing card-set label rejected");
 
         var duplicateLabel = ReplayBattle("duplicate-label");
         duplicateLabel.Snapshots!.CardSets[3].Label = "player_hand";
-        True(
-            !RunBundleV6Contract.IsReplayable(duplicateLabel),
-            "duplicate card-set label rejected"
-        );
+        True(!RunBundleContract.IsReplayable(duplicateLabel), "duplicate card-set label rejected");
 
         var extraLabel = ReplayBattle("extra-label");
-        extraLabel.Snapshots!.CardSets.Add(new BattleCardSetV6 { Label = "future" });
-        True(!RunBundleV6Contract.IsReplayable(extraLabel), "extra card set rejected");
+        extraLabel.Snapshots!.CardSets.Add(new BattleCardSet { Label = "future" });
+        True(!RunBundleContract.IsReplayable(extraLabel), "extra card set rejected");
 
         var emptyPhase = ReplayBattle("empty-phase");
         emptyPhase.Replay!.CombatMessageBytes = Array.Empty<byte>();
-        True(!RunBundleV6Contract.IsReplayable(emptyPhase), "empty replay phase rejected");
+        True(!RunBundleContract.IsReplayable(emptyPhase), "empty replay phase rejected");
 
         var nilCardSets = ReplayBattle("nil-card-sets");
         nilCardSets.Snapshots!.CardSets = null!;
-        True(!RunBundleV6Contract.IsReplayable(nilCardSets), "nil card sets rejected");
+        True(!RunBundleContract.IsReplayable(nilCardSets), "nil card sets rejected");
 
         opened.Value.Payload.ReplayableBattleIds = null!;
         True(
@@ -916,21 +911,21 @@ public sealed class BundleV6CodecTests
         True(!opened.Value.TryGetReplayableBattle(battle.BattleId, out _), "nil battles rejected");
     }
 
-    private static RunBattleV6 ReplayBattle(string battleId) =>
+    private static RunBattle ReplayBattle(string battleId) =>
         new()
         {
             BattleId = battleId,
-            Snapshots = new BattleCardSnapshotsV6
+            Snapshots = new BattleCardSnapshots
             {
                 CardSets =
                 [
-                    new BattleCardSetV6 { Label = "player_hand", Status = "Captured" },
-                    new BattleCardSetV6 { Label = "player_skills", Status = "Captured" },
-                    new BattleCardSetV6 { Label = "opponent_hand", Status = "Captured" },
-                    new BattleCardSetV6 { Label = "opponent_skills", Status = "Captured" },
+                    new BattleCardSet { Label = "player_hand", Status = "Captured" },
+                    new BattleCardSet { Label = "player_skills", Status = "Captured" },
+                    new BattleCardSet { Label = "opponent_hand", Status = "Captured" },
+                    new BattleCardSet { Label = "opponent_skills", Status = "Captured" },
                 ],
             },
-            Replay = new BattleReplayV6
+            Replay = new BattleReplay
             {
                 SpawnMessageBytes = new byte[] { 1 },
                 CombatMessageBytes = new byte[] { 2 },
@@ -938,15 +933,15 @@ public sealed class BundleV6CodecTests
             },
         };
 
-    private static BundleBuildResultV6 BuildWith(
-        IReadOnlyList<BundleBattleProjectionV6> battles,
+    private static BundleBuildResult BuildWith(
+        IReadOnlyList<BundleBattleProjection> battles,
         byte[]? payload = null
-    ) => BundleV6Codec.Build(BaseInput(battles, payload));
+    ) => BundleCodec.Build(BaseInput(battles, payload));
 
-    private static BundleBuildInputV6 BaseInput(
-        IReadOnlyList<BundleBattleProjectionV6>? battles = null,
+    private static BundleBuildInput BaseInput(
+        IReadOnlyList<BundleBattleProjection>? battles = null,
         byte[]? payload = null,
-        BundleScreenshotBuildInputV6? screenshot = null
+        BundleScreenshotBuildInput? screenshot = null
     ) =>
         new()
         {
@@ -954,12 +949,12 @@ public sealed class BundleV6CodecTests
             CreatedAtMs = 1_785_628_800_000,
             RunId = "test-run",
             PlayerAccountId = "golden-account",
-            Battles = battles ?? Array.Empty<BundleBattleProjectionV6>(),
+            Battles = battles ?? Array.Empty<BundleBattleProjection>(),
             RunPayload = payload ?? new byte[] { 1 },
             Screenshot = screenshot,
         };
 
-    private static BundleBattleProjectionV6 Battle(int index, string displayName) =>
+    private static BundleBattleProjection Battle(int index, string displayName) =>
         new()
         {
             BattleId = $"battle-{index:000}",
@@ -972,7 +967,7 @@ public sealed class BundleV6CodecTests
             WinnerCombatantId = index % 2 == 0 ? "Player" : "Opponent",
             LoserCombatantId = index % 2 == 0 ? "Opponent" : "Player",
             IsFinalBattle = index == 29,
-            Player = new BundleCombatantProjectionV6
+            Player = new BundleCombatantProjection
             {
                 AccountId = "golden-account",
                 DisplayName = displayName,
@@ -984,7 +979,7 @@ public sealed class BundleV6CodecTests
                 Prestige = 2,
                 Victories = 9,
             },
-            Opponent = new BundleCombatantProjectionV6
+            Opponent = new BundleCombatantProjection
             {
                 AccountId = $"opponent-{index:000}",
                 DisplayName = "Opponent",
@@ -998,12 +993,12 @@ public sealed class BundleV6CodecTests
             },
         };
 
-    private static RunPayloadV6 SamplePayload(IEnumerable<string> battleIds) =>
+    private static RunPayload SamplePayload(IEnumerable<string> battleIds) =>
         new()
         {
             RunId = "payload-run",
             PlayerAccountId = "golden-account",
-            Run = new RunFactsV6
+            Run = new RunFacts
             {
                 Hero = "Vanessa",
                 GameMode = "Ranked",
@@ -1012,7 +1007,7 @@ public sealed class BundleV6CodecTests
                 Status = "completed",
                 ModVersion = "6.0.0",
             },
-            Events = new List<RunEventV6>
+            Events = new List<RunEvent>
             {
                 new()
                 {
@@ -1023,10 +1018,10 @@ public sealed class BundleV6CodecTests
                 },
             },
             ReplayableBattleIds = battleIds.ToList(),
-            Degradation = new PayloadDegradationV6(),
+            Degradation = new PayloadDegradation(),
         };
 
-    private static RunPayloadV6 GoldenPayload()
+    private static RunPayload GoldenPayload()
     {
         var payload = SamplePayload(new[] { "battle-000" });
         payload.Run.Seed = 123456;
@@ -1059,7 +1054,7 @@ public sealed class BundleV6CodecTests
         };
         battle.Replay.PlayerStash =
         [
-            new BattleCardV6
+            new BattleCard
             {
                 InstanceId = "itm_stash",
                 TemplateId = "00000000-0000-0000-0000-000000000077",
@@ -1075,7 +1070,7 @@ public sealed class BundleV6CodecTests
         ];
         battle.Replay.PlayerUnlockedHandSockets = 0x1F8;
         battle.Replay.PlayerUnlockedStashSockets = 0x3FF;
-        battle.Facts = new BattleFactsV6
+        battle.Facts = new BattleFacts
         {
             RecordedAtMs = 1_785_716_940_000,
             Day = 10,
@@ -1087,9 +1082,9 @@ public sealed class BundleV6CodecTests
             LoserCombatantId = "Opponent",
             IsFinalBattle = true,
         };
-        battle.Participants = new BattleParticipantsV6
+        battle.Participants = new BattleParticipants
         {
-            Player = new BattleParticipantV6
+            Player = new BattleParticipant
             {
                 AccountId = payload.PlayerAccountId,
                 DisplayName = "玩家😀",
@@ -1104,7 +1099,7 @@ public sealed class BundleV6CodecTests
                 HandItemCount = 1,
                 SkillCount = 2,
             },
-            Opponent = new BattleParticipantV6
+            Opponent = new BattleParticipant
             {
                 AccountId = "golden-opponent",
                 DisplayName = "Opponent",
@@ -1125,7 +1120,7 @@ public sealed class BundleV6CodecTests
             var cardSet = battle.Snapshots.CardSets[index];
             cardSet.Source = "capture";
             cardSet.Items.Add(
-                new BattleCardV6
+                new BattleCard
                 {
                     InstanceId = $"instance-{index}",
                     TemplateId = $"00000000-0000-0000-0000-{index + 1:000000000000}",
@@ -1160,7 +1155,7 @@ public sealed class BundleV6CodecTests
         };
         payload.Degradation.EventsOmitted = 2;
         payload.Degradation.ScreenshotOmitted = true;
-        payload.MessageStream = new List<RunMessageFrameV6>
+        payload.MessageStream = new List<RunMessageFrame>
         {
             new()
             {
@@ -1225,13 +1220,13 @@ public sealed class BundleV6CodecTests
         {
             action();
         }
-        catch (BundleV6Exception ex)
+        catch (BundleException ex)
         {
             Equal(code, ex.Code, $"{reason} code");
             Equal(reason, ex.Reason, $"{reason} reason");
             return;
         }
-        Xunit.Assert.Fail($"Expected BundleV6Exception {code}/{reason}.");
+        Xunit.Assert.Fail($"Expected BundleException {code}/{reason}.");
     }
 
     private static void True(bool condition, string message)

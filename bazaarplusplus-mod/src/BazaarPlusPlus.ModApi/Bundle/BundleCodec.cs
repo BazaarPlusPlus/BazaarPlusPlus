@@ -9,9 +9,9 @@ using Newtonsoft.Json.Linq;
 
 namespace BazaarPlusPlus.ModApi.Bundle;
 
-public static class BundleV6Codec
+public static class BundleCodec
 {
-    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("BPPBNDL6");
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes(BundleLimits.BundleMagic);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly Regex IdentifierPattern = new(
         "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
@@ -22,7 +22,7 @@ public static class BundleV6Codec
         RegexOptions.CultureInvariant
     );
 
-    public static BundleBuildResultV6 Build(BundleBuildInputV6 input)
+    public static BundleBuildResult Build(BundleBuildInput input)
     {
         if (input == null)
             throw new ArgumentNullException(nameof(input));
@@ -33,7 +33,7 @@ public static class BundleV6Codec
         ValidateIdentifier(input.PlayerAccountId, "run.player_account_id");
         if (input.RunPayload.Length == 0)
             Invalid("run_missing", "Run segment must be non-empty.");
-        if (input.RunPayload.Length > BundleLimitsV6.MaxRunBytes)
+        if (input.RunPayload.Length > BundleLimits.MaxRunBytes)
             Invalid("run_too_large", "Run segment exceeds its byte limit.");
 
         var bundlerVersion = NormalizeOptionalString(input.BundlerVersion, "bundler_version");
@@ -41,24 +41,24 @@ public static class BundleV6Codec
         var battles = input.Battles ?? throw new ArgumentNullException(nameof(input.Battles));
         ValidateBattles(battles, input.PlayerAccountId);
         var runBytes = input.RunPayload.ToArray();
-        var manifest = new BundleManifestV6
+        var manifest = new BundleManifest
         {
             BundleId = input.BundleId,
             EnvironmentIntegrity = input.EnvironmentIntegrity,
             CreatedAtMs = input.CreatedAtMs,
             BundlerVersion = bundlerVersion,
             Platform = platform,
-            Run = new BundleRunManifestV6
+            Run = new BundleRunManifest
             {
                 RunId = input.RunId,
                 PlayerAccountId = input.PlayerAccountId,
-                Projection = new BundleProjectionV6 { Battles = battles.ToList() },
-                Payload = new BundleSegmentManifestV6
+                Projection = new BundleProjection { Battles = battles.ToList() },
+                Payload = new BundleSegmentManifest
                 {
                     Offset = 0,
                     Length = runBytes.Length,
                     Sha256 = ComputeSha256Hex(runBytes),
-                    ContentType = BundleLimitsV6.RunContentType,
+                    ContentType = BundleLimits.RunContentType,
                 },
             },
         };
@@ -69,7 +69,7 @@ public static class BundleV6Codec
             var screenshot = input.Screenshot;
             screenshotBytes = screenshot.Bytes.ToArray();
             ValidateScreenshotInput(screenshot, screenshotBytes.Length);
-            manifest.Screenshot = new BundleScreenshotManifestV6
+            manifest.Screenshot = new BundleScreenshotManifest
             {
                 Offset = runBytes.Length,
                 Length = screenshotBytes.Length,
@@ -82,19 +82,19 @@ public static class BundleV6Codec
             };
         }
 
-        var manifestBytes = BundleManifestV6Writer.Write(manifest, input.RunFacts);
-        if (manifestBytes.Length == 0 || manifestBytes.Length > BundleLimitsV6.MaxManifestBytes)
+        var manifestBytes = BundleManifestWriter.Write(manifest, input.RunFacts);
+        if (manifestBytes.Length == 0 || manifestBytes.Length > BundleLimits.MaxManifestBytes)
             Invalid("manifest_too_large", "Manifest length is outside the accepted range.");
         ValidateProjectionSize(manifest.Run.Projection);
 
         var totalBytes = checked(
-            BundleLimitsV6.PrefixBytes
+            BundleLimits.PrefixBytes
             + manifestBytes.Length
             + runBytes.Length
             + (screenshotBytes?.Length ?? 0)
         );
-        if (totalBytes > BundleLimitsV6.MaxBundleBytes)
-            throw new BundleV6Exception(
+        if (totalBytes > BundleLimits.MaxBundleBytes)
+            throw new BundleException(
                 "bundle_too_large",
                 "bundle_too_large",
                 "Bundle exceeds its byte limit."
@@ -102,16 +102,10 @@ public static class BundleV6Codec
 
         var bundle = new byte[totalBytes];
         Buffer.BlockCopy(Magic, 0, bundle, 0, Magic.Length);
-        WriteUInt32BigEndian(bundle, 8, BundleLimitsV6.BundleVersion);
+        WriteUInt32BigEndian(bundle, 8, BundleLimits.BundleVersion);
         WriteUInt32BigEndian(bundle, 12, manifestBytes.Length);
-        Buffer.BlockCopy(
-            manifestBytes,
-            0,
-            bundle,
-            BundleLimitsV6.PrefixBytes,
-            manifestBytes.Length
-        );
-        var payloadOffset = BundleLimitsV6.PrefixBytes + manifestBytes.Length;
+        Buffer.BlockCopy(manifestBytes, 0, bundle, BundleLimits.PrefixBytes, manifestBytes.Length);
+        var payloadOffset = BundleLimits.PrefixBytes + manifestBytes.Length;
         Buffer.BlockCopy(runBytes, 0, bundle, payloadOffset, runBytes.Length);
         if (screenshotBytes != null)
             Buffer.BlockCopy(
@@ -123,7 +117,7 @@ public static class BundleV6Codec
             );
 
         var digestBytes = ComputeSha256(bundle);
-        var result = new BundleBuildResultV6(
+        var result = new BundleBuildResult(
             bundle,
             manifestBytes,
             manifest,
@@ -136,15 +130,15 @@ public static class BundleV6Codec
         return result;
     }
 
-    public static OpenedBundleV6 Open(ReadOnlyMemory<byte> bytes)
+    public static OpenedBundle Open(ReadOnlyMemory<byte> bytes)
     {
-        if (bytes.Length > BundleLimitsV6.MaxBundleBytes)
-            throw new BundleV6Exception(
+        if (bytes.Length > BundleLimits.MaxBundleBytes)
+            throw new BundleException(
                 "bundle_too_large",
                 "bundle_too_large",
                 "Bundle exceeds its byte limit."
             );
-        if (bytes.Length < BundleLimitsV6.PrefixBytes)
+        if (bytes.Length < BundleLimits.PrefixBytes)
             Invalid("invalid_prefix", "Bundle prefix is incomplete.");
 
         var source = bytes.Span;
@@ -155,24 +149,24 @@ public static class BundleV6Codec
         }
 
         var version = ReadUInt32BigEndian(source, 8);
-        if (version != BundleLimitsV6.BundleVersion)
-            throw new BundleV6Exception(
+        if (version != BundleLimits.BundleVersion)
+            throw new BundleException(
                 "unsupported_bundle_version",
                 "unsupported_bundle_version",
                 "Bundle version is not supported."
             );
         var manifestLength = ReadUInt32BigEndian(source, 12);
-        if (manifestLength == 0 || manifestLength > BundleLimitsV6.MaxManifestBytes)
+        if (manifestLength == 0 || manifestLength > BundleLimits.MaxManifestBytes)
             Invalid("manifest_too_large", "Manifest length is outside the accepted range.");
-        if ((long)BundleLimitsV6.PrefixBytes + manifestLength >= bytes.Length)
+        if ((long)BundleLimits.PrefixBytes + manifestLength >= bytes.Length)
             Invalid("run_missing", "Bundle Run segment is missing.");
 
         var manifestBytes = bytes
-            .Slice(BundleLimitsV6.PrefixBytes, checked((int)manifestLength))
+            .Slice(BundleLimits.PrefixBytes, checked((int)manifestLength))
             .ToArray();
         var root = ParseManifest(manifestBytes);
         var manifest = ReadManifest(root);
-        var payloadStart = checked(BundleLimitsV6.PrefixBytes + (int)manifestLength);
+        var payloadStart = checked(BundleLimits.PrefixBytes + (int)manifestLength);
         var describedBytes = checked(
             (long)payloadStart + manifest.Run.Payload.Length + (manifest.Screenshot?.Length ?? 0)
         );
@@ -196,7 +190,7 @@ public static class BundleV6Codec
         }
 
         var completeDigest = ComputeSha256(bytes.Span);
-        return new OpenedBundleV6(
+        return new OpenedBundle(
             manifest,
             manifestBytes,
             runBytes,
@@ -221,7 +215,7 @@ public static class BundleV6Codec
         }
         catch (DecoderFallbackException ex)
         {
-            throw new BundleV6Exception(
+            throw new BundleException(
                 "invalid_bundle",
                 "manifest_not_json",
                 "Manifest is not valid UTF-8 JSON.",
@@ -250,13 +244,13 @@ public static class BundleV6Codec
                 Invalid("manifest_not_json", "Manifest contains trailing JSON tokens.");
             return RequireObject(token, "Manifest root must be an object.");
         }
-        catch (BundleV6Exception)
+        catch (BundleException)
         {
             throw;
         }
         catch (Exception ex) when (ex is JsonException || ex is InvalidOperationException)
         {
-            throw new BundleV6Exception(
+            throw new BundleException(
                 "invalid_bundle",
                 "manifest_not_json",
                 "Manifest is not valid JSON.",
@@ -265,14 +259,14 @@ public static class BundleV6Codec
         }
     }
 
-    private static BundleManifestV6 ReadManifest(JObject root)
+    private static BundleManifest ReadManifest(JObject root)
     {
         var bundleVersion = ReadSafeInteger(
             RequireProperty(root, "bundle_version"),
             "bundle_version"
         );
-        if (bundleVersion != BundleLimitsV6.BundleVersion)
-            throw new BundleV6Exception(
+        if (bundleVersion != BundleLimits.BundleVersion)
+            throw new BundleException(
                 "unsupported_bundle_version",
                 "unsupported_bundle_version",
                 "Manifest Bundle version is not supported."
@@ -297,8 +291,8 @@ public static class BundleV6Codec
             RequireProperty(run, "run_format_version"),
             "run.run_format_version"
         );
-        if (runFormatVersion != BundleLimitsV6.RunFormatVersion)
-            throw new BundleV6Exception(
+        if (runFormatVersion != BundleLimits.RunFormatVersion)
+            throw new BundleException(
                 "unsupported_run_format",
                 "unsupported_run_format",
                 "Run format is not supported."
@@ -321,7 +315,7 @@ public static class BundleV6Codec
         var battleTokens = RequireProperty(projectionObject, "battles") as JArray;
         if (battleTokens == null)
             Invalid("manifest_schema_invalid", "run.projection.battles must be an array.");
-        if (battleTokens!.Count > BundleLimitsV6.MaxBattlesPerBundle)
+        if (battleTokens!.Count > BundleLimits.MaxBattlesPerBundle)
             Invalid("too_many_battles", "Bundle contains too many Battle projections.");
         var battles = battleTokens.Select(token => ReadBattle(token, playerAccountId)).ToList();
         if (
@@ -330,7 +324,7 @@ public static class BundleV6Codec
         )
             Invalid("manifest_schema_invalid", "Battle IDs must be unique within a Bundle.");
 
-        BundleScreenshotManifestV6? screenshot = null;
+        BundleScreenshotManifest? screenshot = null;
         var screenshotProperty = root.Property("screenshot", StringComparison.Ordinal);
         if (screenshotProperty != null)
             screenshot = ReadScreenshot(
@@ -338,27 +332,27 @@ public static class BundleV6Codec
                 payload.Length
             );
 
-        return new BundleManifestV6
+        return new BundleManifest
         {
             BundleId = bundleId,
             EnvironmentIntegrity = ReadEnvironmentIntegrity(root["environment_integrity"]),
-            BundleVersion = BundleLimitsV6.BundleVersion,
+            BundleVersion = BundleLimits.BundleVersion,
             CreatedAtMs = createdAtMs,
             BundlerVersion = bundlerVersion,
             Platform = platform,
-            Run = new BundleRunManifestV6
+            Run = new BundleRunManifest
             {
                 RunId = runId,
                 PlayerAccountId = playerAccountId,
-                RunFormatVersion = BundleLimitsV6.RunFormatVersion,
-                Projection = new BundleProjectionV6 { Battles = battles },
+                RunFormatVersion = BundleLimits.RunFormatVersion,
+                Projection = new BundleProjection { Battles = battles },
                 Payload = payload,
             },
             Screenshot = screenshot,
         };
     }
 
-    private static BundleEnvironmentIntegrityV6? ReadEnvironmentIntegrity(JToken? token)
+    private static BundleEnvironmentIntegrity? ReadEnvironmentIntegrity(JToken? token)
     {
         if (token == null || token.Type == JTokenType.Null)
             return null;
@@ -374,7 +368,7 @@ public static class BundleV6Codec
             || findings.Count > 16
         )
             Invalid("manifest_schema_invalid", "Invalid environment_integrity fields.");
-        var items = new List<BundleEnvironmentIntegrityFindingV6>();
+        var items = new List<BundleEnvironmentIntegrityFinding>();
         foreach (var value in findings)
         {
             var finding = RequireObject(value, "Integrity finding must be an object.");
@@ -382,14 +376,14 @@ public static class BundleV6Codec
             if (detail == "")
                 Invalid("manifest_schema_invalid", "Empty integrity detail.");
             items.Add(
-                new BundleEnvironmentIntegrityFindingV6
+                new BundleEnvironmentIntegrityFinding
                 {
                     Code = ReadString(RequireProperty(finding, "code"), "code"),
                     Detail = detail,
                 }
             );
         }
-        var report = new BundleEnvironmentIntegrityV6
+        var report = new BundleEnvironmentIntegrity
         {
             Verdict = ReadString(RequireProperty(obj, "verdict"), "verdict"),
             Stage = ReadString(RequireProperty(obj, "stage"), "stage"),
@@ -400,7 +394,7 @@ public static class BundleV6Codec
         return report;
     }
 
-    private static void ValidateEnvironmentIntegrity(BundleEnvironmentIntegrityV6? report)
+    private static void ValidateEnvironmentIntegrity(BundleEnvironmentIntegrity? report)
     {
         if (report == null)
             return;
@@ -438,7 +432,7 @@ public static class BundleV6Codec
         }
     }
 
-    private static BundleSegmentManifestV6 ReadRunSegment(JObject payload)
+    private static BundleSegmentManifest ReadRunSegment(JObject payload)
     {
         var offset = ReadSafeInteger(RequireProperty(payload, "offset"), "run.payload.offset");
         var length = ReadSafeInteger(RequireProperty(payload, "length"), "run.payload.length");
@@ -447,16 +441,16 @@ public static class BundleV6Codec
                 "run_missing",
                 "Run segment must start at payload offset zero and be non-empty."
             );
-        if (length > BundleLimitsV6.MaxRunBytes)
+        if (length > BundleLimits.MaxRunBytes)
             Invalid("run_too_large", "Run segment exceeds its byte limit.");
         var contentType = ReadString(
             RequireProperty(payload, "content_type"),
             "run.payload.content_type"
         );
-        if (!string.Equals(contentType, BundleLimitsV6.RunContentType, StringComparison.Ordinal))
+        if (!string.Equals(contentType, BundleLimits.RunContentType, StringComparison.Ordinal))
             Invalid("manifest_schema_invalid", "Run content type is invalid.");
         var sha256 = ReadSha256(RequireProperty(payload, "sha256"), "run.payload.sha256");
-        return new BundleSegmentManifestV6
+        return new BundleSegmentManifest
         {
             Offset = offset,
             Length = length,
@@ -465,19 +459,19 @@ public static class BundleV6Codec
         };
     }
 
-    private static BundleScreenshotManifestV6 ReadScreenshot(JObject image, long runLength)
+    private static BundleScreenshotManifest ReadScreenshot(JObject image, long runLength)
     {
         var offset = ReadSafeInteger(RequireProperty(image, "offset"), "screenshot.offset");
         var length = ReadSafeInteger(RequireProperty(image, "length"), "screenshot.length");
-        if (length == 0 || length > BundleLimitsV6.MaxScreenshotBytes)
+        if (length == 0 || length > BundleLimits.MaxScreenshotBytes)
             Invalid("screenshot_too_large", "Screenshot segment is empty or too large.");
         var contentType = ReadString(
             RequireProperty(image, "content_type"),
             "screenshot.content_type"
         );
         if (
-            !string.Equals(contentType, BundleLimitsV6.JpegContentType, StringComparison.Ordinal)
-            && !string.Equals(contentType, BundleLimitsV6.WebpContentType, StringComparison.Ordinal)
+            !string.Equals(contentType, BundleLimits.JpegContentType, StringComparison.Ordinal)
+            && !string.Equals(contentType, BundleLimits.WebpContentType, StringComparison.Ordinal)
         )
             Invalid("screenshot_type_unsupported", "Screenshot content type is unsupported.");
         var sha256 = ReadSha256(RequireProperty(image, "sha256"), "screenshot.sha256");
@@ -497,7 +491,7 @@ public static class BundleV6Codec
                 "segment_out_of_bounds",
                 "Screenshot does not immediately follow the Run segment."
             );
-        return new BundleScreenshotManifestV6
+        return new BundleScreenshotManifest
         {
             Offset = offset,
             Length = length,
@@ -510,7 +504,7 @@ public static class BundleV6Codec
         };
     }
 
-    private static BundleBattleProjectionV6 ReadBattle(JToken token, string uploader)
+    private static BundleBattleProjection ReadBattle(JToken token, string uploader)
     {
         var source = RequireObject(token, "Battle projection must be an object.");
         var player = ReadCombatant(RequireProperty(source, "player"), "battle.player");
@@ -520,7 +514,7 @@ public static class BundleV6Codec
         var finalToken = RequireProperty(source, "is_final_battle");
         if (finalToken.Type != JTokenType.Boolean)
             Invalid("manifest_schema_invalid", "battle.is_final_battle must be boolean.");
-        return new BundleBattleProjectionV6
+        return new BundleBattleProjection
         {
             BattleId = ReadIdentifier(RequireProperty(source, "battle_id"), "battle.battle_id"),
             RecordedAtMs = ReadSafeInteger(
@@ -552,7 +546,7 @@ public static class BundleV6Codec
         };
     }
 
-    private static BundleCombatantProjectionV6 ReadCombatant(JToken token, string field)
+    private static BundleCombatantProjection ReadCombatant(JToken token, string field)
     {
         var source = RequireObject(token, $"{field} must be an object.");
         var displayName = ReadString(
@@ -561,7 +555,7 @@ public static class BundleV6Codec
         );
         if (displayName.Length > 256)
             Invalid("manifest_schema_invalid", $"{field}.display_name is invalid.");
-        return new BundleCombatantProjectionV6
+        return new BundleCombatantProjection
         {
             AccountId = ReadIdentifier(
                 RequireProperty(source, "account_id"),
@@ -588,11 +582,11 @@ public static class BundleV6Codec
     }
 
     private static void ValidateBattles(
-        IReadOnlyList<BundleBattleProjectionV6> battles,
+        IReadOnlyList<BundleBattleProjection> battles,
         string uploader
     )
     {
-        if (battles.Count > BundleLimitsV6.MaxBattlesPerBundle)
+        if (battles.Count > BundleLimits.MaxBattlesPerBundle)
             Invalid("too_many_battles", "Bundle contains too many Battle projections.");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var battle in battles)
@@ -617,7 +611,7 @@ public static class BundleV6Codec
         }
     }
 
-    private static void ValidateCombatant(BundleCombatantProjectionV6 combatant, string field)
+    private static void ValidateCombatant(BundleCombatantProjection combatant, string field)
     {
         if (combatant == null)
             Invalid("manifest_schema_invalid", $"{field} must be an object.");
@@ -633,40 +627,40 @@ public static class BundleV6Codec
         ValidateNullableSafeInteger(combatant.Victories, $"{field}.victories");
     }
 
-    private static void ValidateProjectionSize(BundleProjectionV6 projection)
+    private static void ValidateProjectionSize(BundleProjection projection)
     {
-        var bytes = BundleManifestV6Writer.Write(
-            new BundleManifestV6
+        var bytes = BundleManifestWriter.Write(
+            new BundleManifest
             {
                 BundleId = "01J00000000000000000000000",
-                Run = new BundleRunManifestV6 { Projection = projection },
+                Run = new BundleRunManifest { Projection = projection },
             }
         );
         // Allow for the envelope in this precheck. Open enforces the exact projection token limit.
-        if (bytes.Length > BundleLimitsV6.MaxProjectionBytes + 512)
+        if (bytes.Length > BundleLimits.MaxProjectionBytes + 512)
             Invalid("projection_too_large", "Run projection exceeds its byte limit.");
     }
 
     private static void ValidateProjectionTokenSize(JToken projection)
     {
         var compact = projection.ToString(Formatting.None);
-        if (Encoding.UTF8.GetByteCount(compact) > BundleLimitsV6.MaxProjectionBytes)
+        if (Encoding.UTF8.GetByteCount(compact) > BundleLimits.MaxProjectionBytes)
             Invalid("projection_too_large", "Run projection exceeds its byte limit.");
     }
 
-    private static void ValidateScreenshotInput(BundleScreenshotBuildInputV6 screenshot, int length)
+    private static void ValidateScreenshotInput(BundleScreenshotBuildInput screenshot, int length)
     {
-        if (length == 0 || length > BundleLimitsV6.MaxScreenshotBytes)
+        if (length == 0 || length > BundleLimits.MaxScreenshotBytes)
             Invalid("screenshot_too_large", "Screenshot segment is empty or too large.");
         if (
             !string.Equals(
                 screenshot.ContentType,
-                BundleLimitsV6.JpegContentType,
+                BundleLimits.JpegContentType,
                 StringComparison.Ordinal
             )
             && !string.Equals(
                 screenshot.ContentType,
-                BundleLimitsV6.WebpContentType,
+                BundleLimits.WebpContentType,
                 StringComparison.Ordinal
             )
         )
@@ -749,7 +743,7 @@ public static class BundleV6Codec
             )
             || value != decimal.Truncate(value)
             || value < 0
-            || value > BundleLimitsV6.MaxSafeInteger
+            || value > BundleLimits.MaxSafeInteger
         )
             Invalid("manifest_schema_invalid", $"{field} must be a non-negative safe integer.");
         return decimal.ToInt64(value);
@@ -757,7 +751,7 @@ public static class BundleV6Codec
 
     private static void ValidateBundleId(string value)
     {
-        if (!UlidV6Generator.IsCanonical(value))
+        if (!UlidGenerator.IsCanonical(value))
             Invalid("manifest_schema_invalid", "bundle_id must be a canonical ULID.");
     }
 
@@ -770,7 +764,7 @@ public static class BundleV6Codec
     private static void ValidateCreatedAt(long value)
     {
         ValidateSafeInteger(value, "created_at_ms");
-        if (value > BundleLimitsV6.MaxCreatedAtMs)
+        if (value > BundleLimits.MaxCreatedAtMs)
             Invalid(
                 "manifest_schema_invalid",
                 "created_at_ms is outside the supported date range."
@@ -800,14 +794,14 @@ public static class BundleV6Codec
 
     private static void ValidateSafeInteger(long value, string field)
     {
-        if (value < 0 || value > BundleLimitsV6.MaxSafeInteger)
+        if (value < 0 || value > BundleLimits.MaxSafeInteger)
             Invalid("manifest_schema_invalid", $"{field} must be a non-negative safe integer.");
     }
 
     private static void ValidateDigest(byte[] bytes, string expected)
     {
         if (!string.Equals(ComputeSha256Hex(bytes), expected, StringComparison.Ordinal))
-            throw new BundleV6Exception(
+            throw new BundleException(
                 "segment_digest_mismatch",
                 "segment_digest_mismatch",
                 "A Bundle segment digest does not match its manifest."
@@ -854,5 +848,5 @@ public static class BundleV6Codec
 
     [DoesNotReturn]
     private static void Invalid(string reason, string message) =>
-        throw new BundleV6Exception("invalid_bundle", reason, message);
+        throw new BundleException("invalid_bundle", reason, message);
 }

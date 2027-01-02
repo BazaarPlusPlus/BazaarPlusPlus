@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <AssemblyName>BundleV6Codec.Tests</AssemblyName>
+    <AssemblyName>BundleCodec.Tests</AssemblyName>
     <BppReferenceGameLibraries>true</BppReferenceGameLibraries>
   </PropertyGroup>
 

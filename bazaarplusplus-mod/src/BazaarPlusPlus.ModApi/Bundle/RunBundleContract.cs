@@ -11,7 +11,7 @@ public enum RunBundleOpenFailureKind
 public sealed class RunBundleOpenResult
 {
     private RunBundleOpenResult(
-        OpenedRunBundleV6? value,
+        OpenedRunBundle? value,
         RunBundleOpenFailureKind? failureKind,
         string? reason,
         Exception? exception
@@ -23,7 +23,7 @@ public sealed class RunBundleOpenResult
         Exception = exception;
     }
 
-    public OpenedRunBundleV6? Value { get; }
+    public OpenedRunBundle? Value { get; }
 
     public RunBundleOpenFailureKind? FailureKind { get; }
 
@@ -33,7 +33,7 @@ public sealed class RunBundleOpenResult
 
     public bool Succeeded => Value != null;
 
-    internal static RunBundleOpenResult Success(OpenedRunBundleV6 value) =>
+    internal static RunBundleOpenResult Success(OpenedRunBundle value) =>
         new(value, null, null, null);
 
     internal static RunBundleOpenResult Failure(
@@ -43,19 +43,19 @@ public sealed class RunBundleOpenResult
     ) => new(null, failureKind, reason, exception);
 }
 
-public sealed class OpenedRunBundleV6
+public sealed class OpenedRunBundle
 {
-    internal OpenedRunBundleV6(OpenedBundleV6 bundle, RunPayloadV6 payload)
+    internal OpenedRunBundle(OpenedBundle bundle, RunPayload payload)
     {
         Bundle = bundle;
         Payload = payload;
     }
 
-    public OpenedBundleV6 Bundle { get; }
+    public OpenedBundle Bundle { get; }
 
-    public RunPayloadV6 Payload { get; }
+    public RunPayload Payload { get; }
 
-    public bool TryGetReplayableBattle(string battleId, out RunBattleV6? battle)
+    public bool TryGetReplayableBattle(string battleId, out RunBattle? battle)
     {
         battle = null;
         if (string.IsNullOrWhiteSpace(battleId))
@@ -67,7 +67,7 @@ public sealed class OpenedRunBundleV6
         )
             return false;
 
-        RunBattleV6? matched = null;
+        RunBattle? matched = null;
         foreach (var candidate in Payload.Battles)
         {
             if (!string.Equals(candidate.BattleId, battleId, StringComparison.Ordinal))
@@ -77,14 +77,14 @@ public sealed class OpenedRunBundleV6
             matched = candidate;
         }
 
-        if (matched == null || !RunBundleV6Contract.IsReplayable(matched))
+        if (matched == null || !RunBundleContract.IsReplayable(matched))
             return false;
         battle = matched;
         return true;
     }
 }
 
-public static class RunBundleV6Contract
+public static class RunBundleContract
 {
     private static readonly string[] RequiredCardSetLabels =
     {
@@ -95,7 +95,7 @@ public static class RunBundleV6Contract
     };
 
     // MessagePack can overwrite a non-nullable collection's initializer with nil from the wire.
-    public static bool IsReplayable(RunBattleV6? battle)
+    public static bool IsReplayable(RunBattle? battle)
     {
         if (
             battle?.Replay
@@ -111,7 +111,7 @@ public static class RunBundleV6Contract
 
         foreach (var label in RequiredCardSetLabels)
         {
-            BattleCardSetV6? matched = null;
+            BattleCardSet? matched = null;
             foreach (var cardSet in battle.Snapshots.CardSets)
             {
                 if (!string.Equals(cardSet.Label, label, StringComparison.Ordinal))
@@ -133,12 +133,12 @@ public static class RunBundleV6Contract
 
     public static RunBundleOpenResult Open(ReadOnlyMemory<byte> bundleBytes)
     {
-        OpenedBundleV6 bundle;
+        OpenedBundle bundle;
         try
         {
-            bundle = BundleV6Codec.Open(bundleBytes);
+            bundle = BundleCodec.Open(bundleBytes);
         }
-        catch (BundleV6Exception ex)
+        catch (BundleException ex)
         {
             return RunBundleOpenResult.Failure(
                 RunBundleOpenFailureKind.ContainerInvalid,
@@ -147,7 +147,7 @@ public static class RunBundleV6Contract
             );
         }
 
-        if (!RunPayloadV6Codec.TryDecode(bundle.RunPayload, out var payload, out var decodeReason))
+        if (!RunPayloadCodec.TryDecode(bundle.RunPayload, out var payload, out var decodeReason))
         {
             return RunBundleOpenResult.Failure(
                 RunBundleOpenFailureKind.PayloadInvalid,
@@ -171,6 +171,6 @@ public static class RunBundleV6Contract
             );
         }
 
-        return RunBundleOpenResult.Success(new OpenedRunBundleV6(bundle, payload));
+        return RunBundleOpenResult.Success(new OpenedRunBundle(bundle, payload));
     }
 }

@@ -3,7 +3,7 @@ import { Data } from '../src/data';
 import { Buffer } from 'node:buffer';
 import { env } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
-import encoded from '../../bazaarplusplus-mod/tests/BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64?raw';
+import encoded from '../../bazaarplusplus-mod/tests/BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64?raw';
 import { decodeBundle, digest } from '../src/bundle';
 import { replyFor, handleJob } from '../src/consumer';
 import type { BundleRef } from '../src/model';

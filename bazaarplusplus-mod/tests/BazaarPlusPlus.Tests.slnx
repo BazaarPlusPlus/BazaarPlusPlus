@@ -2,9 +2,9 @@
     <Folder Name="/tests/">
         <Project Path="Architecture.Tests/Architecture.Tests.csproj" />
         <Project Path="BppLog.Tests/BppLog.Tests.csproj" />
+        <Project Path="BundleCodec.Tests/BundleCodec.Tests.csproj" />
         <Project Path="BundlePipeline.Tests/BundlePipeline.Tests.csproj" />
         <Project Path="BundleQueueSqliteStore.Tests/BundleQueueSqliteStore.Tests.csproj" />
-        <Project Path="BundleV6Codec.Tests/BundleV6Codec.Tests.csproj" />
         <Project Path="Core.Net10.Tests/Core.Net10.Tests.csproj" />
         <Project Path="Core.Tests/Core.Tests.csproj" />
         <Project Path="HistorySampler.Tests/HistorySampler.Tests.csproj" />

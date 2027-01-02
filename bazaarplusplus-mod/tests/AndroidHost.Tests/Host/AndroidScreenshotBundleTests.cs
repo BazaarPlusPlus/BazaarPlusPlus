@@ -67,8 +67,8 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
 
         var (hasScreenshot, bytes) = Outbox();
         Assert.Equal(1, hasScreenshot);
-        var opened = BundleV6Codec.Open(bytes);
-        Assert.True(RunBundleV6Contract.Open(bytes).Succeeded);
+        var opened = BundleCodec.Open(bytes);
+        Assert.True(RunBundleContract.Open(bytes).Succeeded);
         var manifest = opened.Manifest.Screenshot;
         Assert.NotNull(manifest);
         Assert.Equal("image/jpeg", manifest!.ContentType);
@@ -76,7 +76,7 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
         Assert.Equal((64, 30), (manifest.Width, manifest.Height));
         var jpeg = BaselineJpegReader.Decode(opened.Screenshot!);
         Assert.Equal((64, 30), (jpeg.Width, jpeg.Height));
-        Assert.False(RunPayloadV6Codec.Decode(opened.RunPayload).Degradation.ScreenshotOmitted);
+        Assert.False(RunPayloadCodec.Decode(opened.RunPayload).Degradation.ScreenshotOmitted);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class AndroidScreenshotBundleTests : IDisposable
 
         var (hasScreenshot, bytes) = Outbox();
         Assert.Equal(0, hasScreenshot);
-        Assert.Null(BundleV6Codec.Open(bytes).Manifest.Screenshot);
+        Assert.Null(BundleCodec.Open(bytes).Manifest.Screenshot);
     }
 
     private BundleSealCoordinator Coordinator(Services services) =>

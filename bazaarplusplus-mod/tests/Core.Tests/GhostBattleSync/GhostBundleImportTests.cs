@@ -29,29 +29,29 @@ public sealed class GhostBundleImportTests
             CombatMessageBytes = new byte[] { 4, 5, 6 },
             DespawnMessageBytes = new byte[] { 7, 8, 9 },
         };
-        var payload = new RunPayloadV6
+        var payload = new RunPayload
         {
             RunId = "valid-run",
             PlayerAccountId = "account-uploader",
             ReplayableBattleIds = [battleId],
             Battles =
             [
-                new RunBattleV6
+                new RunBattle
                 {
                     BattleId = battleId,
-                    Facts = new BattleFactsV6
+                    Facts = new BattleFacts
                     {
                         // Beyond DateTimeOffset's range, so projecting the replay fails.
                         RecordedAtMs =
                             malformedReplay && !rejectedReplay ? long.MaxValue : 1_790_380_800_000,
                         CombatKind = "PVPCombat",
                     },
-                    Participants = new BattleParticipantsV6
+                    Participants = new BattleParticipants
                     {
-                        Player = new BattleParticipantV6 { AccountId = "account-uploader" },
-                        Opponent = new BattleParticipantV6 { AccountId = "account-local" },
+                        Player = new BattleParticipant { AccountId = "account-uploader" },
+                        Opponent = new BattleParticipant { AccountId = "account-local" },
                     },
-                    Snapshots = new BattleCardSnapshotsV6
+                    Snapshots = new BattleCardSnapshots
                     {
                         CardSets =
                         [
@@ -61,14 +61,14 @@ public sealed class GhostBundleImportTests
                                 "player_skills",
                                 "opponent_hand",
                                 "opponent_skills",
-                            }.Select(label => new BattleCardSetV6
+                            }.Select(label => new BattleCardSet
                             {
                                 Label = label,
                                 Status = "Captured",
                             }),
                         ],
                     },
-                    Replay = new BattleReplayV6
+                    Replay = new BattleReplay
                     {
                         Version = replay.Version,
                         SpawnMessageBytes = replay.SpawnMessageBytes,
@@ -76,7 +76,7 @@ public sealed class GhostBundleImportTests
                         DespawnMessageBytes = replay.DespawnMessageBytes,
                         PlayerStash =
                         [
-                            new BattleCardV6
+                            new BattleCard
                             {
                                 InstanceId = "stash-1",
                                 TemplateId = "tpl-stash-1",
@@ -108,17 +108,17 @@ public sealed class GhostBundleImportTests
                 },
             ],
         };
-        var bundle = BundleV6Codec.Build(
-            new BundleBuildInputV6
+        var bundle = BundleCodec.Build(
+            new BundleBuildInput
             {
                 BundleId = bundleId,
                 RunId = payload.RunId,
                 PlayerAccountId = payload.PlayerAccountId,
                 CreatedAtMs = 1_790_380_800_000,
-                RunPayload = RunPayloadV6Codec.Encode(payload),
+                RunPayload = RunPayloadCodec.Encode(payload),
                 Battles =
                 [
-                    new BundleBattleProjectionV6
+                    new BundleBattleProjection
                     {
                         BattleId = battleId,
                         RecordedAtMs = 1_790_380_800_000,
@@ -126,12 +126,12 @@ public sealed class GhostBundleImportTests
                         Result = "unknown",
                         WinnerCombatantId = "Player",
                         LoserCombatantId = "Opponent",
-                        Player = new BundleCombatantProjectionV6
+                        Player = new BundleCombatantProjection
                         {
                             AccountId = "account-uploader",
                             DisplayName = "Uploader",
                         },
-                        Opponent = new BundleCombatantProjectionV6
+                        Opponent = new BundleCombatantProjection
                         {
                             AccountId = "account-local",
                             DisplayName = "Local",

@@ -10,7 +10,7 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
     private static readonly int[] LongestEdges = [1920, 1600, 1280, 1024, 768];
     private static readonly int[] Qualities = [90, 82, 74, 66, 58, 50];
 
-    public async Task<BundleScreenshotBuildInputV6?> EncodeAsync(
+    public async Task<BundleScreenshotBuildInput?> EncodeAsync(
         string absolutePath,
         long capturedAtMs,
         CancellationToken cancellationToken
@@ -41,7 +41,7 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
         }
     }
 
-    private static BundleScreenshotBuildInputV6? Encode(
+    private static BundleScreenshotBuildInput? Encode(
         string absolutePath,
         long capturedAtMs,
         CancellationToken cancellationToken
@@ -59,9 +59,9 @@ public sealed class BundleScreenshotEncoder : IBundleScreenshotEncoder
                 cancellationToken.ThrowIfCancellationRequested();
                 using var output = new MemoryStream();
                 BaselineJpeg.Write(output, image, quality, cancellationToken);
-                if (output.Length is <= 0 or > BundleLimitsV6.MaxScreenshotBytes)
+                if (output.Length is <= 0 or > BundleLimits.MaxScreenshotBytes)
                     continue;
-                return new BundleScreenshotBuildInputV6
+                return new BundleScreenshotBuildInput
                 {
                     Bytes = output.ToArray(),
                     Width = image.Width,

@@ -15,7 +15,7 @@ pre-commit:
         - 'bazaarplusplus-{analyzer,server}/{contracts,docs}/**/*.md'
         - 'bazaarplusplus-{bot,server,site,ui-docs}/{wrangler*.toml,wrangler*.jsonc,src/env.ts,worker.ts}'
         - &catalog '{packages/ui/catalog.ts,packages/ui/src/catalog/**,bazaarplusplus-installer/src-tauri/card-catalog/**}'
-        - &bundle 'bazaarplusplus-mod/{docs/contracts/**,tests/BundleV6Codec.Tests/fixtures/**}'
+        - &bundle 'bazaarplusplus-mod/{docs/contracts/**,tests/BundleCodec.Tests/fixtures/**}'
         - 'bazaarplusplus-mod/{global.json,build/game-libs.lock.json,build/ManagedPath.props,build/InteropPath.props}'
         - 'bazaarplusplus-mod/src/BazaarPlusPlus.Core/Infrastructure/ReleaseManifest/ReleaseManifestEndpoints.cs'
         - &history 'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/{history-database-v6.schema.sql,RunLog/RunLogSchema.cs,BazaarPlusPlus.history-database.json}'

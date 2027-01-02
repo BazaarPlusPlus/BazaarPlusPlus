@@ -184,10 +184,10 @@ internal static class UploadStage
             );
             Check.That(
                 request.Headers.GetValues("Content-Digest").Single()
-                    == BundleV6Codec.FormatContentDigest(body),
+                    == BundleCodec.FormatContentDigest(body),
                 "Content-Digest must cover the exact body"
             );
-            var manifest = BundleV6Codec.Open(body).Manifest;
+            var manifest = BundleCodec.Open(body).Manifest;
             var json =
                 status == HttpStatusCode.Created
                     ? $"{{\"bundle_id\":\"{manifest.BundleId}\",\"run_id\":\"{manifest.Run.RunId}\",\"outcome\":\"stored\"}}"

@@ -963,29 +963,29 @@ public sealed class DesktopGhostPushTests
         byte markerByte = 1
     )
     {
-        var runPayload = new RunPayloadV6
+        var runPayload = new RunPayload
         {
             RunId = runId,
             PlayerAccountId = challengerAccount,
             ReplayableBattleIds = [battleId],
             Battles =
             [
-                new RunBattleV6
+                new RunBattle
                 {
                     BattleId = battleId,
-                    Facts = new BattleFactsV6
+                    Facts = new BattleFacts
                     {
                         RecordedAtMs = 1_790_380_800_000,
                         CombatKind = "PVPCombat",
                         Day = 6,
                         Hour = 12,
                     },
-                    Participants = new BattleParticipantsV6
+                    Participants = new BattleParticipants
                     {
-                        Player = new BattleParticipantV6 { AccountId = challengerAccount },
-                        Opponent = new BattleParticipantV6 { AccountId = localAccount },
+                        Player = new BattleParticipant { AccountId = challengerAccount },
+                        Opponent = new BattleParticipant { AccountId = localAccount },
                     },
-                    Snapshots = new BattleCardSnapshotsV6
+                    Snapshots = new BattleCardSnapshots
                     {
                         CardSets =
                         [
@@ -995,14 +995,14 @@ public sealed class DesktopGhostPushTests
                                 "player_skills",
                                 "opponent_hand",
                                 "opponent_skills",
-                            }.Select(label => new BattleCardSetV6
+                            }.Select(label => new BattleCardSet
                             {
                                 Label = label,
                                 Status = "Captured",
                             }),
                         ],
                     },
-                    Replay = new BattleReplayV6
+                    Replay = new BattleReplay
                     {
                         Version = 1,
                         SpawnMessageBytes = [markerByte, 2, 3],
@@ -1012,18 +1012,18 @@ public sealed class DesktopGhostPushTests
                 },
             ],
         };
-        return BundleV6Codec
+        return BundleCodec
             .Build(
-                new BundleBuildInputV6
+                new BundleBuildInput
                 {
                     BundleId = bundleId,
                     RunId = runId,
                     PlayerAccountId = challengerAccount,
                     CreatedAtMs = 1_790_380_800_000,
-                    RunPayload = RunPayloadV6Codec.Encode(runPayload),
+                    RunPayload = RunPayloadCodec.Encode(runPayload),
                     Battles =
                     [
-                        new BundleBattleProjectionV6
+                        new BundleBattleProjection
                         {
                             BattleId = battleId,
                             RecordedAtMs = 1_790_380_800_000,
@@ -1033,12 +1033,12 @@ public sealed class DesktopGhostPushTests
                             Result = "win",
                             WinnerCombatantId = "Player",
                             LoserCombatantId = "Opponent",
-                            Player = new BundleCombatantProjectionV6
+                            Player = new BundleCombatantProjection
                             {
                                 AccountId = challengerAccount,
                                 DisplayName = "Challenger",
                             },
-                            Opponent = new BundleCombatantProjectionV6 { AccountId = localAccount },
+                            Opponent = new BundleCombatantProjection { AccountId = localAccount },
                         },
                     ],
                 }

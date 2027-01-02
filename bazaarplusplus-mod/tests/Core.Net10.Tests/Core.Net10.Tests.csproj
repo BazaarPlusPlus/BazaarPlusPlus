@@ -32,8 +32,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile
-      Include="../BundleV6Codec.Tests/**/*.cs"
-      Exclude="../BundleV6Codec.Tests/obj/**;../BundleV6Codec.Tests/bin/**"
+      Include="../BundleCodec.Tests/**/*.cs"
+      Exclude="../BundleCodec.Tests/obj/**;../BundleCodec.Tests/bin/**"
       Link="%(RecursiveDir)%(Filename)%(Extension)"
     />
     <Compile
@@ -72,7 +72,7 @@
       CopyToOutputDirectory="PreserveNewest"
     />
     <None
-      Include="../BundleV6Codec.Tests/fixtures/run-payload-v6.fixture.b64"
+      Include="../BundleCodec.Tests/fixtures/run-payload-v6.fixture.b64"
       Link="fixtures/run-payload-v6.fixture.b64"
       CopyToOutputDirectory="PreserveNewest"
     />
