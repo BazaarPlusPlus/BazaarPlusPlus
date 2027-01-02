@@ -2,10 +2,12 @@
 using BazaarPlusPlus.Core.Events;
 using BazaarPlusPlus.Core.Runtime;
 using BazaarPlusPlus.Game.CombatReplay;
+using BazaarPlusPlus.Game.FullRunReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.OverlayPanels;
 using BazaarPlusPlus.Game.Supporters;
 using BazaarPlusPlus.Game.Upload;
+using BazaarPlusPlus.GameInterop;
 using BazaarPlusPlus.GameInterop.Touch;
 using BazaarPlusPlus.Host;
 using BazaarPlusPlus.Host.Desktop;
@@ -13,7 +15,9 @@ using BazaarPlusPlus.Host.Ios;
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
 using BazaarPlusPlus.Mobile.History;
+using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.ModApi.Clients;
+using BazaarPlusPlus.Patches;
 using BazaarPlusPlus.Storage.Paths;
 using TheBazaar;
 using UnityEngine;
@@ -23,6 +27,7 @@ namespace BazaarPlusPlus.Game.HistoryPanel;
 internal sealed class HistoryPanelMount : IBppMountable
 {
     private static TouchHistoryEntry? _touch;
+    private static TouchGhostLobbyNoticeSource? _touchLobbyNotice;
     private static IGhostPushHostObserver? _pushObserver;
 
     private readonly Func<CombatReplayRuntime?> _combatReplayRuntime;
@@ -30,6 +35,8 @@ internal sealed class HistoryPanelMount : IBppMountable
     private readonly Func<BazaarDbLinkClient?> _accountLinkClient;
     private readonly Func<DesktopOverlayPanels?> _overlayHost;
     private IDisposable? _localeChangedSubscription;
+    private HistoryPanel? _desktopPanel;
+    private DesktopGhostLobbyNoticeHud? _desktopLobbyNotice;
 
     public HistoryPanelMount(
         Func<CombatReplayRuntime?> combatReplayRuntime,
@@ -43,6 +50,8 @@ internal sealed class HistoryPanelMount : IBppMountable
         _accountLinkClient = accountLinkClient;
         _overlayHost = overlayHost;
     }
+
+    internal static TouchGhostLobbyNoticeSource? TouchLobbyNotice => _touchLobbyNotice;
 
     internal static bool TryOpenTouchPanel(string source)
     {
@@ -123,12 +132,71 @@ internal sealed class HistoryPanelMount : IBppMountable
                     new DesktopSupporterRotation()
                 )
             );
+            if (
+                dependencies.GhostSyncService != null
+                && UploadPumpBootstrap.CanActivate(services.GameBuild.Channel)
+            )
+            {
+                var gameStateProbe = new GameStateProbe();
+                _touchLobbyNotice = new TouchGhostLobbyNoticeSource(
+                    dependencies.GhostSyncService,
+                    new GhostLobbyNoticeStore(PathConstants.GhostLobbyNoticeState(dataRoot)),
+                    BppClientCacheBridge.TryGetProfileAccountId,
+                    () => CombatReplayRuntime.Instance?.SavedReplays,
+                    PathConstants.CombatReplays(dataRoot),
+                    () =>
+                    {
+                        var inGameRun =
+                            services.RunContext.IsInGameRun
+                            || IsLiveInGameRunOrSpectating(gameStateProbe);
+                        var accountId = BppClientCacheBridge.TryGetProfileAccountId()?.Trim();
+                        var native = DesktopGhostLobbyNoticeHud.ReadNativeHudFailClosed();
+                        var screenshotSuppressed = IsTouchScreenshotSuppressed();
+                        var hasNativeObstruction =
+                            screenshotSuppressed
+                            || native.HasPopup
+                            || native.IsInspectingCard
+                            || native.IsEndOfRun
+                            || native.IsChangingScene
+                            || native.IsCoveredByTransition;
+                        return new GhostLobbyNoticeLaunchReadiness(
+                            IsInGameRun: inGameRun,
+                            IsLobbyActive: LobbyActiveWithoutTransition(),
+                            HasSavedReplaySession: CombatReplayRuntime.Instance?.SavedReplays
+                                is { HasSavedReplaySession: true },
+                            IsFullRunReplayActive: FullRunReplayGuard.IsActive,
+                            AccountId: string.IsNullOrEmpty(accountId) ? null : accountId,
+                            HasOpenPanel: _overlayHost()?.OpenPanelId != null,
+                            HasNativeObstruction: hasNativeObstruction
+                        );
+                    },
+                    isSafeInLobby: () =>
+                        LobbyActiveWithoutTransition()
+                        && !services.RunContext.IsInGameRun
+                        && !IsLiveInGameRunOrSpectating(gameStateProbe),
+                    isReplaySessionActive: () =>
+                        CombatReplayRuntime.Instance?.SavedReplays
+                            is { HasSavedReplaySession: true },
+                    readNativeHudFailClosed: DesktopGhostLobbyNoticeHud.ReadNativeHudFailClosed,
+                    openGhostSection: () => _touch?.OpenGhostSection("ghost_lobby_notice") == true,
+                    isScreenshotSuppressed: IsTouchScreenshotSuppressed,
+                    onBattleImported: id => _touch?.TrackImportedGhostBattle(id),
+                    beforeReplay: () => _overlayHost()?.CloseOpenPanel(),
+                    onBadgeChanged: badge =>
+                    {
+                        if (BppPatchHost.TryGetFeatures(out var features))
+                            features!.HistoryMenu.SetUnreadBadge(badge);
+                    }
+                );
+                _touch.PanelShown += _touchLobbyNotice.NotifyHistoryOpened;
+            }
             return;
         }
 
         var panel = host.AddComponent<HistoryPanel>();
         panel.Configure(dependencies);
         panel.AttachToOverlayHost(overlayHost);
+        _desktopPanel = panel;
 
         if (
             dependencies.GhostSyncService != null
@@ -148,12 +216,63 @@ internal sealed class HistoryPanelMount : IBppMountable
                 gameRootPath: BepInEx.Paths.GameRootPath
             );
             _pushObserver = desktopPush;
+
+            var lobbyNotice = host.AddComponent<DesktopGhostLobbyNoticeHud>();
+            lobbyNotice.Initialize(
+                dependencies.GhostSyncService,
+                new GhostLobbyNoticeStore(PathConstants.GhostLobbyNoticeState(dataRoot)),
+                services.RunContext,
+                () => CombatReplayRuntime.Instance?.SavedReplays,
+                LobbyActive,
+                PathConstants.CombatReplays(dataRoot),
+                _overlayHost,
+                openGhostSection: () => panel.OpenGhostSectionFromLobbyNotice(),
+                onBattleImported: id => panel.TrackImportedGhostBattle(id)
+            );
+            panel.PanelShown += lobbyNotice.NotifyHistoryOpened;
+            _desktopLobbyNotice = lobbyNotice;
         }
     }
 
     private static bool LobbyActive() =>
         SceneLoader.IsSceneLoaded(SceneID.HeroSelectScene)
         && SceneLoader.ActiveScene == SceneID.HeroSelectScene;
+
+    private static bool LobbyActiveWithoutTransition()
+    {
+        try
+        {
+            return LobbyActive() && !SceneLoader.IsTransitioning;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsLiveInGameRunOrSpectating(GameStateProbe probe)
+    {
+        try
+        {
+            return probe.ComputeIsInGameRun() || TournamentSpectateState.IsSpectatingOrFailClosed();
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool IsTouchScreenshotSuppressed()
+    {
+        try
+        {
+            return !TouchShortcutSuppression.Shown();
+        }
+        catch
+        {
+            return true;
+        }
+    }
 
     private static void LogMissingDependency(HistoryPanelMountDependency dependency)
     {
@@ -168,8 +287,17 @@ internal sealed class HistoryPanelMount : IBppMountable
     {
         _localeChangedSubscription?.Dispose();
         _localeChangedSubscription = null;
+        if (_touch != null && _touchLobbyNotice != null)
+            _touch.PanelShown -= _touchLobbyNotice.NotifyHistoryOpened;
+        _touchLobbyNotice?.Dispose();
+        _touchLobbyNotice = null;
         _touch?.Dispose();
         _touch = null;
+
+        if (_desktopPanel != null && _desktopLobbyNotice != null)
+            _desktopPanel.PanelShown -= _desktopLobbyNotice.NotifyHistoryOpened;
+        _desktopPanel = null;
+        _desktopLobbyNotice = null;
 
         _pushObserver = null;
         var pushObserver = host.GetComponent<GhostPushDeepLinkObserver>();
@@ -179,6 +307,10 @@ internal sealed class HistoryPanelMount : IBppMountable
         var desktopPushObserver = host.GetComponent<DesktopGhostPushObserver>();
         if (desktopPushObserver != null)
             UnityEngine.Object.DestroyImmediate(desktopPushObserver);
+
+        var lobbyNotice = host.GetComponent<DesktopGhostLobbyNoticeHud>();
+        if (lobbyNotice != null)
+            UnityEngine.Object.DestroyImmediate(lobbyNotice);
 
         var panel = host.GetComponent<HistoryPanel>();
         if (panel != null)

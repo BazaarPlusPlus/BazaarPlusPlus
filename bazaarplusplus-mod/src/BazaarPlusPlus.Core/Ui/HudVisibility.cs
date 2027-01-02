@@ -56,6 +56,24 @@ public static class HudVisibility
         bool fullRunReplayActive = false
     ) => enabled && !fullRunReplayActive && layoutAvailable && !endOfRun && !screenshotSuppressed;
 
+    public static bool GhostLobbyNotice(
+        NativeHudState native,
+        bool inLobby,
+        bool panelOpen,
+        bool anchorAvailable,
+        bool hasVisibleNotice,
+        bool screenshotSuppressed = false,
+        bool fullRunReplayActive = false,
+        bool replaySessionActive = false
+    ) =>
+        inLobby
+        && hasVisibleNotice
+        && anchorAvailable
+        && !screenshotSuppressed
+        && !fullRunReplayActive
+        && !replaySessionActive
+        && TouchControls(native, panelOpen);
+
     private static bool TouchControls(NativeHudState native, bool panelOpen) =>
         !native.IsEndOfRun
         && !panelOpen

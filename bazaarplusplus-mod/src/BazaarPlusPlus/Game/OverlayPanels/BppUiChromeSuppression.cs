@@ -1,4 +1,5 @@
 #nullable enable
+using BazaarPlusPlus.Game.HistoryPanel;
 using BazaarPlusPlus.Game.NetworkLatency;
 using BazaarPlusPlus.Game.Settings;
 using BazaarPlusPlus.Infrastructure;
@@ -16,11 +17,13 @@ internal static class BppUiChromeSuppression
                 BppPanelDockButtonsController.BeginScreenshotSuppression,
                 TouchShortcutSuppression.Begin,
                 CombatStatusBarFeature.BeginScreenshotSuppression,
-                DesktopNetworkLatencyHud.BeginScreenshotSuppression
+                DesktopNetworkLatencyHud.BeginScreenshotSuppression,
+                DesktopGhostLobbyNoticeHud.BeginScreenshotSuppression
             ),
             BppUiChromeSuppressionMode.ReplayRecording => UiSuppressionScope.Begin(
                 BppPanelDockButtonsController.BeginScreenshotSuppression,
-                DesktopNetworkLatencyHud.BeginScreenshotSuppression
+                DesktopNetworkLatencyHud.BeginScreenshotSuppression,
+                DesktopGhostLobbyNoticeHud.BeginScreenshotSuppression
             ),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(mode),

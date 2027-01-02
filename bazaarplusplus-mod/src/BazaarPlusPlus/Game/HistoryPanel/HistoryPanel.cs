@@ -28,6 +28,8 @@ internal sealed partial class HistoryPanel : MonoBehaviour
 
     public static bool IsVisible { get; private set; }
 
+    internal event Action? PanelShown;
+
     private HistoryBattleRecord? ActiveSelectedBattle =>
         HistoryPanelViewModelBuilder.ActiveSelectedBattle(_state, _coordinator);
 
@@ -57,6 +59,7 @@ internal sealed partial class HistoryPanel : MonoBehaviour
                     && SceneLoader.ActiveScene == SceneID.HeroSelectScene
             )
         );
+        _coordinator.PanelShown += OnCoordinatorPanelShown;
     }
 
     private void OnDisable()
@@ -77,6 +80,8 @@ internal sealed partial class HistoryPanel : MonoBehaviour
 
         _overlayHandle?.Dispose();
         _overlayHandle = null;
+        if (_coordinator != null)
+            _coordinator.PanelShown -= OnCoordinatorPanelShown;
         _coordinator?.Dispose();
         DisposeNativeHistoryBoards();
         _dependencies = null;
@@ -153,6 +158,30 @@ internal sealed partial class HistoryPanel : MonoBehaviour
 
     internal void TrackImportedGhostBattle(string localBattleId) =>
         _coordinator?.TrackImportedGhostBattle(localBattleId);
+
+    internal bool OpenGhostSectionFromLobbyNotice()
+    {
+        if (_coordinator == null)
+        {
+            OpenFromDockEntryInternal();
+            return IsVisible;
+        }
+        if (IsVisible)
+        {
+            _coordinator.OpenGhostSectionNow(forceRefresh: true);
+            return true;
+        }
+        _coordinator.RequestGhostSectionOnNextOpen(forceRefresh: true);
+        OpenFromDockEntryInternal();
+        if (!IsVisible)
+        {
+            _coordinator.ClearPendingGhostSectionRequest();
+            return false;
+        }
+        return true;
+    }
+
+    private void OnCoordinatorPanelShown() => PanelShown?.Invoke();
 
     private void OpenFromDockEntryInternal()
     {

@@ -1,5 +1,6 @@
 using BazaarPlusPlus.Infrastructure;
 using BazaarPlusPlus.Infrastructure.Logging;
+using BazaarPlusPlus.Mobile.Ui;
 using Il2CppTheBazaar.UI.Menu;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,7 +13,8 @@ internal sealed class AndroidNavigationMenuEntry(
     Func<string> label,
     Sprite icon,
     Func<bool> offered,
-    Action open
+    Action open,
+    Func<string>? unreadBadge = null
 )
 {
     private const float FadeSeconds = 0.25f;
@@ -22,6 +24,7 @@ internal sealed class AndroidNavigationMenuEntry(
     private GameObject? _tile;
     private CanvasGroup? _fade;
     private string? _label;
+    private string? _badgeText;
 
     public void Tick()
     {
@@ -45,6 +48,7 @@ internal sealed class AndroidNavigationMenuEntry(
         var show = offered();
         if (_tile!.activeSelf != show)
             _tile.SetActive(show);
+        SyncBadges(show);
         if (!show)
             return;
         var content = _tile.transform.parent;
@@ -121,6 +125,7 @@ internal sealed class AndroidNavigationMenuEntry(
         tile.transform.SetAsLastSibling();
         _tile = tile;
         _label = null;
+        _badgeText = null;
         BppLog.InfoEvent(
             new BppLogEvent(BppLogFeatureScope.Android, "android.native_menu.tile_mounted"),
             ("menu", "navigation"),
@@ -130,6 +135,43 @@ internal sealed class AndroidNavigationMenuEntry(
         );
         return true;
     }
+
+    private void SyncBadges(bool show)
+    {
+        if (unreadBadge == null || _menu == null)
+            return;
+
+        var nextBadge = show ? unreadBadge() ?? string.Empty : string.Empty;
+        var buttonTransform = _menu._menuButton != null ? _menu._menuButton.transform : null;
+        var rowTransform = _fade != null ? _fade.transform : _tile?.transform;
+        var buttonMissing =
+            !string.IsNullOrEmpty(nextBadge)
+            && buttonTransform != null
+            && buttonTransform.Find(GhostUnreadBadgeUi.BadgeObjectName) == null;
+        var rowMissing =
+            !string.IsNullOrEmpty(nextBadge)
+            && rowTransform != null
+            && rowTransform.Find(GhostUnreadBadgeUi.BadgeObjectName) == null;
+
+        if (
+            string.Equals(nextBadge, _badgeText, StringComparison.Ordinal)
+            && !buttonMissing
+            && !rowMissing
+        )
+            return;
+
+        _badgeText = nextBadge;
+        var font = AndroidGameFont.Font;
+        GhostUnreadBadgeUi.SyncMenuButtonBadge(
+            buttonTransform,
+            nextBadge,
+            font,
+            ConfigureBadgeLabel
+        );
+        GhostUnreadBadgeUi.SyncMenuRowBadge(rowTransform, nextBadge, font, ConfigureBadgeLabel);
+    }
+
+    private static void ConfigureBadgeLabel(TMP_Text label) => label.enableWordWrapping = false;
 
     private void Tap()
     {

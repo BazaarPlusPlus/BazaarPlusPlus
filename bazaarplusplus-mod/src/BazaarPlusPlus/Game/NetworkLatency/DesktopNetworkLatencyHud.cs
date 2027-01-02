@@ -92,6 +92,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
         _current = this;
     }
 
+    internal static bool IsPopoverOpen => _current is { _shown: true, _popoverOpen: true };
+
     internal static IDisposable? BeginScreenshotSuppression() =>
         _current?.BeginInstanceScreenshotSuppression();
 

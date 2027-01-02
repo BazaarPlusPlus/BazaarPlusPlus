@@ -10,8 +10,10 @@ namespace BazaarPlusPlus.Patches.Lobby;
 internal static class HistoryPanelMenuDataPatch
 {
     [HarmonyPostfix]
-    private static void Postfix(List<PoolableUIData> ____data) =>
-        BppPatchHost.Features.HistoryMenu.Append(____data);
+    private static void Postfix(
+        NavigationMenuController __instance,
+        List<PoolableUIData> ____data
+    ) => BppPatchHost.Features.HistoryMenu.Append(__instance, ____data);
 }
 
 [HarmonyPatch(typeof(PooledScrollRectBase), nameof(PooledScrollRectBase.RedrawUI))]

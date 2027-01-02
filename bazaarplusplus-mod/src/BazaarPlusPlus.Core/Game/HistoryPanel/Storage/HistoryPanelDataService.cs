@@ -203,7 +203,8 @@ public sealed class HistoryPanelDataService
     }
 
     public async Task<HistoryPanelAttemptResult> SyncGhostBattlesAsync(
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool forceRefresh = false
     )
     {
         if (_ghostSyncService == null)
@@ -214,7 +215,10 @@ public sealed class HistoryPanelDataService
 
         try
         {
-            var result = await _ghostSyncService.SyncRecentBattlesAsync(cancellationToken);
+            var result = await _ghostSyncService.SyncRecentBattlesAsync(
+                cancellationToken,
+                forceRefresh
+            );
             if (!result.Succeeded)
                 return HistoryPanelAttemptResult.Failure(
                     HistoryPanelText.GhostSyncFailed(result.Error ?? HistoryPanelText.Unknown()),

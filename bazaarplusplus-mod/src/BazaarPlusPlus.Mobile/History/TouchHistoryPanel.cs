@@ -82,7 +82,10 @@ internal sealed class TouchHistoryPanel : IDisposable
                 data.LobbyActive
             )
         );
+        _coordinator.PanelShown += OnCoordinatorPanelShown;
     }
+
+    public event Action? PanelShown;
 
     public bool IsVisible { get; private set; }
 
@@ -190,6 +193,7 @@ internal sealed class TouchHistoryPanel : IDisposable
         if (IsVisible)
             _coordinator.OnPanelHidden();
         IsVisible = false;
+        _coordinator.PanelShown -= OnCoordinatorPanelShown;
         _coordinator.Dispose();
         ReturnCards("disposed");
         _slot.Drop();
@@ -202,6 +206,18 @@ internal sealed class TouchHistoryPanel : IDisposable
     private HistoryBoardFacts OpponentStatus => _shownBoth ? _upper.Facts() : default;
 
     public void TrackImportedGhostBattle(string id) => _coordinator.TrackImportedGhostBattle(id);
+
+    public void RequestGhostSectionOnNextOpen()
+    {
+        if (IsVisible)
+            _coordinator.OpenGhostSectionNow(forceRefresh: true);
+        else
+            _coordinator.RequestGhostSectionOnNextOpen(forceRefresh: true);
+    }
+
+    public void ClearPendingGhostSectionRequest() => _coordinator.ClearPendingGhostSectionRequest();
+
+    private void OnCoordinatorPanelShown() => PanelShown?.Invoke();
 
     public bool Open(string reason)
     {

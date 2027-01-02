@@ -1,6 +1,7 @@
 #nullable enable
 using System.Runtime.CompilerServices;
 using BazaarPlusPlus.GameInterop.NativeSkin;
+using BazaarPlusPlus.Mobile.Ui;
 using TheBazaar.UI;
 using TheBazaar.UI.Menu;
 using UnityEngine;
@@ -12,6 +13,9 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
 {
     private readonly ConditionalWeakTable<PooledScrollRectBase, RowPitch> _pitches = new();
     private Sprite? _icon;
+    private NavigationMenuController? _menu;
+    private SceneSelectOptionContainer? _historyRow;
+    private string _unreadBadgeText = string.Empty;
 
     private sealed class RowPitch
     {
@@ -24,8 +28,18 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
         internal Sprite? Icon { get; init; }
     }
 
-    internal void Append(List<PoolableUIData> entries)
+    internal void SetUnreadBadge(string badgeText)
     {
+        var normalized = badgeText ?? string.Empty;
+        _unreadBadgeText = normalized;
+        SyncMenuButtonBadge();
+        SyncHistoryRowBadge();
+    }
+
+    internal void Append(NavigationMenuController menu, List<PoolableUIData> entries)
+    {
+        _menu = menu;
+        SyncMenuButtonBadge();
         if (entries.Any(entry => entry is EntryData))
             return;
         var merchandiseIndex = entries.FindIndex(entry =>
@@ -50,6 +64,8 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
             )
         )
             return;
+        _menu = menu;
+        SyncMenuButtonBadge();
         var original = _pitches.GetValue(
             pooler,
             _ => new RowPitch { Spacing = pooler._layoutSpacing, ElementSize = pooler.ElementSize }
@@ -79,6 +95,11 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
 
     public void Dispose()
     {
+        _unreadBadgeText = string.Empty;
+        SyncMenuButtonBadge();
+        SyncHistoryRowBadge();
+        _menu = null;
+        _historyRow = null;
         if (_icon == null)
             return;
         UnityEngine.Object.Destroy(_icon.texture);
@@ -89,13 +110,23 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
     internal void Refresh(SceneSelectOptionContainer row)
     {
         if (row.Data is not EntryData entry)
+        {
+            if (ReferenceEquals(_historyRow, row))
+                _historyRow = null;
+            GhostUnreadBadgeUi.HideBadge(
+                row._animationGroup != null ? row._animationGroup.transform : null
+            );
+            GhostUnreadBadgeUi.HideBadge(row.transform);
             return;
+        }
         row._text.text = HistoryPanelText.Title();
         row.UpdateForTextSize(row._text);
         row._icon.sprite = entry.Icon;
         row._isSelected = false;
         row.HandleSelectedVisualState();
         row.gameObject.name = "BppHistoryMenuEntry";
+        _historyRow = row;
+        SyncHistoryRowBadge();
     }
 
     internal bool Select(SceneSelectOptionContainer row, bool selected)
@@ -110,4 +141,47 @@ internal sealed class HistoryPanelMenuEntry : IDisposable
         }
         return false;
     }
+
+    private void SyncMenuButtonBadge()
+    {
+        if (_menu == null)
+            return;
+        var button = _menu._menuButton;
+        if (button == null)
+            return;
+        var fallbackFont =
+            _historyRow != null && _historyRow._text != null
+                ? _historyRow._text.font
+                : _menu.GetComponentInChildren<TMP_Text>(includeInactive: true)?.font;
+        GhostUnreadBadgeUi.SyncMenuButtonBadge(
+            button.transform,
+            _unreadBadgeText,
+            fallbackFont,
+            ConfigureBadgeLabel
+        );
+    }
+
+    private void SyncHistoryRowBadge()
+    {
+        if (_historyRow == null)
+            return;
+        if (_historyRow.Data is not EntryData)
+        {
+            _historyRow = null;
+            return;
+        }
+        var target =
+            _historyRow._animationGroup != null
+                ? _historyRow._animationGroup.transform
+                : _historyRow.transform;
+        GhostUnreadBadgeUi.SyncMenuRowBadge(
+            target,
+            _unreadBadgeText,
+            _historyRow._text != null ? _historyRow._text.font : null,
+            ConfigureBadgeLabel
+        );
+    }
+
+    private static void ConfigureBadgeLabel(TMP_Text label) =>
+        label.textWrappingMode = TextWrappingModes.NoWrap;
 }
