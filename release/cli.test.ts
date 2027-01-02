@@ -241,6 +241,58 @@ test.each([
   }
 );
 
+async function migrationFixture(
+  version: string,
+  entry: 'directory' | 'file' | 'absent'
+) {
+  const options = fixture();
+  const migration = path.join(
+    options.workspaceRoot,
+    ['bazaarplusplus', 'v6', 'migration'].join('-')
+  );
+  if (entry === 'directory') fs.mkdirSync(migration);
+  if (entry === 'file') fs.writeFileSync(migration, 'legacy');
+  fs.writeFileSync(path.join(options.workspaceRoot, 'VERSION'), `${version}\n`);
+  await main(['sync'], options);
+  return options;
+}
+
+test.each(['6.9.7', '7.0.0', '7.0.9'])(
+  'check allows the V6 migration at %s',
+  async (version) => {
+    await main(['check'], await migrationFixture(version, 'directory'));
+  }
+);
+
+test('check allows 7.1.0 after the V6 migration is removed', async () => {
+  await main(['check'], await migrationFixture('7.1.0', 'absent'));
+});
+
+const migrationError = /v6-migration.*#1742/;
+
+test.each(['7.1.0', '7.2.0', '7.10.0', '8.0.0'])(
+  'check rejects the V6 migration at %s',
+  async (version) => {
+    const options = await migrationFixture(version, 'directory');
+    await expect(main(['check'], options)).rejects.toThrow(migrationError);
+  }
+);
+
+test('check also rejects a file at the V6 migration path', async () => {
+  const options = await migrationFixture('7.1.0', 'file');
+  await expect(main(['check'], options)).rejects.toThrow(migrationError);
+});
+
+test.each(['macos', 'windows', 'android'])(
+  'prepare rejects the V6 migration before building for %s',
+  async (platform) => {
+    const options = await migrationFixture('7.1.0', 'directory');
+    await expect(
+      main(['prepare', '--platform', platform, '--'], options)
+    ).rejects.toThrow(migrationError);
+  }
+);
+
 test('sync projects VERSION into both badges and toolchains, and check is read-only', async () => {
   const options = fixture();
   fs.writeFileSync(path.join(options.workspaceRoot, 'VERSION'), '99.0.1\n');
