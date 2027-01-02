@@ -17,7 +17,6 @@ using BazaarPlusPlus.Infrastructure.UiTokens;
 using BazaarPlusPlus.Localization;
 using BazaarPlusPlus.Mobile.Hud;
 using BazaarPlusPlus.Patches;
-using TheBazaar;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -224,7 +223,7 @@ internal sealed class DesktopGhostLobbyNoticeHud : MonoBehaviour
             && _anchorCanvas != null
             && _anchor.gameObject.activeInHierarchy;
 
-        var native = ReadNativeHudFailClosed();
+        var native = TouchNativeHud.ReadFailClosed();
         var panelOpen = _overlayPanels?.Invoke()?.OpenPanelId != null;
 
         var surfaceClear = HudVisibility.GhostLobbyNotice(
@@ -631,49 +630,6 @@ internal sealed class DesktopGhostLobbyNoticeHud : MonoBehaviour
         }
     }
 
-    internal static NativeHudState ReadNativeHudFailClosed()
-    {
-        var hasPopup = true;
-        var inspecting = true;
-        var endOfRun = true;
-        var changingScene = true;
-        var covered = true;
-        try
-        {
-            hasPopup = TouchNativeHud.HasPopup;
-        }
-        catch { }
-        try
-        {
-            inspecting = TouchNativeHud.IsInspectingCard;
-        }
-        catch { }
-        try
-        {
-            endOfRun = AppState.CurrentState is { } state && state.IsEndOfRunState();
-        }
-        catch { }
-        try
-        {
-            changingScene =
-                global::SceneLoader.IsTransitioning
-                || (
-                    TheBazaar.Data.LoadingScreenController is TheBazaar.LoadingScreenController load
-                    && load.isActiveAndEnabled
-                    && load.FadeAlpha < 1f
-                );
-        }
-        catch { }
-        try
-        {
-            covered =
-                global::SearchOpponentTransition.IsInTransition
-                || TheBazaar.Data.NewDayTransitionController?.IsActive == true;
-        }
-        catch { }
-        return new NativeHudState(hasPopup, inspecting, endOfRun, changingScene, covered);
-    }
-
     private GhostLobbyNoticeLaunchReadiness ReadLaunchReadiness()
     {
         var inGameRun = _runContext?.IsInGameRun == true || IsLiveInGameRunOrSpectating();
@@ -685,7 +641,7 @@ internal sealed class DesktopGhostLobbyNoticeHud : MonoBehaviour
         catch { }
 
         var savedReplayActive = _savedReplays?.Invoke()?.HasSavedReplaySession == true;
-        var native = ReadNativeHudFailClosed();
+        var native = TouchNativeHud.ReadFailClosed();
         var hasNativeObstruction =
             _screenshotSuppressionCount > 0
             || native.HasPopup

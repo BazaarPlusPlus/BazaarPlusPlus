@@ -1,5 +1,6 @@
 #nullable enable
 using BazaarPlusPlus.Core.Ui;
+using TheBazaar;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -327,5 +328,48 @@ internal static class TouchNativeHud
             (top.x - bottom.x) * scale,
             (top.y - bottom.y) * scale
         );
+    }
+
+    internal static NativeHudState ReadFailClosed()
+    {
+        var hasPopup = true;
+        var inspecting = true;
+        var endOfRun = true;
+        var changingScene = true;
+        var covered = true;
+        try
+        {
+            hasPopup = HasPopup;
+        }
+        catch { }
+        try
+        {
+            inspecting = IsInspectingCard;
+        }
+        catch { }
+        try
+        {
+            endOfRun = AppState.CurrentState is { } state && state.IsEndOfRunState();
+        }
+        catch { }
+        try
+        {
+            changingScene =
+                global::SceneLoader.IsTransitioning
+                || (
+                    TheBazaar.Data.LoadingScreenController is TheBazaar.LoadingScreenController load
+                    && load.isActiveAndEnabled
+                    && load.FadeAlpha < 1f
+                );
+        }
+        catch { }
+        try
+        {
+            covered =
+                global::SearchOpponentTransition.IsInTransition
+                || TheBazaar.Data.NewDayTransitionController?.IsActive == true;
+        }
+        catch { }
+        return new NativeHudState(hasPopup, inspecting, endOfRun, changingScene, covered);
     }
 }
