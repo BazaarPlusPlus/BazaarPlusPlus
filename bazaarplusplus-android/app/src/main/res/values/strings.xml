@@ -19,6 +19,7 @@
   <string name="status_ready">Ready</string>
   <string name="status_waiting">Waiting for adaptation</string>
   <string name="status_game_update">Game update required</string>
+  <string name="status_app_update">App update required</string>
   <string name="status_not_installed">Not installed</string>
   <string name="status_replace">Replacement required</string>
   <string name="status_offline">Offline</string>
@@ -27,6 +28,7 @@
   <string name="native_launch">Open the official game</string>
   <string name="install_from_play">Install from Google Play</string>
   <string name="update_from_play">Update from Google Play</string>
+  <string name="update_app">Update BazaarPlusPlus</string>
   <string name="download_from_publisher">Download from the publisher</string>
   <string name="retry">Retry</string>
   <string name="download">Download</string>
@@ -36,6 +38,7 @@
   <string name="release_from_cache">Offline: using the release saved on this device.</string>
   <string name="game_not_adapted">BazaarPlusPlus is not adapted to game %1$s yet. Until a release adapts it, only the official game can start.</string>
   <string name="update_game">Update the game to %1$s first.</string>
+  <string name="update_app_note">Update BazaarPlusPlus to v%1$s to install the latest plugin.</string>
   <string name="last_install_failed">The last plugin install failed. This launch installs it again; if it fails again, export diagnostics.</string>
   <string name="runtime_missing">This build has no BPP runtime yet.</string>
   <string name="dev_interop">Using the Development interop.</string>

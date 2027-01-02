@@ -97,6 +97,12 @@ final class BppLaunch {
         boolean replaceInstalled = switched || historySchemaChanged;
         boolean stagePayload = replaceInstalled
                 || ManagedPayloadStaging.compareVersions(in.installedModsVersion, release) < 0;
+        LaunchRecord.App app = host.app();
+        if (stagePayload && app.nonManagedPayloadDigest != null && manifest.nonManagedPayloadDigest != null
+                && !app.nonManagedPayloadDigest.equals(manifest.nonManagedPayloadDigest)) {
+            throw new IOException("BazaarPlusPlus " + release
+                    + " requires updating the BazaarPlusPlus app before installing plugins (runtime digest mismatch)");
+        }
         PlatformManifest.Artifact payload = adaptation.managedPayload.file;
 
         CarriedPackage carriedInterop = host.carried(interop.file);
@@ -172,7 +178,7 @@ final class BppLaunch {
         if (!pruned.isEmpty()) AppLog.i(TAG, "deleted Updates/ entries this launch did not stage: " + pruned);
 
         startGame(appVersionCode, interopDir, interop.file.sha256, unpacking.next(runtimeUnpackSize));
-        LaunchRecord record = new LaunchRecord(host.processId(), host.app(), release,
+        LaunchRecord record = new LaunchRecord(host.processId(), app, release,
                 new LaunchRecord.Game(InstalledGame.PACKAGE, in.gameVersionName, in.gameVersionCode,
                         in.hash.il2cppSha256, in.hash.metadataSha256),
                 new LaunchRecord.Interop(interop.file.sha256, interop.snapshotSha256));

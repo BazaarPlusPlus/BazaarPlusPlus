@@ -229,7 +229,7 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         for (TextView game : views(R.id.info_game)) game.setText(valueOrEmpty(screen.gameVersion));
         for (TextView adapted : views(R.id.info_adapted)) adapted.setText(valueOrEmpty(screen.adaptedVersion));
 
-        remind(screen.appUpdate, screen.adaptedVersion);
+        remind(screen);
         LauncherSession.Export export = session.takeExport();
         if (export != null) shareDiagnostics(export);
     }
@@ -319,7 +319,10 @@ public final class LauncherActivity extends Activity implements LauncherSession.
                 getString(R.string.size_mb, progress.received / 1e6), getString(R.string.size_mb, progress.total / 1e6)));
     }
 
-    private void remind(LauncherScreen.AppUpdate update, String adaptedVersion) {
+    private void remind(LauncherScreen screen) {
+        if (screen.busy || screen.primary == LauncherScreen.Action.UPDATE_APP) return;
+        LauncherScreen.AppUpdate update = screen.appUpdate;
+        String adaptedVersion = screen.adaptedVersion;
         if (update == null || (dialog != null && dialog.isShowing())) return;
         SharedPreferences preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
         if (update.version.equals(preferences.getString(REMINDED_VERSION, null))) return;
@@ -421,6 +424,10 @@ public final class LauncherActivity extends Activity implements LauncherSession.
                 GhostPushBridge.clearPendingAutoLaunch();
                 session.launch(this);
                 break;
+            case UPDATE_APP:
+                LauncherScreen.AppUpdate update = session.screen().appUpdate;
+                open(update != null && update.url != null ? update.url : getString(R.string.url_site));
+                break;
             case INSTALL_FROM_PLAY:
             case UPDATE_FROM_PLAY:
                 open(getString(R.string.url_play));
@@ -496,6 +503,8 @@ public final class LauncherActivity extends Activity implements LauncherSession.
                 return R.string.status_waiting;
             case GAME_UPDATE:
                 return R.string.status_game_update;
+            case APP_UPDATE:
+                return R.string.status_app_update;
             case NOT_INSTALLED:
                 return R.string.status_not_installed;
             case REPLACE:
@@ -510,6 +519,8 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         switch (action) {
             case PLAY:
                 return R.string.play;
+            case UPDATE_APP:
+                return R.string.update_app;
             case INSTALL_FROM_PLAY:
                 return R.string.install_from_play;
             case UPDATE_FROM_PLAY:
@@ -528,6 +539,8 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         switch (note) {
             case GAME_NOT_ADAPTED:
                 return getString(R.string.game_not_adapted, valueOrEmpty(screen.gameVersion));
+            case UPDATE_APP:
+                return getString(R.string.update_app_note, screen.appUpdate.version);
             case UPDATE_GAME:
                 return getString(R.string.update_game, valueOrEmpty(screen.adaptedVersion));
             default:
