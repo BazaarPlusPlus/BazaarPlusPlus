@@ -121,9 +121,9 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 ### Android App 的版本与更新提醒
 
 - Android App 每个产品版本照常构建和发布，版本号就是产品版本。
-- 有新版 Android App 时，启动器只提醒，不拦任何启动。
-- 只在新版的 `nonManagedPayloadDigest` 与 Android App 自己的不同时才提醒。运行时不同，Updater 会拒绝新版 Mods。运行时相同，已装的 Android App 照样能用新的适配。
-- 运行时不同而用户没有更新时，Android App 照常暂存，Updater 拒绝换入，这次启动继续用已装的 Mods。Android App 不保留上一版做回退。
+- 新版的 `nonManagedPayloadDigest` 与已装 Android App 相同时，用户可直接使用新的适配。
+- 两者不同时，启动器把常规 BPP 启动操作换成 `UPDATE_APP`，用户须先更新 Android App。开发用 interop 不受此限制。
+- 需要暂存 Managed Payload 时，若两份运行时摘要都存在且不同，`BppLaunch` 会在暂存前拒绝启动。Android App 不保留上一版做回退。
 
 ## 否决的方案
 

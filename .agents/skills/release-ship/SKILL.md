@@ -33,10 +33,11 @@ Done when `master` holds the target `VERSION` with green `CI / Checks`.
 
 ## 3. Build, upload, and mirror Candidate Builds
 
-Prefer `.github/workflows/release.yml` over local builds (dispatch flags, tag triggers, native-recorder diff handling, and single-platform recovery rules are in [GitHub Actions 发版](../../../docs/release.md#github-actions-发版) and [发布顺序](../../../docs/release.md#发布顺序)):
+See [GitHub Actions 发版](../../../docs/release.md#github-actions-发版) and [发布顺序](../../../docs/release.md#发布顺序) for dispatch, native-recorder changes and single-platform recovery.
 
-- **Desktop:** push tag `v<VERSION>` or run `gh workflow run release.yml --ref master -f version=<VERSION> -f platform=<both|macos|windows>`.
-- **Android:** dispatch explicitly with `-f platform=android` (tag push builds desktop only).
+- Windows uses `.github/workflows/release.yml` by default. Pushing `v<VERSION>` builds Windows only. Manual dispatch defaults to Windows with `gh workflow run release.yml --ref master -f version=<VERSION>`.
+- On a local Mac, run `just release::prepare macos`, `just release::build macos`, `just release::upload macos` and `just release::mirror macos` in order. Opt into hosted macOS with `-f platform=macos` or `-f platform=both` for both desktop platforms.
+- Dispatch Android explicitly with `-f platform=android`.
 - For iOS uploads and versioning, follow [侧载与 TestFlight](../../../bazaarplusplus-ios/README.md#侧载与-testflight).
 - Wait for the platform build job(s) and `mainland-mirror` to finish green.
 
