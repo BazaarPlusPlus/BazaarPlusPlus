@@ -36,6 +36,8 @@
           android:paddingTop="@dimen/bpp_space_24"
           android:showDividers="middle">
 
+        <include layout="@layout/launcher_notice" />
+
         <TextView
             style="@style/Bpp.Text.Display"
             android:layout_width="match_parent"

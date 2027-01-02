@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notice"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:accessibilityLiveRegion="polite"
+    android:background="@drawable/bpp_banner_info"
+    android:orientation="vertical"
+    android:padding="@dimen/bpp_space_12"
+    android:visibility="gone">
+
+  <TextView
+      android:id="@+id/notice_title"
+      style="@style/Bpp.Text.BodyMedium"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:accessibilityHeading="true" />
+
+  <TextView
+      android:id="@+id/notice_body"
+      style="@style/Bpp.Text.Body"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="@dimen/bpp_space_4" />
+
+  <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:gravity="end"
+      android:orientation="horizontal">
+
+    <Button
+        android:id="@+id/notice_action"
+        style="@style/Bpp.Button.Ghost"
+        android:layout_width="wrap_content" />
+
+    <Button
+        android:id="@+id/notice_dismiss"
+        style="@style/Bpp.Button.Ghost"
+        android:layout_width="wrap_content"
+        android:text="@string/close" />
+  </LinearLayout>
+</LinearLayout>

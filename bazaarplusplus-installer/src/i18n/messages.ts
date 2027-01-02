@@ -62,6 +62,11 @@ const zh = {
   historyTitle: '战绩',
   streamTitle: '直播',
   aboutTitle: '关于',
+  releaseNotes: '更新日志',
+  whatsNew: 'v{version} 更新内容',
+  added: '新增',
+  fixed: '修复',
+  improved: '改进',
 
   gamePathEmpty: '未选择 The Bazaar 游戏目录',
   installDetecting: '正在检测 The Bazaar 与 BazaarPlusPlus',
@@ -571,6 +576,11 @@ const en: Record<MessageKey, string> = {
   historyTitle: 'History',
   streamTitle: 'Stream',
   aboutTitle: 'About',
+  releaseNotes: 'Release Notes',
+  whatsNew: 'What’s New in v{version}',
+  added: 'Added',
+  fixed: 'Fixed',
+  improved: 'Improved',
 
   gamePathEmpty: 'No game directory selected for The Bazaar',
   installDetecting: 'Detecting The Bazaar and BazaarPlusPlus',

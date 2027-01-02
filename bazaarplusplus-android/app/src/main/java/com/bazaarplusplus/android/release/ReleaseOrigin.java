@@ -16,6 +16,10 @@ public final class ReleaseOrigin {
         this.base = Objects.requireNonNull(base).replaceAll("/+$", "");
     }
 
+    public String announcementsUrl() {
+        return base + "/latest/announcements.json";
+    }
+
     public String manifestUrl() {
         return base + "/latest/mod/" + PLATFORM_KEY + ".json";
     }

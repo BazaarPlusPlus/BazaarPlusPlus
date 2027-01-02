@@ -28,18 +28,18 @@ public final class Download {
     private Download() {}
 
     public static Source http(String url) {
-        return http(url, false);
+        return http(url, TIMEOUT_MS, false);
     }
 
     public static Source httpIdentity(String url) {
-        return http(url, true);
+        return http(url, TIMEOUT_MS, true);
     }
 
-    private static Source http(String url, boolean identityEncoding) {
+    static Source http(String url, int timeoutMs, boolean identityEncoding) {
         return () -> {
             HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setConnectTimeout(TIMEOUT_MS);
-            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setConnectTimeout(timeoutMs);
+            connection.setReadTimeout(timeoutMs);
             if (identityEncoding) connection.setRequestProperty("Accept-Encoding", "identity");
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {

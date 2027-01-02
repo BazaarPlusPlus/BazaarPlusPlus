@@ -68,4 +68,11 @@
   <string name="ghost_push_channel_description">Notifies you when another player encounters your ghost board.</string>
   <string name="ghost_push_notification_title">New Ghost Battle</string>
   <string name="ghost_push_notification_body">A player faced your ghost board. Tap to watch the replay.</string>
+
+  <string name="release_notes">Release Notes</string>
+  <string name="whats_new">What’s New in v%1$s</string>
+  <string name="release_added">Added</string>
+  <string name="release_fixed">Fixed</string>
+  <string name="release_improved">Improved</string>
+  <string name="release_empty">No release notes available.</string>
 </resources>
