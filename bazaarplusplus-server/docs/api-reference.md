@@ -286,7 +286,7 @@ Both claim formats accept an optional `attestation` object with `provider`, `key
 - For `ed25519`, include `payload` (up to 4096 characters of unpadded base64url UTF-8 JSON) and `signature` (64 bytes, unpadded base64url). Sign the UTF-8 string `bpp-attest:v1:<payload>` using the encoded payload verbatim. The JSON must contain `v: 1`, the challenge's `challenge_id` and `nonce`, the verified `account_id`, the key's `platform` and `version`, `verdict: "clean"`, integer `issued_at_ms` within five minutes of server time, and `scan_digest` as 64 lowercase hexadecimal characters.
 - For `apple_app_attest`, use the Apple key ID. Compute `clientDataHash` as SHA-256 of UTF-8 `bpp-ios-attest:v1:<challenge_id>:<nonce>:<account_id>`. Send `mode: "attest"` with `attestation_object` to register a key once, then `mode: "assert"` with `assertion` and a fresh challenge for each subsequent session. Encode CBOR bytes as base64 or unpadded base64url. The server verifies the App ID, binds the key to one account and requires each signed counter to increase.
 
-Shadow mode issues an unattested session for missing or rejected proofs. Enforcement returns `403 attestation_required` for a missing proof and `403 attestation_invalid` for a rejected proof. Discovery, inbox and resolve reject unattested sessions with `403 attestation_required` under enforcement, including sessions issued before rollout. Discovery then requires authentication even in optional mode. Push and poll routes also reject a presented unattested Ghost session. Polling still requires its dedicated `bppp1` token.
+Shadow mode issues an unattested session for missing or rejected proofs. Enforcement returns `403 attestation_required` for a missing proof and `403 attestation_invalid` for a rejected proof. Discovery, inbox and resolve reject unattested sessions with `403 attestation_required` under enforcement, including sessions issued before rollout. Push and poll routes also reject a presented unattested Ghost session. Polling still requires its dedicated `bppp1` token.
 
 Response `200`:
 
@@ -312,12 +312,9 @@ GET /ghost-battles?player_account_id=account-id&limit=200
 Authorization: Bearer bppg1.<payload>.<signature>
 ```
 
-The route calls `GHOST_BATTLE_RATE_LIMITER` first, before auth, query parsing, or D1 access; a denied request performs no D1 query or signing. Authentication is controlled by `GHOST_AUTH_MODE`:
+The route calls `GHOST_BATTLE_RATE_LIMITER` first, before auth, query parsing, or D1 access; a denied request performs no D1 query or signing.
 
-- When `Authorization` is present, the Bearer token must be a valid, unexpired `bppg1.` session token from `POST /ghost-battles/session`; any malformed, expired, or invalid header returns `401 unauthorized` regardless of `GHOST_AUTH_MODE`. `player_account_id` is optional when authenticated and defaults to the token's verified account; if provided and different, the route returns `409 account_mismatch`.
-- Production runs `GHOST_AUTH_MODE = "required"`: a request without `Authorization` returns `401 unauthorized` before query parsing or D1 access.
-- `GHOST_AUTH_MODE = "optional"` is a fallback switch for unauthenticated Mod clients. A request without `Authorization` must then pass the stricter `GHOST_UNAUTH_RATE_LIMITER` and must supply `player_account_id`.
-- An unset `GHOST_AUTH_MODE` defaults to `required`. Any unrecognized value fails closed with `500 internal_error`.
+A valid, unexpired `bppg1.` Bearer token from `POST /ghost-battles/session` is required. Missing or invalid credentials return `401 unauthorized` before query parsing or D1 access. The session determines the account. Supplying a different `player_account_id` returns `409 account_mismatch`.
 
 `limit` defaults to 200 and accepts 1–200. Parameters may appear only once; unknown parameters are invalid. The server lookback is exactly five days, and presigned R2 download URLs expire after 15 minutes (`900` seconds).
 
@@ -373,7 +370,7 @@ GET /ghost-battles/inbox?after=<cursor>&limit=50
 Authorization: Bearer bppg1.<payload>.<signature>
 ```
 
-Rate limited per client via `GHOST_INBOX_RATE_LIMITER` before authentication or D1 access. Always requires a valid, unexpired `bppg1.` Ghost session Bearer token regardless of `GHOST_AUTH_MODE`. `limit` defaults to 50 and accepts 1–100. `after` is the account-bound opaque cursor from the prior page; passing a cursor issued for another account returns `409 account_mismatch`.
+Rate limited per client via `GHOST_INBOX_RATE_LIMITER` before authentication or D1 access. Always requires a valid, unexpired `bppg1.` Ghost session Bearer token. `limit` defaults to 50 and accepts 1–100. `after` is the account-bound opaque cursor from the prior page; passing a cursor issued for another account returns `409 account_mismatch`.
 
 Response `200` lists unexpired opaque inbox locators (`id`, `created_at_ms`, `expires_at_ms`) ordered oldest-first by sequence, plus `next_cursor` and `has_more`. This route never signs R2 download URLs.
 

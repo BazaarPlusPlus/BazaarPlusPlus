@@ -3,7 +3,6 @@ export interface Env {
   REVIEWS_DB: D1Database;
   BUNDLE_BUCKET: R2Bucket;
   GHOST_BATTLE_RATE_LIMITER: RateLimit;
-  GHOST_UNAUTH_RATE_LIMITER: RateLimit;
   BUNDLE_UPLOAD_RATE_LIMITER: RateLimit;
   ACCOUNT_RATE_LIMITER: RateLimit;
   LOGIN_EMAIL_RATE_LIMITER: RateLimit;
@@ -19,7 +18,6 @@ export interface Env {
   ATTEST_PUBLIC_KEYS?: string;
   APPLE_APP_ATTEST_APP_ID?: string;
   APPLE_APP_ATTEST_ALLOW_DEV?: string;
-  GHOST_AUTH_MODE?: string;
   R2_PRESIGN_ACCESS_KEY_ID: string;
 
   R2_PRESIGN_SECRET_ACCESS_KEY: string;

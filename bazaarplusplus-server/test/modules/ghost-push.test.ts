@@ -1139,12 +1139,12 @@ describe('enqueueGhostNotification, GET /ghost-battles/inbox, and POST /ghost-ba
       deliveryState: 'none'
     });
 
-    // Unauthenticated inbox/resolve fail with 401 even under GHOST_AUTH_MODE=optional.
+    // Unauthenticated inbox/resolve fail with 401.
     expect(
       (
         await worker.fetch(
           new Request(`${ORIGIN}/ghost-battles/inbox`),
-          baseEnv({ GHOST_AUTH_MODE: 'optional' })
+          baseEnv()
         )
       ).status
     ).toBe(401);
@@ -1154,7 +1154,7 @@ describe('enqueueGhostNotification, GET /ghost-battles/inbox, and POST /ghost-ba
           jsonRequest('/ghost-battles/resolve', 'POST', {
             id: firstEnq.status === 'enqueued' ? firstEnq.locator : ''
           }),
-          baseEnv({ GHOST_AUTH_MODE: 'optional' })
+          baseEnv()
         )
       ).status
     ).toBe(401);

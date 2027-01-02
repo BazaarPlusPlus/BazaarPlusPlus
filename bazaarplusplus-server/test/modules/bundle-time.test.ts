@@ -7,6 +7,7 @@ import {
   makeBundleFixture,
   uploadRequest
 } from '../fixtures/bundle';
+import { ghostHeaders } from '../fixtures/ghost';
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(FIXTURE_CREATED_AT_MS);
@@ -73,7 +74,10 @@ describe('POST /bundles', () => {
     expect(list.status).toBe(200);
     expect(await list.text()).toContain('01J00000000000000000000001');
     const ghost = await worker.fetch(
-      new Request(origin + '/ghost-battles?player_account_id=account-uploader'),
+      new Request(
+        origin + '/ghost-battles?player_account_id=account-uploader',
+        { headers: await ghostHeaders('account-uploader') }
+      ),
       env
     );
     expect(ghost.status).toBe(200);

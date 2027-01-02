@@ -41,7 +41,6 @@ import {
   BundleCollectionPage,
   BundleReceipt,
   CollectionQuery,
-  GhostAuthHeaders,
   GhostDiscoveryResponse,
   GhostInboxQuery,
   GhostInboxResponse,
@@ -330,12 +329,10 @@ export const ROUTES = [
       tags: ['Discovery'],
       summary: 'Discover Ghost Battles against a player',
       description:
-        'Per-client rate limited before parsing. Accepts a `Bearer` session token from ' +
-        '`POST /ghost-battles/session` (mandatory when `GHOST_AUTH_MODE=required`; legacy ' +
-        'unauthenticated callers under `GHOST_AUTH_MODE=optional` are capped by a stricter ' +
-        'rate limiter). Looks back exactly five days and signs 15-minute R2 download URLs. ' +
+        'Per-client rate limited before parsing. Requires a `Bearer` session token from ' +
+        '`POST /ghost-battles/session`. Looks back exactly five days and signs 15-minute R2 download URLs. ' +
         'An unknown account returns an empty list.',
-      requestParams: { query: GhostQuery, header: GhostAuthHeaders },
+      requestParams: { query: GhostQuery, header: RequiredGhostAuthHeaders },
       responses: {
         '200': {
           description: 'Ghost Battle summaries',
@@ -368,7 +365,7 @@ export const ROUTES = [
       summary: 'Read incremental Ghost Battle inbox cursors',
       description:
         'Per-client rate limited before authentication or D1 access. Always requires a verified ' +
-        '`Bearer bppg1.…` Ghost session token regardless of `GHOST_AUTH_MODE`. Returns unexpired ' +
+        '`Bearer bppg1.…` Ghost session token. Returns unexpired ' +
         'opaque locators ordered oldest-first without signing any R2 download URLs.',
       requestParams: {
         query: GhostInboxQuery,

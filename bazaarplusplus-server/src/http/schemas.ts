@@ -203,7 +203,7 @@ export const CollectionQuery = z.strictObject({
 export const GhostQuery = z.strictObject({
   player_account_id: identifier.optional().meta({
     description:
-      'The local player whose Ghosts to find; optional when authenticated via a Ghost session token (must match the token subject if provided), required for legacy unauthenticated requests'
+      'Defaults to the verified Ghost session account. If provided, must match that account.'
   }),
   limit: z
     .int()
@@ -213,17 +213,9 @@ export const GhostQuery = z.strictObject({
     .meta({ default: GHOST_DEFAULT_LIMIT })
 });
 
-export const GhostAuthHeaders = z.object({
-  Authorization: z.string().optional().meta({
-    description:
-      'Required in production (`GHOST_AUTH_MODE=required`); optional only under the `GHOST_AUTH_MODE=optional` fallback: `Bearer <session_token>` from `POST /ghost-battles/session`'
-  })
-});
-
 export const RequiredGhostAuthHeaders = z.object({
   Authorization: z.string().meta({
-    description:
-      'Required regardless of `GHOST_AUTH_MODE`: `Bearer <session_token>` from `POST /ghost-battles/session`'
+    description: '`Bearer <session_token>` from `POST /ghost-battles/session`'
   })
 });
 

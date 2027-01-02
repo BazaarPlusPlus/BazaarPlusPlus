@@ -9,6 +9,7 @@ import { dispatchDueGhostNotifications } from '../src/modules/apns-dispatcher';
 import { pruneExpiredPushState } from '../src/modules/d1-retention';
 import { enqueueApprovedBundleNotifications } from '../src/modules/ghost-push-gate';
 import { bundleData } from './fixtures/bundle';
+import { ghostHeaders } from './fixtures/ghost';
 import { signGhostSessionToken } from '../src/modules/ghost-session';
 import { handleWebApiRequest } from '../src/modules/web-account-api';
 import { seedBundleBacklog } from './fixtures/backlog';
@@ -156,7 +157,8 @@ test('keyset, BazaarDB, and Ghost reads stay bounded with a large live backlog',
   ).run();
   const ghosts = await worker.fetch(
     new Request(
-      'https://worker.test/ghost-battles?player_account_id=plan-opponent'
+      'https://worker.test/ghost-battles?player_account_id=plan-opponent',
+      { headers: await ghostHeaders('plan-opponent') }
     ),
     {
       ...env,

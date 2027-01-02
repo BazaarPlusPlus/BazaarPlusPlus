@@ -168,6 +168,7 @@ test('the assertion names every failed mirror; only an explicit override downgra
 });
 
 const selfUpdate = (version: string, platform: string) => ({
+  game: { gameVersion: `1.0.13081-${platform}`, managedSha256: 'd'.repeat(64) },
   managedPayload: {
     url: `${baseUrl}/${version}/${platform}/managed/BazaarPlusPlus_${version}_${platform}-managed.zip`,
     size: 100,
@@ -722,6 +723,7 @@ test('pre-promotion check resolves candidate pointers and explicit --build witho
       size: 100,
       sha256: 'b'.repeat(64)
     },
+    game: { gameVersion: '1.0.13081-windows', managedSha256: 'd'.repeat(64) },
     managedPayload: {
       url: `${baseUrl}/${prefix}/windows-x86_64/managed/BazaarPlusPlus_${version}_windows-x86_64-managed.zip`,
       size: 100,

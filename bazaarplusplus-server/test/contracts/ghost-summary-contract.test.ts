@@ -7,6 +7,7 @@ import {
   makeBundleFixture,
   uploadRequest
 } from '../fixtures/bundle';
+import { ghostHeaders } from '../fixtures/ghost';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,6 +38,7 @@ async function uploadAndDiscover(
       `https://worker.test/ghost-battles?player_account_id=${opponentAccountId}`,
       {
         headers: {
+          ...(await ghostHeaders(opponentAccountId)),
           'CF-Connecting-IP': `198.51.100.${opponentAccountId.length}`
         }
       }

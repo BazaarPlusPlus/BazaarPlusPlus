@@ -49,7 +49,6 @@ export type DesktopSelfUpdateFacts = {
   nonManagedPayloadDigest: string;
 };
 
-/** Fragments uploaded before desktop game compatibility was tracked may omit `game`. */
 export interface DesktopPlatformFragment
   extends FragmentIdentity, DesktopSelfUpdateFacts {
   kind?: undefined;
@@ -58,7 +57,7 @@ export interface DesktopPlatformFragment
   signatureFile: ReleaseArtifact;
   app?: undefined;
   interop?: undefined;
-  game?: DesktopGameRelease;
+  game: DesktopGameRelease;
   loader?: undefined;
 }
 
@@ -70,7 +69,7 @@ export interface UpdaterEntry {
 export interface DesktopDownload
   extends ReleaseArtifact, DesktopSelfUpdateFacts {
   mainlandUrl?: string;
-  game?: DesktopGameRelease;
+  game: DesktopGameRelease;
   app?: undefined;
 }
 
@@ -295,8 +294,7 @@ export function validateDesktopFragment(
 ): DesktopPlatformFragment {
   assertFragmentIdentity(fragment, version, platform, buildId);
   assertSelfUpdateFacts(fragment, version, platform, buildId);
-  const { game } = fragment;
-  if (game !== undefined) assertDesktopGame(game, `${platform} ${version}`);
+  assertDesktopGame(fragment.game, `${platform} ${version}`);
   assertRecord(fragment.installer, 'installer');
   assertRecord(fragment.updater, 'updater');
   assertRecord(fragment.signatureFile, 'signature');
@@ -361,8 +359,7 @@ export function validateDesktopPlatformManifest(
   assertDesktopArtifactPath(updater.url, manifest.version, platform, 'updater');
   assertSelfUpdateFacts(release, manifest.version, platform);
   if (mainlandUrl !== undefined) assertMirrorUrl(mainlandUrl);
-  if (game !== undefined)
-    assertDesktopGame(game, `${platform} ${manifest.version}`);
+  assertDesktopGame(game, `${platform} ${manifest.version}`);
   return manifest;
 }
 
@@ -507,7 +504,7 @@ export function manifestEntries(
       [platform]: {
         ...desktop.installer,
         ...(mainlandUrl === undefined ? {} : { mainlandUrl }),
-        ...(desktop.game === undefined ? {} : { game: desktop.game }),
+        game: desktop.game,
         ...(Object.fromEntries(
           DESKTOP_SELF_UPDATE_FIELDS.map((field) => [field, desktop[field]])
         ) as DesktopSelfUpdateFacts)
