@@ -1134,6 +1134,25 @@ public sealed partial class FullRunReplayTests
         public FakeCardVfx? HintVfx { get; init; }
     }
 
+    [Fact]
+    public void Visibility_resolves_live_cards_and_buttons_without_starting_effects()
+    {
+        var adapter = new FakeHighlightAdapter { FocusIndicatorAvailable = true };
+        adapter.Cards["card-7"] = new();
+        adapter.Cards["reroll"] = new();
+        IFullRunReplayHighlight highlight = FullRunReplayHighlightCoordinator.Create(adapter);
+        Assert.True(highlight.IsVisible(new(SelectEncounter, "card-7", "PICK")));
+        Assert.True(highlight.IsVisible(new(Reroll, null, "ROLL")));
+        Assert.False(highlight.IsVisible(new(ExitState, "card-7", "EXIT")));
+        adapter.Cards["exit"] = new();
+        Assert.True(highlight.IsVisible(new(ExitState, null, "EXIT")));
+        adapter.Cards["card-7"].Alive = false;
+        Assert.False(highlight.IsVisible(new(SelectEncounter, "card-7", "PICK")));
+        Assert.Equal(0, adapter.FocusShowCalls);
+        adapter.SceneUnloaded = true;
+        Assert.False(highlight.IsVisible(new(Reroll, null, "ROLL")));
+    }
+
     private sealed class FakeHighlightAdapter
         : IFullRunHighlightAdapter<FakeCard, FakeEncounterVfx, FakeCardVfx>
     {
@@ -1146,7 +1165,10 @@ public sealed partial class FullRunReplayTests
 
         public FakeCard? ResolveExit() => ResolveLiveCard("exit");
 
-        public FakeCard? ResolveReroll() => ResolveLiveCard("reroll");
+        public bool SceneUnloaded { get; set; }
+
+        public FakeCard? ResolveReroll() =>
+            SceneUnloaded ? throw new InvalidOperationException() : ResolveLiveCard("reroll");
 
         public FakeCard? ResolveLiveCard(string instanceId) =>
             Cards.TryGetValue(instanceId, out var card) && card.Alive ? card : null;

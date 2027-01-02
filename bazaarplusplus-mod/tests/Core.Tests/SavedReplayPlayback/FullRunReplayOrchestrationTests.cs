@@ -626,6 +626,8 @@ public sealed partial class FullRunReplayTests
     {
         public List<string> Events { get; } = [];
 
+        public bool IsVisible(FullRunReplayTargetHint hint) => false;
+
         public bool UpdateHint(FullRunReplayTargetHint? hint) => false;
 
         public void Clear() => Events.Add("clear");

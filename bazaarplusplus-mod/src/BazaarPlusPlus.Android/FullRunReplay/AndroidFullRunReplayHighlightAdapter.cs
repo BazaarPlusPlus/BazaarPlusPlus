@@ -19,27 +19,6 @@ internal sealed class AndroidFullRunReplayHighlightAdapter
     private static bool IsUnityAlive([NotNullWhen(true)] UnityEngine.Object? value) =>
         value is { WasCollected: false } && value != null;
 
-    public static bool IsVisible(FullRunReplayTargetHint hint)
-    {
-        try
-        {
-            return Instance.IsCardAlive(ResolveTarget(hint));
-        }
-        catch (Exception)
-        {
-            // The target may despawn during a scene change.
-            return false;
-        }
-    }
-
-    private static Component? ResolveTarget(FullRunReplayTargetHint hint) =>
-        hint.Kind switch
-        {
-            FullRunReplayStepKind.Reroll => Instance.ResolveReroll(),
-            FullRunReplayStepKind.ExitState => Instance.ResolveExit(),
-            _ => Instance.ResolveLiveCard(hint.InstanceId!),
-        };
-
     private static BoardButtonsManager? ActiveButtons()
     {
         var board = BoardManager.Instance;
