@@ -1,4 +1,10 @@
+---
+superseded-by: 0027-v7-cutover.md
+---
+
 # 6.0.0 改用新的 Data Root，mod 不读旧数据
+
+本文记录 V5 到 V6 的切换。7.0.0 的数据目录、首次启动导入和旧版本维护见 [ADR 0027](0027-v7-cutover.md)。
 
 `BazaarPlusPlusV5/` 从 mod 4.7.0 起写入，经过多轮原地迁移，表结构、打开时的修复逻辑和封包资格规则都带着历史包袱。6.0.0 不再原地迁移，改写新的 Data Root `BazaarPlusPlusV6/`。
 
