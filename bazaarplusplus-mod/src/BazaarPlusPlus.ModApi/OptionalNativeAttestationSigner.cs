@@ -1,16 +1,25 @@
 #nullable enable
 using System.Runtime.InteropServices;
 using System.Text;
-using BazaarPlusPlus.ModApi;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace BazaarPlusPlus.Android.Host;
+namespace BazaarPlusPlus.ModApi;
 
-internal sealed class OptionalAndroidAttestationSigner : IClientAttestationSigner
+public sealed class OptionalNativeAttestationSigner : IClientAttestationSigner
 {
     private const int MaxBytes = 16384;
-    private readonly Lazy<Sign?> _sign = new(Load);
+    private readonly Lazy<Sign?> _sign;
+
+    internal OptionalNativeAttestationSigner(Sign sign)
+    {
+        _sign = new Lazy<Sign?>(() => sign);
+    }
+
+    public OptionalNativeAttestationSigner(string? pluginDirectory = null)
+    {
+        _sign = new Lazy<Sign?>(() => Load(pluginDirectory));
+    }
 
     public bool IsAvailable => _sign.Value != null;
 
@@ -39,7 +48,7 @@ internal sealed class OptionalAndroidAttestationSigner : IClientAttestationSigne
         out nuint written
     );
 
-    internal static JObject? CreateProof(
+    private static JObject? CreateProof(
         Sign sign,
         ClientAttestationChallenge challenge,
         string accountId,
@@ -85,11 +94,14 @@ internal sealed class OptionalAndroidAttestationSigner : IClientAttestationSigne
         }
     }
 
-    private static Sign? Load()
+#if NET
+    private static Sign? Load(string? directory)
     {
         try
         {
-            if (!NativeLibrary.TryLoad("libBppAttest.so", out var handle))
+            const string library = "libBppAttest.so";
+            var path = directory == null ? library : Path.Combine(directory, library);
+            if (!NativeLibrary.TryLoad(path, out var handle))
                 return null;
             if (NativeLibrary.TryGetExport(handle, "bpp_attest_sign", out var address))
                 return Marshal.GetDelegateForFunctionPointer<Sign>(address);
@@ -101,4 +113,44 @@ internal sealed class OptionalAndroidAttestationSigner : IClientAttestationSigne
         }
         return null;
     }
+#else
+    private static Sign? Load(string? directory)
+    {
+        try
+        {
+            var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            if (!windows && !RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                return null;
+            if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))
+                return null;
+            var path = Path.Combine(directory, windows ? "BppAttest.dll" : "libBppAttest.dylib");
+            if (!File.Exists(path))
+                return null;
+            var handle = windows ? LoadLibraryW(path) : dlopen(path, 0x1 | 0x4);
+            if (handle == IntPtr.Zero)
+                return null;
+            const string symbol = "bpp_attest_sign";
+            var address = windows ? GetProcAddress(handle, symbol) : dlsym(handle, symbol);
+            return address == IntPtr.Zero
+                ? null
+                : Marshal.GetDelegateForFunctionPointer<Sign>(address);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadLibraryW(string path);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetProcAddress(IntPtr handle, string symbol);
+
+    [DllImport("/usr/lib/libSystem.B.dylib")]
+    private static extern IntPtr dlopen(string path, int flags);
+
+    [DllImport("/usr/lib/libSystem.B.dylib")]
+    private static extern IntPtr dlsym(IntPtr handle, string symbol);
+#endif
 }

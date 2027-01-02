@@ -53,7 +53,7 @@ internal sealed class AndroidComposition
 
     private readonly CoreComposition _core;
     private readonly ReplayPayloadMaintenanceService _replayMaintenance;
-    private readonly OptionalAndroidAttestationSigner _attestationSigner = new();
+    private readonly OptionalNativeAttestationSigner _attestationSigner = new();
     private readonly ModApiSession _historySession;
     private readonly IRemoteEmbeddedCatalog<TenWinBuildCorpus> _buildCatalog;
     private readonly TouchLiveBuildData _liveBuild;
