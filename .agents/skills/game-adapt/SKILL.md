@@ -43,7 +43,7 @@ Done when every compile error and broken runtime premise is traced to a concrete
 
 - **Keep multi-channel compatibility:** when adapting for `staging` or `ptr` while `online` still ships the older API, isolate the branch behind a runtime adapter so `online`, `staging`, and `ptr` all compile and run cleanly (see [Game Build Channel And PTR Isolation](../../../bazaarplusplus-mod/docs/ARCHITECTURE.md#game-build-channel-and-ptr-isolation)).
 - **Check the mirror host:** if the changed game API or UI seam is also used by `BazaarPlusPlus.Android` or `BazaarPlusPlus.Mobile`, inspect and update both hosts together (or confirm Android's interop snapshot is unaffected).
-- **Add compatibility tests:** encode new game-premise assumptions in `bazaarplusplus-mod/tests/RuntimeIntegration.Tests/` or `AndroidHost.Tests/`, and extract pure decision logic into Core / `PureBehavior.Tests` where practical.
+- **Add compatibility tests:** encode new game-premise assumptions in `bazaarplusplus-mod/tests/RuntimeIntegration.Tests/` or `AndroidHost.Tests/`, and extract pure decision logic into Core where practical, or test it in `RuntimeIntegration.Tests/PureBehavior/`.
 - **Sync `Game Message Schema` when network messages changed:** run `just runs::message-schema`, inspect the diff in `packages/runs/`, and run `just runs::check runs::test`. Keep Snapshot Lock PRs lock-only; merge schema updates in the adaptation PR.
 
 Done when every changed seam has a test covering the new game premise and no untracked `artifacts/` or `decompiled/` files are staged.
@@ -63,9 +63,10 @@ Run the full relevant loop and fix any red step before finishing:
 3. Android build & Core/Host tests (required whenever `Core`, `Storage`, `ModApi`, `Android`, or `Mobile` changed):
    ```bash
    BppAndroidSource=publisher just verify mod::android-build mod::test-core
-   BppAndroidSource=play just mod::android-build
+   BppAndroidSource=play just verify mod::android-build mod::test-core
    ```
 4. If `packages/runs/` changed: `just runs::check runs::test`.
 5. If any doc or `MEMORY.md` trap was added or retired: `just commands-check`.
+6. iOS, when `online` changed: the iOS host runs the same `BazaarPlusPlus.dll` on the Mac game's assemblies, and no lane above covers it. On an Apple Silicon Mac set up per [首次构建](../../../bazaarplusplus-ios/README.md#首次构建), run `just ios::check`, `just ios::test` and a full `just ios::build simulator --mod-dir <dir>` ([替换模组](../../../bazaarplusplus-ios/README.md#替换模组)), then launch it: the log has `plugin.initialization.succeeded` and no `plugin.patches.degraded`. Only then update `testedGameVersion` in `bazaarplusplus-ios/game/game.json`. Without such a Mac, report iOS as not verified.
 
-Done when every command above exits 0 on the final HEAD (and no `artifacts/` files are tracked). Report the channels/sources verified, any skipped preview channel with reason, and whether a follow-up `VERSION` release is needed.
+Done when every command above that applies exits 0 on the final HEAD (and no `artifacts/` files are tracked). Report the channels/sources verified, any skipped preview channel or iOS check with reason, and whether a follow-up `VERSION` release is needed.

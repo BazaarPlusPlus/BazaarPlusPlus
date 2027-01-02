@@ -1,6 +1,7 @@
 # AGENTS.md
 
 Monorepo with per-project `just` recipes (`just --list`, `just <project>::check`, `just <project>::test`).
+Read `governance/AGENTS.md` before changing workflows, secrets, CDN prefixes or cross-project contracts.
 Commit only when asked. Keep changes strictly scoped to the request.
 
 ## Testing Rules

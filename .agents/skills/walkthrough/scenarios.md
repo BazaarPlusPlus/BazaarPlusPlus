@@ -8,8 +8,11 @@ with the reason `desktop has no such screen`.
 
 | Scenario | Reach | Look at |
 |---|---|---|
-| `launcher` (mobile) | The App's own launcher, before the game starts. Android: `just mod::android-launcher`, `capture … --portrait`, then `just mod::android-launch` and look until the main menu shows | Portrait, nothing clipped |
+| `launcher` (mobile) | The App's own launcher, before the game starts. Android: `just mod::android-launcher`, `capture … --portrait`. Close a What's New dialog first | Portrait, nothing clipped; an active operational notice shows as a banner |
+| `launcher-notes` (mobile) | Still in the launcher: More menu, Release Notes, `capture … --portrait`. Close the dialog, then `just mod::android-launch` and look until the main menu shows | Versions and items readable, long text scrolls |
 | `main-menu` | The game's main menu after load | The HUD shortcuts by the settings gear, History in the MENU grid |
+| `ghost-notice` | Return to the lobby with unread Ghost battles; the pill shows for about 6 seconds, so capture at once. Nothing unread: skip with that reason. Opening History marks them read, so do this before every `history-*` scenario | The pill's text and buttons, clear of the other HUD; the unread badge on the History entry |
+| `network-latency` | At the main menu, tap the signal icon at the top right (desktop: hover it). Missing: turn on Network Latency in the BPP settings | The card fits its text and the screen |
 | `collection` | `panel collection` | Grid, filters, close button |
 | `collection-inspect` | In Collection, tap one card | The inspect sheet |
 | `history-runs` | `panel history`; the Runs section | Run list, boards, pager |

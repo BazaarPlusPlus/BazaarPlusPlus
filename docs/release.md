@@ -41,9 +41,17 @@ just 只转发，不缓存或跳过任何发布检查。直接调用 `bun releas
 
 一个平台先发、另一个平台稍后跟上时，第 6 步用 `promote --platform <platform>`，见[按平台发布](#按平台发布)。
 
-各平台 `promote` 之后，用 `/qq-announce <更新说明>`（各平台版本由它的 dry run 从线上清单读出）把更新公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表、公告模板和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
+各平台 `promote` 之后，先发布[更新公告](#更新公告)，再用 `/qq-announce`（各平台版本由它的 dry run 从线上清单读出）把公告和三个安装包发到 QQ 群，先发测试群确认，再发正式群。群列表和步骤见 `.agents/skills/qq-announce/`；Bot 凭据在 `config.toml` 的 `[qqbot]`；GitHub 的 `qqbot` 环境另存一份，供 `daily-report.yml` 使用。
 
 第 2 到第 5 步，macOS 在同一台 Mac 上依次执行 `prepare`、`build`、`upload`、`mirror`，Windows 由工作流执行。第 6 步只在本机手动执行。
+
+## 更新公告
+
+`release/announcements.json` 是官网、安装器、Android 启动器和 QQ 群共用的公告源，格式由 `governance/announcements.ts` 校验。`releases` 是各版本的更新说明，`notices` 是带时间窗和版本范围的运营通知。`just release::publish-announcements` 只校验；加 `--upload` 会用本地文件整份覆盖 `installer/latest/announcements.json` 并清除 CDN 缓存，不发 QQ 消息。
+
+- 公告只在 `master` 维护和上传，包括从维护分支（如 `6.x`）发布的版本。
+- 官网列出 `releases` 里的全部版本，不核对它是否已发布。一个版本的公告要等 `promote` 之后才能合并到 `master`，否则下一次上传会提前公开它。
+- `releases` 按版本从新到旧排列。`platforms` 只列已经发布这个版本的平台；其他平台跟上后再补进去，重新上传。每次修改都更新 `updatedAt`（UTC）。
 
 ## GitHub Actions 发版
 
