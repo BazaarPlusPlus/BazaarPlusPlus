@@ -2,7 +2,7 @@
 
 在 Android 上加载 BazaarPlusPlus 模组的 App（`com.bazaarplusplus.android`）。App 不修改、不重新签名官方游戏：它在自己的进程里加载已安装的 The Bazaar（`com.tempogames.thebazaar`），再启动 LemonLoader 和模组。BPP App 本身没有账号；游戏账号由游戏自己登录。决策见 [ADR 0012](../docs/adr/0012-android-app.md)，术语见 [GLOSSARY.md](GLOSSARY.md)。
 
-当前状态：启动器按 ADR 0012 的启动档位（`LaunchGate`）比较已装游戏的游戏代码哈希和平台清单，给出可以开始、等待适配、请先更新官方游戏和未安装等状态；有新版 App 时只显示提醒。BPP 启动前，App 校验并下载 interop 包（RSA 签名的 interop 声明）和 Managed Payload，暂存到 Data Root 的 `Updates/`，再写启动记录。启动器还能导出去掉账号信息的诊断文件。正式构建与发布走根目录发布流水线（`just release::*`、`.github/workflows/release.yml` 与 `android-apk-watch.yml`），流程见[Android 发布](../docs/release.md#android-发布)。
+当前状态：启动器按 ADR 0012 的启动档位（`LaunchGate`）比较已装游戏的游戏代码哈希和平台清单，给出可以开始、等待适配、请先更新官方游戏和未安装等状态；新版运行时摘要与已装 App 不同时，须先更新 App 才能正常启动 BPP（`UPDATE_APP`）。`BppLaunch` 在暂存前检查摘要，发现不匹配就拒绝启动。BPP 启动前，App 校验并下载 interop 包（RSA 签名的 interop 声明）和 Managed Payload，暂存到 Data Root 的 `Updates/`，再写启动记录。启动器还能导出去掉账号信息的诊断文件。正式构建与发布走根目录发布流水线（`just release::*`、`.github/workflows/release.yml` 与 `android-apk-watch.yml`），流程见[Android 发布](../docs/release.md#android-发布)。
 
 ## 目录
 

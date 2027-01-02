@@ -47,6 +47,7 @@ function fixture() {
     'README_en.md',
     'release/payload.json',
     'release/generated/Payload.targets',
+    'release/generated/IntegrityAllowlists.g.cs',
     GAME_LIBS_LOCK_PATH,
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json',
     'bazaarplusplus-installer/package.json',

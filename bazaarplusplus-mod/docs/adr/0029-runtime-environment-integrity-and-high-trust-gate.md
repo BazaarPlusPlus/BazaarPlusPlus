@@ -20,6 +20,6 @@ Foreign code, invalid payloads and untrusted launch records take precedence over
 
 ## Consequences
 
-No installer or Updater change is required. An unsigned manifest establishes local consistency only. Reports carry at most 16 deduplicated findings. Hosts provide only reason codes and basename, plugin GUID or Harmony owner tokens. Never collect local directory paths, OS usernames or machine IDs. Compact headers omit details.
+The Updater preserves the installed manifest’s `.minisig` during a swap. Before repacking on macOS, the installer verifies the signatures of manifest-sealed Mach-O files and leaves their bytes intact. An unsigned manifest establishes local consistency only. Reports carry at most 16 deduplicated findings. Hosts provide only reason codes and basename, plugin GUID or Harmony owner tokens. Never collect local directory paths, OS usernames or machine IDs. Compact headers omit details.
 
 This protects data quality against casual mods. A determined attacker can patch IL or send HTTP directly, so a client report can never serve as standalone cryptographic proof. Privileged writes still require official account verification and server-side validation.

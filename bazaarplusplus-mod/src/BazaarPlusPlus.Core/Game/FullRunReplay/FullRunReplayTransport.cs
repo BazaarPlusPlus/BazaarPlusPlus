@@ -174,10 +174,6 @@ public sealed class FullRunReplayTransport(FullRunReplaySession session, Func<Ta
 
     public void Next() => Manual(() => session.StepNextAsync());
 
-    public void PreviousCombat() => Manual(() => session.StepToPreviousCombatAsync());
-
-    public void NextCombat() => Manual(() => session.StepToNextCombatAsync());
-
     public void Day(int day)
     {
         Drawer.OnDaySelected();

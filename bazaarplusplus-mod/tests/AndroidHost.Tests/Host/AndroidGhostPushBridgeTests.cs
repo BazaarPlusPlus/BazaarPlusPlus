@@ -28,7 +28,7 @@ public sealed class AndroidGhostPushBridgeTests
     [InlineData(99, GhostPushUiState.Unavailable)]
     public void MapUiStateCode_CoversAllExpectedCodes(int code, GhostPushUiState expected)
     {
-        Assert.Equal(expected, AndroidGhostPushBridge.MapUiStateCode(code));
+        Assert.Equal(expected, ExternalGhostPushDriver.MapUiStateCode(code));
     }
 
     [Fact]
@@ -36,8 +36,8 @@ public sealed class AndroidGhostPushBridgeTests
     {
         var signedIn = JObject.Parse(
             AndroidGhostPushBridge.SerializeSessionJson(
-                new GhostAndroidSessionSnapshot(
-                    GhostAndroidSessionKind.SignedIn,
+                new ExternalGhostSessionSnapshot(
+                    ExternalGhostSessionKind.SignedIn,
                     " 100042 ",
                     " sdk-token ",
                     "sdk"
@@ -51,7 +51,7 @@ public sealed class AndroidGhostPushBridgeTests
 
         var signedOut = JObject.Parse(
             AndroidGhostPushBridge.SerializeSessionJson(
-                new GhostAndroidSessionSnapshot(GhostAndroidSessionKind.SignedOut)
+                new ExternalGhostSessionSnapshot(ExternalGhostSessionKind.SignedOut)
             )
         );
         Assert.Equal("signed_out", signedOut.Value<string>("state"));
@@ -85,8 +85,8 @@ public sealed class AndroidGhostPushBridgeTests
         {
             UiStateToReturn = GhostPushUiState.ConflictOtherDevice,
         };
-        var session = new GhostAndroidSessionSnapshot(
-            GhostAndroidSessionKind.SignedIn,
+        var session = new ExternalGhostSessionSnapshot(
+            ExternalGhostSessionKind.SignedIn,
             "1001",
             "tok-1",
             "sdk"
@@ -131,7 +131,7 @@ public sealed class AndroidGhostPushBridgeTests
 
             observer.Tick(1.0f);
             Assert.Single(bridge.SyncedSessions);
-            Assert.Equal(GhostAndroidSessionKind.SignedIn, bridge.SyncedSessions[0].Kind);
+            Assert.Equal(ExternalGhostSessionKind.SignedIn, bridge.SyncedSessions[0].Kind);
             Assert.Equal("1001", bridge.SyncedSessions[0].AccountId);
 
             // Toggling ON while in ConflictOtherDevice passes replace: true.
@@ -142,12 +142,12 @@ public sealed class AndroidGhostPushBridgeTests
             // observer latches Disabling UI (never hiding the row as Unavailable) and automatically retries
             // SetEnabled(false, false) on subsequent ticks until accepted.
             bridge.UiStateToReturn = GhostPushUiState.Enabled;
-            bridge.IsAvailable = false;
+            bridge.Available = false;
             Assert.False(observer.Toggle(false));
             Assert.Equal(GhostPushUiState.Disabling, observer.ReadUiState());
             Assert.Single(bridge.SetEnabledCalls);
 
-            bridge.IsAvailable = true;
+            bridge.Available = true;
             bridge.SetEnabledSucceeds = false;
             observer.Tick(1.6f);
             Assert.Equal(2, bridge.SetEnabledCalls.Count);
@@ -160,11 +160,15 @@ public sealed class AndroidGhostPushBridgeTests
             Assert.Equal((false, false), bridge.LastSetEnabled);
             Assert.Equal(GhostPushUiState.Disabled, observer.ReadUiState());
 
+            bridge.Tap = new ExternalGhostTap("rejected", "bad", "1001", 0, 0);
+            observer.Tick(2.8f);
+            Assert.Equal(["rejected"], bridge.AckedTapIds);
+
             // Two transient SignedOut polls must NOT emit SignedOut to Java yet; 3rd confirms sign-out.
             // If JNI SyncSession fails transiently on the 3rd poll, observer must NOT clear _lastConfirmedAccount
             // and must retry SignedOut on the next tick until Java confirms true!
-            session = new GhostAndroidSessionSnapshot(GhostAndroidSessionKind.SignedOut);
-            observer.Tick(3.0f);
+            session = new ExternalGhostSessionSnapshot(ExternalGhostSessionKind.SignedOut);
+            observer.Tick(3.4f);
             observer.Tick(4.0f);
             Assert.Single(bridge.SyncedSessions);
 
@@ -175,7 +179,7 @@ public sealed class AndroidGhostPushBridgeTests
             bridge.SyncSessionSucceeds = true;
             observer.Tick(6.0f);
             Assert.Equal(2, bridge.SyncedSessions.Count);
-            Assert.Equal(GhostAndroidSessionKind.SignedOut, bridge.SyncedSessions[1].Kind);
+            Assert.Equal(ExternalGhostSessionKind.SignedOut, bridge.SyncedSessions[1].Kind);
         }
         finally
         {
@@ -289,7 +293,7 @@ public sealed class AndroidGhostPushBridgeTests
 
         var bridge = new FakeAndroidBridge
         {
-            Tap = new GhostAndroidTap(
+            Tap = new ExternalGhostTap(
                 "tap_keep_1",
                 locator,
                 localAccount,
@@ -403,9 +407,9 @@ public sealed class AndroidGhostPushBridgeTests
                 _ => { },
                 sessionProbe: () =>
                     transientAccountNull
-                        ? new GhostAndroidSessionSnapshot(GhostAndroidSessionKind.Unavailable)
-                        : new GhostAndroidSessionSnapshot(
-                            GhostAndroidSessionKind.SignedIn,
+                        ? new ExternalGhostSessionSnapshot(ExternalGhostSessionKind.Unavailable)
+                        : new ExternalGhostSessionSnapshot(
+                            ExternalGhostSessionKind.SignedIn,
                             localAccount,
                             "tok-1",
                             "sdk"
@@ -540,29 +544,30 @@ public sealed class AndroidGhostPushBridgeTests
         }
     }
 
-    private sealed class FakeAndroidBridge : IAndroidGhostPushBridge
+    private sealed class FakeAndroidBridge : DirectGhostPushBridge
     {
-        public bool IsAvailable { get; set; } = true;
+        public bool Available { get; set; } = true;
+        public override bool IsAvailable => Available;
         public GhostPushUiState UiStateToReturn { get; set; } = GhostPushUiState.Disabled;
         public bool SetEnabledSucceeds { get; set; } = true;
         public (bool Enable, bool Replace)? LastSetEnabled { get; private set; }
         public List<(bool Enable, bool Replace)> SetEnabledCalls { get; } = new();
         public bool SyncSessionSucceeds { get; set; } = true;
-        public List<GhostAndroidSessionSnapshot> SyncedSessions { get; } = new();
-        public GhostAndroidTap? Tap { get; set; }
+        public List<ExternalGhostSessionSnapshot> SyncedSessions { get; } = new();
+        public ExternalGhostTap? Tap { get; set; }
         public bool PeekUnavailable { get; set; }
         public List<string> AckedTapIds { get; } = new();
 
-        public GhostPushUiState ReadUiState(string? currentAccountId) => UiStateToReturn;
+        public override GhostPushUiState ReadUiState(string? currentAccountId) => UiStateToReturn;
 
-        public bool SetEnabled(bool enable, bool replace)
+        public override bool SetEnabled(bool enable, bool replace)
         {
             SetEnabledCalls.Add((enable, replace));
             LastSetEnabled = (enable, replace);
             return SetEnabledSucceeds;
         }
 
-        public bool SyncSession(GhostAndroidSessionSnapshot session)
+        public override bool SyncSession(ExternalGhostSessionSnapshot session)
         {
             if (!SyncSessionSucceeds)
                 return false;
@@ -570,12 +575,12 @@ public sealed class AndroidGhostPushBridgeTests
             return true;
         }
 
-        public GhostAndroidTapPeek PeekTap() =>
-            PeekUnavailable ? new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.Unavailable)
-            : Tap == null ? new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.None)
-            : new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.Present, Tap);
+        public override ExternalGhostTapPeek PeekTap() =>
+            PeekUnavailable ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Unavailable)
+            : Tap == null ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.None)
+            : new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Present, Tap);
 
-        public bool TryAckTap(string tapId)
+        public override bool TryAckTap(string tapId)
         {
             AckedTapIds.Add(tapId);
             if (Tap?.TapId == tapId)

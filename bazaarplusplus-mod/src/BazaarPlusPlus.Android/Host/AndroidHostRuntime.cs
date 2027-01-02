@@ -11,7 +11,6 @@ using BazaarPlusPlus.Android.Settings;
 using BazaarPlusPlus.Core.Config;
 using BazaarPlusPlus.Core.RunContext;
 using BazaarPlusPlus.Core.Runtime;
-using BazaarPlusPlus.Core.Ui;
 using BazaarPlusPlus.Game.CombatReplay;
 using BazaarPlusPlus.Game.HistoryPanel.Ghost;
 using BazaarPlusPlus.Game.Lobby;
@@ -777,7 +776,7 @@ internal sealed class AndroidHostRuntime
                                         var accountId = AndroidHistoryPorts
                                             .ProfileAccountId()
                                             ?.Trim();
-                                        var native = ReadAndroidNativeHudFailClosed();
+                                        var native = AndroidNativeHud.ReadFailClosed();
                                         var hasNativeObstruction =
                                             native.HasPopup
                                             || native.IsInspectingCard
@@ -804,7 +803,7 @@ internal sealed class AndroidHostRuntime
                                     isReplaySessionActive: () =>
                                         _replayRuntime?.SavedReplays
                                             is { HasSavedReplaySession: true },
-                                    readNativeHudFailClosed: ReadAndroidNativeHudFailClosed,
+                                    readNativeHudFailClosed: AndroidNativeHud.ReadFailClosed,
                                     openGhostSection: () =>
                                         _historyPanel?.OpenGhostSection("ghost_lobby_notice")
                                         == true,
@@ -864,50 +863,6 @@ internal sealed class AndroidHostRuntime
         {
             return true;
         }
-    }
-
-    private static NativeHudState ReadAndroidNativeHudFailClosed()
-    {
-        var hasPopup = true;
-        var inspecting = true;
-        var endOfRun = true;
-        var changingScene = true;
-        var covered = true;
-        try
-        {
-            hasPopup = AndroidNativeHud.HasPopup;
-        }
-        catch { }
-        try
-        {
-            // Read raw card inspection directly without the left-docked tooltip exemption used for run shortcuts.
-            inspecting = AndroidNativeHud.IsInspectingCard;
-        }
-        catch { }
-        try
-        {
-            endOfRun =
-                Il2CppTheBazaar.AppState.CurrentState is { } state
-                && Il2CppTheBazaar.DataExtensions.IsEndOfRunState(state);
-        }
-        catch { }
-        try
-        {
-            var loading =
-                Il2CppTheBazaar.Data.LoadingScreenController?.TryCast<Il2CppTheBazaar.LoadingScreenController>();
-            changingScene =
-                Il2Cpp.SceneLoader.IsTransitioning
-                || (loading != null && loading.isActiveAndEnabled && loading.FadeAlpha < 1f);
-        }
-        catch { }
-        try
-        {
-            covered =
-                Il2Cpp.SearchOpponentTransition.IsInTransition
-                || Il2CppTheBazaar.Data.NewDayTransitionController?.IsActive == true;
-        }
-        catch { }
-        return new NativeHudState(hasPopup, inspecting, endOfRun, changingScene, covered);
     }
 
     private static void OpenAppDownload(AndroidUpdate update)

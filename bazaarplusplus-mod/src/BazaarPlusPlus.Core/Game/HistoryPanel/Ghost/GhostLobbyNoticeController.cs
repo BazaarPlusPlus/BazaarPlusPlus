@@ -145,10 +145,6 @@ public sealed class GhostLobbyNoticeController : IDisposable
 
     public GhostLobbyNoticeSnapshot CurrentSnapshot => BuildSnapshot();
 
-    public string? ActiveAccountId => _activeAccountId;
-
-    public int AccountGeneration => _accountGeneration;
-
     /// <summary>Increments on account switch or leaving the safe lobby, invalidating in-flight clicks.</summary>
     public int SessionGeneration => _sessionGeneration;
 
@@ -286,15 +282,6 @@ public sealed class GhostLobbyNoticeController : IDisposable
             ConsumeSingleReplay(action, now);
         else
             MarkAllRead(now);
-    }
-
-    /// <summary>Convenience path that prepares and commits immediately when execution is unconditional.</summary>
-    public GhostLobbyNoticeAction ActivatePrimaryAction(Func<string?, bool>? canCommit = null)
-    {
-        var action = PreparePrimaryAction(canCommit);
-        if (action.Kind != GhostLobbyNoticeActionKind.None)
-            CommitPrimaryAction(action);
-        return action;
     }
 
     public void NotifyHistoryOpened()

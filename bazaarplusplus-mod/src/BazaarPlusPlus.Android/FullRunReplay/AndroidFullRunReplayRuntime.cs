@@ -27,8 +27,7 @@ internal sealed class AndroidFullRunReplayRuntime : FullRunReplayRuntimeControll
             Session,
             ExitAsync,
             AndroidFullRunReplayHost.TryResolveCardName,
-            AndroidFullRunReplayHighlightAdapter.IsVisible,
-            Highlight.UpdateHint,
+            Highlight,
             new AndroidFullRunReplayStudyInput(),
             clockPanel
         );

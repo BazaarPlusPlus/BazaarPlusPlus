@@ -17,21 +17,7 @@ internal sealed class TouchHudIcons : IDisposable
 
     public Sprite History { get; }
 
-    public Sprite SignalHalo { get; }
-
-    public Sprite SignalTrack { get; }
-
-    public Sprite SignalLit1 { get; }
-
-    public Sprite SignalLit2 { get; }
-
-    public Sprite SignalLit3 { get; }
-
-    public Sprite SignalErrorHalo { get; }
-
-    public Sprite SignalErrorTrack { get; }
-
-    public Sprite SignalErrorMark { get; }
+    public NetworkLatencySignalSet Signals { get; }
 
     public Sprite PopoverGround { get; }
 
@@ -41,15 +27,6 @@ internal sealed class TouchHudIcons : IDisposable
 
     public Sprite PlatePressed { get; }
 
-    public Sprite? SignalLitFor(int bars) =>
-        bars switch
-        {
-            1 => SignalLit1,
-            2 => SignalLit2,
-            >= 3 => SignalLit3,
-            _ => null,
-        };
-
     public TouchHudIcons()
     {
         try
@@ -57,14 +34,16 @@ internal sealed class TouchHudIcons : IDisposable
             Collection = Load("DockButtons.collection-panel-icon.png");
             TenWins = Load("DockButtons.ten-win-builds-icon.png");
             History = Load("HistoryPanel.history-menu.png");
-            SignalHalo = Load("NetworkLatency.signal-halo.png");
-            SignalTrack = Load("NetworkLatency.signal-track.png");
-            SignalLit1 = Load("NetworkLatency.signal-lit-1.png");
-            SignalLit2 = Load("NetworkLatency.signal-lit-2.png");
-            SignalLit3 = Load("NetworkLatency.signal-lit-3.png");
-            SignalErrorHalo = Load("NetworkLatency.signal-error-halo.png");
-            SignalErrorTrack = Load("NetworkLatency.signal-error-track.png");
-            SignalErrorMark = Load("NetworkLatency.signal-error-mark.png");
+            Signals = new NetworkLatencySignalSet(
+                Load("NetworkLatency.signal-halo.png"),
+                Load("NetworkLatency.signal-track.png"),
+                Load("NetworkLatency.signal-lit-1.png"),
+                Load("NetworkLatency.signal-lit-2.png"),
+                Load("NetworkLatency.signal-lit-3.png"),
+                Load("NetworkLatency.signal-error-halo.png"),
+                Load("NetworkLatency.signal-error-track.png"),
+                Load("NetworkLatency.signal-error-mark.png")
+            );
             PopoverGround = Load("DesktopKit.ground.png", KitBorderPixels);
             PopoverEdge = Load("DesktopKit.edge.png", KitBorderPixels);
             Plate = Load("DesktopKit.plate.png", KitBorderPixels);

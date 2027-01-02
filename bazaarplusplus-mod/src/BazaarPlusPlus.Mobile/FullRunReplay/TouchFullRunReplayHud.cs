@@ -19,8 +19,7 @@ internal sealed class TouchFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
     Func<string, string?> resolveCardName,
-    Func<FullRunReplayTargetHint, bool> isVisible,
-    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight,
+    IFullRunReplayHighlight highlight,
     IStudyTouchInput studyInput,
     Func<TouchRect?> clockPanel
 ) : IFullRunReplayHud
@@ -146,8 +145,8 @@ internal sealed class TouchFullRunReplayHud(
             studyInput.Cancel();
             dragPill?.Hide();
         }
-        var hint = transport.Study.TargetHint(_chinese, isVisible);
-        updateNativeHighlight(hint);
+        var hint = transport.Study.TargetHint(_chinese, highlight.IsVisible);
+        highlight.UpdateHint(hint);
         if (card.Tick(snapshot, hint) || relayout)
         {
             var layout = TouchHudLayout.FullRunReplay(
@@ -459,7 +458,7 @@ internal sealed class TouchFullRunReplayHud(
 
     public void Dispose()
     {
-        updateNativeHighlight(null);
+        highlight.UpdateHint(null);
         loading.Dispose();
         transport.Reset();
         DestroyCanvas();

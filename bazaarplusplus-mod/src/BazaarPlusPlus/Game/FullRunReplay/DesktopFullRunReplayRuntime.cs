@@ -32,12 +32,11 @@ internal sealed class DesktopFullRunReplayRuntime : FullRunReplayRuntimeControll
                 Session,
                 ExitAsync,
                 DesktopFullRunReplayHost.TryResolveCardName,
-                DesktopFullRunReplayHighlightAdapter.IsVisible,
-                Highlight.UpdateHint,
+                Highlight,
                 new DesktopFullRunReplayStudyInput(),
                 touchClockPanel
             )
-            : new DesktopFullRunReplayHud(Session, ExitAsync, Highlight.UpdateHint);
+            : new DesktopFullRunReplayHud(Session, ExitAsync, Highlight);
     }
 
     protected override bool InLobby =>

@@ -204,7 +204,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal("状态更新", FullRunReplayHudText.FormatPreview(session.Snapshot, true));
             await session.StepNextAsync();
             Assert.Equal("Loot", session.Snapshot.CurrentStep!.StateName);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.IsCurrentStepPlayablePve);
             host.Played = null;
             await session.StepNextAsync();
@@ -335,7 +335,7 @@ public sealed partial class FullRunReplayTests
             );
             Assert.Equal(8, session.Snapshot.CurrentIndex);
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.CanPlayPvp);
             await session.StepNextAsync();
             Assert.Equal("battle", host.Played);
@@ -513,7 +513,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(1, session.Snapshot.CurrentIndex);
             Assert.True(session.Snapshot.CanStepPrev);
             if (previous)
-                await session.StepPreviousAsync();
+                await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             else
                 await session.JumpToDayAsync(1);
             Assert.Equal(0, Assert.Single(host.Resets));
@@ -542,7 +542,7 @@ public sealed partial class FullRunReplayTests
         {
             await session.StartAsync(Run());
             await session.JumpToDayAsync(2);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             await session.StepNextAsync();
             Assert.Equal(FullRunReplayPhase.Ready, session.Snapshot.Phase);
             Assert.NotNull(session.Snapshot.Status);
@@ -708,7 +708,7 @@ public sealed partial class FullRunReplayTests
             Assert.Equal(7, session.Snapshot.CurrentIndex);
             await session.StepNextAsync();
             Assert.Equal(2, session.Snapshot.CurrentStep!.Day);
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
             Assert.True(session.Snapshot.IsCurrentStepPlayablePvp);
         }
         finally
@@ -1134,6 +1134,25 @@ public sealed partial class FullRunReplayTests
         public FakeCardVfx? HintVfx { get; init; }
     }
 
+    [Fact]
+    public void Visibility_resolves_live_cards_and_buttons_without_starting_effects()
+    {
+        var adapter = new FakeHighlightAdapter { FocusIndicatorAvailable = true };
+        adapter.Cards["card-7"] = new();
+        adapter.Cards["reroll"] = new();
+        IFullRunReplayHighlight highlight = FullRunReplayHighlightCoordinator.Create(adapter);
+        Assert.True(highlight.IsVisible(new(SelectEncounter, "card-7", "PICK")));
+        Assert.True(highlight.IsVisible(new(Reroll, null, "ROLL")));
+        Assert.False(highlight.IsVisible(new(ExitState, "card-7", "EXIT")));
+        adapter.Cards["exit"] = new();
+        Assert.True(highlight.IsVisible(new(ExitState, null, "EXIT")));
+        adapter.Cards["card-7"].Alive = false;
+        Assert.False(highlight.IsVisible(new(SelectEncounter, "card-7", "PICK")));
+        Assert.Equal(0, adapter.FocusShowCalls);
+        adapter.SceneUnloaded = true;
+        Assert.False(highlight.IsVisible(new(Reroll, null, "ROLL")));
+    }
+
     private sealed class FakeHighlightAdapter
         : IFullRunHighlightAdapter<FakeCard, FakeEncounterVfx, FakeCardVfx>
     {
@@ -1146,7 +1165,10 @@ public sealed partial class FullRunReplayTests
 
         public FakeCard? ResolveExit() => ResolveLiveCard("exit");
 
-        public FakeCard? ResolveReroll() => ResolveLiveCard("reroll");
+        public bool SceneUnloaded { get; set; }
+
+        public FakeCard? ResolveReroll() =>
+            SceneUnloaded ? throw new InvalidOperationException() : ResolveLiveCard("reroll");
 
         public FakeCard? ResolveLiveCard(string instanceId) =>
             Cards.TryGetValue(instanceId, out var card) && card.Alive ? card : null;

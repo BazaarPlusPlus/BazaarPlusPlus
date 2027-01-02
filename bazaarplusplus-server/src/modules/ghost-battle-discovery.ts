@@ -1,4 +1,3 @@
-import { toHex } from '../bundle/hex';
 import { validIdentifier } from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
@@ -19,6 +18,7 @@ import { createBundleDownloadSigner, signDownloadPage } from '../presigner';
 import { requireCodeSecret } from './account-service';
 import { isAttestationEnforced } from './client-attestation';
 import {
+  accountHash,
   requireAttestation,
   parseBearerToken,
   verifyGhostSessionToken
@@ -44,13 +44,6 @@ interface GhostRow {
   opponent_prestige: number | null;
   opponent_victories: number | null;
   object_key: string;
-}
-
-async function accountHash(accountId: string): Promise<string> {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(accountId))
-  );
-  return toHex(bytes.subarray(0, 8));
 }
 
 type GhostAuthMode = 'optional' | 'required';

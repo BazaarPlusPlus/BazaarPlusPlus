@@ -49,12 +49,6 @@ Each output must be 43 characters. The secrets are written in section 4 after th
 
 ## 4. Apply migrations, deploy, and set secrets
 
-Apply `0013_bundle_uploader_verified.sql` on the primary D1 before deploying the Worker that records upload verification. Existing rows default to 0 and remain visible.
-
-Apply `0014_bundle_environment_integrity.sql` to the primary D1 after 0013 and before deploying the Worker. The upload INSERT requires all three new columns even for legacy clients. Existing rows keep NULL values. Verify a legacy upload leaves `integrity_verdict`, `integrity_reasons` and `integrity_minisign` NULL, then upload a fresh Bundle reporting `dirty` and confirm `201` with the expected verdict, JSON findings and 0/1 flag in D1. Shadow Mode never gates uploads by verdict. A Worker rollback can leave the nullable columns in place.
-
-Apply `0015_ghost_inbox_pair_cooldown_index.sql` to the primary D1 after 0014 and before deploying the Worker. Verify `PRAGMA index_info(idx_ghost_inbox_pair_created)` lists receiver_account_id, uploader_account_id and created_at_ms in that order. The index supports the six-hour cooldown and can remain on rollback.
-
 Before deploying any release that adds migrations, apply pending migrations on both D1 databases from `bazaarplusplus-server/` (`migrations-v6/` on `bazaarplusplus-mod-api-v6-db` and `migrations-reviews/` on `bazaarplusplus-run-reviews-db`), confirm neither database has pending files, then deploy:
 
 ```sh
@@ -104,7 +98,7 @@ Encounter-choice reviews need `REVIEW_INGEST_TOKEN`, one more 43-character token
 bun run wrangler secret put REVIEW_INGEST_TOKEN
 ```
 
-Verify the custom domain resolves only to `bazaarplusplus-mod-api-v6` and that the Worker has every Cron Trigger from `wrangler.toml`: `*/15 * * * *` runs D1 retention, `0 1 * * *` and `0 12 * * *` dispatch `analyzer.yml`, and `50 1 * * *` dispatches `daily-report.yml`. Allow up to 15 minutes for trigger configuration to propagate.
+Verify the custom domain resolves only to `bazaarplusplus-mod-api-v6` and that the Worker has every Cron Trigger from `wrangler.toml`: `* * * * *` dispatches due APNs notifications, `*/15 * * * *` runs D1 retention, `0 1 * * *` and `0 12 * * *` dispatch `analyzer.yml`, and `50 1 * * *` dispatches `daily-report.yml`. Allow up to 15 minutes for trigger configuration to propagate.
 
 Set `BPP_BUNDLE_SYNC_TOKEN` in `bazaarplusplus-analyzer/.env` to the Worker's `BUNDLE_SYNC_TOKEN`. The analyzer already uses the V6 base URL. Send BazaarDB the [integration guide](bazaardb-integration.md) and, separately, the V6 delivery token for `GET /bazaardb/bundles`.
 
@@ -272,6 +266,6 @@ Failure modes: without the secret the three routes return `500 internal_error` (
 
 1. Apply `0016_client_attestation.sql` to the main D1 database before deploying the Worker. Scheduled auth retention removes expired challenges. Registered App Attest keys persist across sessions.
 2. Keep `ATTEST_MODE = "shadow"` during rollout. Missing or empty values select shadow mode. Every other nonempty value enables enforcement, including typos.
-3. Configure Ed25519 verification with `bunx wrangler secret put ATTEST_PUBLIC_KEYS`. Supply a JSON map keyed by key ID. Each value contains `public_key` (32 raw bytes encoded as unpadded base64url), `platform`, `version` and a boolean `revoked`. Set `revoked` to true to block new proofs from that key. Existing signed sessions expire after 12 hours. Keep the map out of Wrangler configuration and logs.
+3. Configure Ed25519 verification with `bunx wrangler secret put ATTEST_PUBLIC_KEYS`. Supply a JSON map keyed by key ID. Each value contains `public_key` (32 raw bytes encoded as unpadded base64url), `platform` and `version`. Optional `version_match` accepts `"exact"` (default) or `"at_least"` for a minimum release version. Set the optional boolean `revoked` to true to block new proofs from that key. Existing signed sessions expire after 12 hours. Keep the map out of Wrangler configuration and logs.
 4. For Apple App Attest set `APPLE_APP_ATTEST_APP_ID` to the application identifier including the team prefix. Leave `APPLE_APP_ATTEST_ALLOW_DEV` unset in production. Only the literal string `true` also accepts development keys. The verifier trusts the [Apple App Attestation Root CA](https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem).
 5. Check `attest.verified`, `attest.unattested` and `attest.rejected` counts. Verify registration and subsequent assertions on a production device and confirm supported clients obtain `attested: true` before switching to `enforce`. Existing unattested sessions will need a fresh exchange. To roll back enforcement, redeploy with `shadow` and retain both tables.

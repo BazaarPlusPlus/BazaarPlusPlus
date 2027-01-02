@@ -6,21 +6,8 @@ using MelonLoader.Utils;
 
 namespace BazaarPlusPlus.Android.Host;
 
-internal static class AndroidIntegrity
+internal static partial class AndroidIntegrity
 {
-    internal static readonly string[] Mods =
-    [
-        "BazaarPlusPlus.Android.dll",
-        "BazaarPlusPlus.Core.dll",
-        "BazaarPlusPlus.ModApi.dll",
-        "BazaarPlusPlus.Storage.dll",
-        "BazaarPlusPlus.version",
-        "BazaarPlusPlus.history-database.json",
-        "BazaarPlusPlus.managed-manifest.txt",
-        "BazaarPlusPlus.managed-manifest.txt.minisig",
-    ];
-    internal static readonly string[] Plugins = ["BazaarPlusPlus.Updater.dll"];
-
     internal static EnvironmentIntegrityProbe Create(string owner, string version, bool devLogin) =>
         new(
             ReleaseManifestEndpoints.AndroidPlatformKey,

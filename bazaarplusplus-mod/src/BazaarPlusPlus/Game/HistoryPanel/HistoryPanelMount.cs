@@ -150,7 +150,7 @@ internal sealed class HistoryPanelMount : IBppMountable
                             services.RunContext.IsInGameRun
                             || IsLiveInGameRunOrSpectating(gameStateProbe);
                         var accountId = BppClientCacheBridge.TryGetProfileAccountId()?.Trim();
-                        var native = DesktopGhostLobbyNoticeHud.ReadNativeHudFailClosed();
+                        var native = TouchNativeHud.ReadFailClosed();
                         var screenshotSuppressed = IsTouchScreenshotSuppressed();
                         var hasNativeObstruction =
                             screenshotSuppressed
@@ -177,7 +177,7 @@ internal sealed class HistoryPanelMount : IBppMountable
                     isReplaySessionActive: () =>
                         CombatReplayRuntime.Instance?.SavedReplays
                             is { HasSavedReplaySession: true },
-                    readNativeHudFailClosed: DesktopGhostLobbyNoticeHud.ReadNativeHudFailClosed,
+                    readNativeHudFailClosed: TouchNativeHud.ReadFailClosed,
                     openGhostSection: () => _touch?.OpenGhostSection("ghost_lobby_notice") == true,
                     isScreenshotSuppressed: IsTouchScreenshotSuppressed,
                     onBattleImported: id => _touch?.TrackImportedGhostBattle(id),

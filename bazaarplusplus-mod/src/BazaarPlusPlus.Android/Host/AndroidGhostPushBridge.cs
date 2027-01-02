@@ -9,63 +9,12 @@ using UnityEngine;
 
 namespace BazaarPlusPlus.Android.Host;
 
-internal enum GhostAndroidSessionKind
-{
-    Unavailable = 0,
-    SignedOut = 1,
-    SignedIn = 2,
-}
-
-internal readonly record struct GhostAndroidSessionSnapshot(
-    GhostAndroidSessionKind Kind,
-    string? AccountId = null,
-    string? GameToken = null,
-    string AuthProvider = "sdk",
-    string? Platform = null,
-    string? Flavor = null
-);
-
-internal sealed record GhostAndroidTap(
-    string TapId,
-    string Locator,
-    string? AccountId,
-    long ExpiresAtMs,
-    long TappedAtMs
-);
-
-internal enum GhostAndroidTapPeekStatus
-{
-    Unavailable = 0,
-    None = 1,
-    Present = 2,
-}
-
-internal readonly record struct GhostAndroidTapPeek(
-    GhostAndroidTapPeekStatus Status,
-    GhostAndroidTap? Tap = null
-);
-
-internal interface IAndroidGhostPushBridge
-{
-    bool IsAvailable { get; }
-
-    GhostPushUiState ReadUiState(string? currentAccountId);
-
-    bool SetEnabled(bool enable, bool replace);
-
-    bool SyncSession(GhostAndroidSessionSnapshot session);
-
-    GhostAndroidTapPeek PeekTap();
-
-    bool TryAckTap(string tapId);
-}
-
 /// <summary>
 /// Non-blocking JNI v1 client to <c>com.bazaarplusplus.android.game.GhostPushBridge</c>.
 /// The Android Java single-writer owns registration, renewal, revocation, credentials, cursor, and
 /// notifications; managed code only forwards session/toggle intent and consumes tapped locators.
 /// </summary>
-internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
+internal sealed class AndroidGhostPushBridge : DirectGhostPushBridge
 {
     private const string BridgeClassName = "com/bazaarplusplus/android/game/GhostPushBridge";
     private const int ExpectedApiVersion = 1;
@@ -86,7 +35,7 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
     private Il2CppStructArray<jvalue>? _noArgs;
     private Il2CppStructArray<jvalue>? _oneArg;
 
-    public bool IsAvailable
+    public override bool IsAvailable
     {
         get
         {
@@ -95,7 +44,7 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
         }
     }
 
-    public GhostPushUiState ReadUiState(string? currentAccountId)
+    public override GhostPushUiState ReadUiState(string? currentAccountId)
     {
         if (!IsAvailable)
             return GhostPushUiState.Unavailable;
@@ -104,10 +53,10 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
             currentAccountId?.Trim() ?? string.Empty,
             fallback: 0
         );
-        return MapUiStateCode(code);
+        return ExternalGhostPushDriver.MapUiStateCode(code);
     }
 
-    public bool SetEnabled(bool enable, bool replace)
+    public override bool SetEnabled(bool enable, bool replace)
     {
         if (!IsAvailable)
             return false;
@@ -115,7 +64,7 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
         return CallStaticBoolWithInt(_setEnabledModeMethod, mode);
     }
 
-    public bool SyncSession(GhostAndroidSessionSnapshot session)
+    public override bool SyncSession(ExternalGhostSessionSnapshot session)
     {
         if (!IsAvailable)
             return false;
@@ -123,56 +72,43 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
         return CallStaticBoolWithString(_syncSessionJsonMethod, json);
     }
 
-    public GhostAndroidTapPeek PeekTap()
+    public override ExternalGhostTapPeek PeekTap()
     {
         if (!IsAvailable)
-            return new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.Unavailable);
+            return new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Unavailable);
         if (
             !TryCallStaticBoolean(_isLoadedMethod, out var loaded)
             || !loaded
             || !TryCallStaticString(_peekTapJsonMethod, out var rawJson)
         )
         {
-            return new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.Unavailable);
+            return new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Unavailable);
         }
         if (string.IsNullOrWhiteSpace(rawJson))
-            return new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.None);
+            return new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.None);
         var parsed = ParseTapJson(rawJson);
         return parsed == null
-            ? new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.None)
-            : new GhostAndroidTapPeek(GhostAndroidTapPeekStatus.Present, parsed);
+            ? new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.None)
+            : new ExternalGhostTapPeek(ExternalGhostTapPeekStatus.Present, parsed);
     }
 
-    public bool TryAckTap(string tapId)
+    public override bool TryAckTap(string tapId)
     {
         if (!IsAvailable || string.IsNullOrWhiteSpace(tapId))
             return false;
         return CallStaticBoolWithString(_ackTapMethod, tapId.Trim());
     }
 
-    internal static GhostPushUiState MapUiStateCode(int code) =>
-        code switch
-        {
-            1 => GhostPushUiState.SignInRequired,
-            2 => GhostPushUiState.Enabling,
-            3 => GhostPushUiState.Disabling,
-            4 => GhostPushUiState.ConflictOtherDevice,
-            5 => GhostPushUiState.PermissionDenied,
-            6 => GhostPushUiState.Enabled,
-            7 => GhostPushUiState.Disabled,
-            _ => GhostPushUiState.Unavailable,
-        };
-
-    internal static string SerializeSessionJson(GhostAndroidSessionSnapshot session)
+    internal static string SerializeSessionJson(ExternalGhostSessionSnapshot session)
     {
         var state = session.Kind switch
         {
-            GhostAndroidSessionKind.SignedIn => "signed_in",
-            GhostAndroidSessionKind.SignedOut => "signed_out",
+            ExternalGhostSessionKind.SignedIn => "signed_in",
+            ExternalGhostSessionKind.SignedOut => "signed_out",
             _ => "unavailable",
         };
         var obj = new JObject { ["state"] = state };
-        if (session.Kind == GhostAndroidSessionKind.SignedIn)
+        if (session.Kind == ExternalGhostSessionKind.SignedIn)
         {
             obj["account_id"] = session.AccountId?.Trim() ?? string.Empty;
             obj["game_token"] = session.GameToken?.Trim() ?? string.Empty;
@@ -187,7 +123,7 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
         return obj.ToString(Formatting.None);
     }
 
-    internal static GhostAndroidTap? ParseTapJson(string? json)
+    internal static ExternalGhostTap? ParseTapJson(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
             return null;
@@ -202,7 +138,7 @@ internal sealed class AndroidGhostPushBridge : IAndroidGhostPushBridge
                 || !GhostBattleSyncService.IsValidLocator(locator)
             )
                 return null;
-            return new GhostAndroidTap(
+            return new ExternalGhostTap(
                 tapId!,
                 locator!,
                 ReadNonEmptyString(obj, "account_id"),

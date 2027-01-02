@@ -683,14 +683,16 @@ public sealed class GhostLobbyNoticeTests : IDisposable
         Assert.Equal("1", controller.BadgeText);
 
         // Rejected click (e.g., player just opened Settings or started a run) MUST preserve unread!
-        var rejected = controller.ActivatePrimaryAction(_ => false);
+        var rejected = controller.PreparePrimaryAction(_ => false);
         Assert.Equal(GhostLobbyNoticeActionKind.None, rejected.Kind);
         Assert.True(controller.HasUnread);
         Assert.Equal("1", controller.BadgeText);
         Assert.Equal("cur-0", store.Load("acct-1").SeenCursor);
 
         // Accepted click returns ReplaySingle with account+generation and advances cursor.
-        var singleAction = controller.ActivatePrimaryAction(_ => true);
+        var singleAction = controller.PreparePrimaryAction(_ => true);
+        Assert.True(controller.HasUnread);
+        controller.CommitPrimaryAction(singleAction);
         Assert.Equal(GhostLobbyNoticeActionKind.ReplaySingle, singleAction.Kind);
         Assert.Equal("acct-1", singleAction.AccountId);
         Assert.Equal(controller.SessionGeneration, singleAction.SessionGeneration);

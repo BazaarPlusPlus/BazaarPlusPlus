@@ -486,27 +486,6 @@ public sealed class GhostBattleSyncService
         }
     }
 
-    public async Task<GhostBattleReplayDownloadResult> ResolveAndDownloadLocatorAsync(
-        string locator,
-        string replayDirectoryPath,
-        CancellationToken cancellationToken
-    )
-    {
-        // Preserve caller SynchronizationContext so DownloadReplayAsync reads game auth on the main thread.
-        var imported = await ResolveAndImportLocatorAsync(locator, cancellationToken);
-        if (!imported.Succeeded || string.IsNullOrEmpty(imported.LocalBattleId))
-            return Failure(
-                imported.Error ?? "ghost_resolve_failed",
-                HistoryPanelReplayReasonCode.GhostDownloadFailed,
-                imported.Exception
-            );
-        return await DownloadReplayAsync(
-            imported.LocalBattleId!,
-            replayDirectoryPath,
-            cancellationToken
-        );
-    }
-
     private async Task<GhostBattleSyncResult> QueryAndPersistAsync(
         string playerAccountId,
         BppGameAuthSnapshot? gameAuth,

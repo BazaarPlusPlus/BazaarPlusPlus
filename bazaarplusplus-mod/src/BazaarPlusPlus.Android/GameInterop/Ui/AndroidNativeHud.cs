@@ -291,4 +291,48 @@ internal static class AndroidNativeHud
             (top.y - bottom.y) * scale
         );
     }
+
+    internal static NativeHudState ReadFailClosed()
+    {
+        var hasPopup = true;
+        var inspecting = true;
+        var endOfRun = true;
+        var changingScene = true;
+        var covered = true;
+        try
+        {
+            hasPopup = HasPopup;
+        }
+        catch { }
+        try
+        {
+            // Read raw card inspection directly without the left-docked tooltip exemption used for run shortcuts.
+            inspecting = IsInspectingCard;
+        }
+        catch { }
+        try
+        {
+            endOfRun =
+                Il2CppTheBazaar.AppState.CurrentState is { } state
+                && Il2CppTheBazaar.DataExtensions.IsEndOfRunState(state);
+        }
+        catch { }
+        try
+        {
+            var loading =
+                Il2CppTheBazaar.Data.LoadingScreenController?.TryCast<Il2CppTheBazaar.LoadingScreenController>();
+            changingScene =
+                Il2Cpp.SceneLoader.IsTransitioning
+                || (loading != null && loading.isActiveAndEnabled && loading.FadeAlpha < 1f);
+        }
+        catch { }
+        try
+        {
+            covered =
+                Il2Cpp.SearchOpponentTransition.IsInTransition
+                || Il2CppTheBazaar.Data.NewDayTransitionController?.IsActive == true;
+        }
+        catch { }
+        return new NativeHudState(hasPopup, inspecting, endOfRun, changingScene, covered);
+    }
 }

@@ -77,6 +77,7 @@ public static class FullRunReplayHighlightCoordinator
 
 public interface IFullRunReplayHighlight
 {
+    bool IsVisible(FullRunReplayTargetHint hint);
     bool UpdateHint(FullRunReplayTargetHint? hint);
     void Clear();
 }
@@ -114,6 +115,27 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
 
     public bool UpdateHint(FullRunReplayTargetHint? hint) => Update(hint?.InstanceId, hint?.Kind);
 
+    public bool IsVisible(FullRunReplayTargetHint hint)
+    {
+        try
+        {
+            return adapter.IsCardAlive(ResolveTarget(hint.InstanceId, hint.Kind));
+        }
+        catch (Exception)
+        {
+            // The target may despawn during a scene change.
+            return false;
+        }
+    }
+
+    private TCard? ResolveTarget(string? targetInstanceId, FullRunReplayStepKind? kind) =>
+        kind switch
+        {
+            FullRunReplayStepKind.Reroll => adapter.ResolveReroll(),
+            FullRunReplayStepKind.ExitState => adapter.ResolveExit(),
+            _ => adapter.ResolveLiveCard(targetInstanceId!),
+        };
+
     private bool Update(string? targetInstanceId, FullRunReplayStepKind? kind)
     {
         var button = kind is FullRunReplayStepKind.Reroll or FullRunReplayStepKind.ExitState;
@@ -123,12 +145,7 @@ public sealed class FullRunReplayHighlightCoordinator<TCard, TEncounterVfx, TCar
             return false;
         }
 
-        var liveCard = kind switch
-        {
-            FullRunReplayStepKind.Reroll => adapter.ResolveReroll(),
-            FullRunReplayStepKind.ExitState => adapter.ResolveExit(),
-            _ => adapter.ResolveLiveCard(targetInstanceId!),
-        };
+        var liveCard = ResolveTarget(targetInstanceId, kind);
         if (liveCard == null)
         {
             Clear();

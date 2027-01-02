@@ -1,4 +1,3 @@
-import { toHex } from '../bundle/hex';
 import { isZeroUuid, validBundleId, validIdentifier } from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
@@ -31,6 +30,14 @@ import {
   verifyGameAccountClaim
 } from './account-service';
 import {
+  readInstallationId,
+  readOptionalReplace,
+  readRevokeHash,
+  REVOKE_SECRET_MIN,
+  REVOKE_SECRET_MAX
+} from './ghost-grant';
+import {
+  accountHash,
   checkPresentedGhostSession,
   requireAttestation,
   parseBearerToken,
@@ -46,12 +53,7 @@ import {
 } from './push-crypto';
 
 const APNS_TOKEN_HEX = /^[0-9a-fA-F]{64,256}$/;
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 const LOCATOR_PATTERN = /^[A-Za-z0-9_-]{22}$/;
-const INSTALLATION_ID_MIN = 16;
-const INSTALLATION_ID_MAX = 64;
-const REVOKE_SECRET_MIN = 32;
-const REVOKE_SECRET_MAX = 128;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
@@ -81,13 +83,6 @@ export type EnqueueGhostNotificationResult =
         | 'self_battle'
         | 'expired';
     };
-
-async function accountHash(accountId: string): Promise<string> {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', encoder.encode(accountId))
-  );
-  return toHex(bytes.subarray(0, 8));
-}
 
 export function requirePushTokenSecret(env: Env): string {
   const secret = readPushTokenSecret(env.PUSH_TOKEN_SECRET);
@@ -136,26 +131,6 @@ async function requireGhostSession(
   return verified.gameAccountId;
 }
 
-function readInstallationId(body: Record<string, unknown>): string {
-  const value = body.installation_id;
-  if (typeof value !== 'string') {
-    throw apiError('invalid_body', 'installation_id must be a string', {
-      details: { field: 'installation_id' }
-    });
-  }
-  const trimmed = value.trim();
-  if (
-    trimmed.length < INSTALLATION_ID_MIN ||
-    trimmed.length > INSTALLATION_ID_MAX ||
-    !validIdentifier(trimmed)
-  ) {
-    throw apiError('invalid_body', 'installation_id is invalid', {
-      details: { field: 'installation_id' }
-    });
-  }
-  return trimmed;
-}
-
 function readApnsToken(body: Record<string, unknown>): string {
   const value = body.apns_token;
   if (typeof value !== 'string') {
@@ -170,26 +145,6 @@ function readApnsToken(body: Record<string, unknown>): string {
     });
   }
   return trimmed.toLowerCase();
-}
-
-function readRevokeHash(body: Record<string, unknown>): string {
-  const value = body.revoke_hash;
-  if (typeof value !== 'string' || !SHA256_HEX.test(value)) {
-    throw apiError('invalid_body', 'revoke_hash is invalid', {
-      details: { field: 'revoke_hash' }
-    });
-  }
-  return value;
-}
-
-function readOptionalReplace(body: Record<string, unknown>): boolean {
-  if (body.replace === undefined) return false;
-  if (typeof body.replace !== 'boolean') {
-    throw apiError('invalid_body', 'replace must be a boolean', {
-      details: { field: 'replace' }
-    });
-  }
-  return body.replace;
 }
 
 async function encodeInboxCursor(

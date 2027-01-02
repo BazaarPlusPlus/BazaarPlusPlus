@@ -811,16 +811,11 @@ export const RunReviewPendingResponse = z
   .meta({ id: 'RunReviewPendingResponse' });
 export type RunReviewPendingResponse = z.infer<typeof RunReviewPendingResponse>;
 
-export const ReviewAchievementsResponse = z
-  .strictObject({
-    totalReviewed: z.int().min(0),
-    titles: z.record(z.string(), z.int().positive()),
-    badges: z.record(z.string(), z.int().positive())
-  })
-  .meta({ id: 'ReviewAchievementsResponse' });
-export type ReviewAchievementsResponse = z.infer<
-  typeof ReviewAchievementsResponse
->;
+export interface ReviewAchievementsResponse {
+  totalReviewed: number;
+  titles: Record<string, number>;
+  badges: Record<string, number>;
+}
 
 export const ReviewShareId = z.string().regex(/^[0-9A-Za-z]{8,16}$/);
 // Owner and shared reads expose the same gameplay fields.

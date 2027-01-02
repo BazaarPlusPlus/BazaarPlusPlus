@@ -1,5 +1,4 @@
-import { toHex } from '../bundle/hex';
-import { isZeroUuid, validIdentifier } from '../bundle/manifest';
+import { isZeroUuid } from '../bundle/manifest';
 import type { Env } from '../env';
 import { apiError } from '../errors';
 import {
@@ -24,19 +23,25 @@ import {
   requireCodeSecret,
   verifyGameAccountClaim
 } from './account-service';
-import { checkPresentedGhostSession, parseBearerToken } from './ghost-session';
+import {
+  readInstallationId,
+  readOptionalReplace,
+  readRevokeHash,
+  REVOKE_SECRET_MIN,
+  REVOKE_SECRET_MAX
+} from './ghost-grant';
+import {
+  accountHash,
+  checkPresentedGhostSession,
+  parseBearerToken
+} from './ghost-session';
 import { generateGrantGeneration } from './push-crypto';
 
 export const POLL_TOKEN_PREFIX = 'bppp1.';
 const POLL_TOKEN_PATTERN = /^bppp1\.[A-Za-z0-9_-]{43}$/;
 const POLL_CURSOR_PATTERN = /^p1\.(0|[1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/;
 const POLL_CURSOR_DOMAIN = 'bpp-ghost-poll-cursor:v1';
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 const GENERATION_PATTERN = /^[A-Za-z0-9_-]{22}$/;
-const INSTALLATION_ID_MIN = 16;
-const INSTALLATION_ID_MAX = 64;
-const REVOKE_SECRET_MIN = 32;
-const REVOKE_SECRET_MAX = 128;
 
 const encoder = new TextEncoder();
 
@@ -48,13 +53,6 @@ function generatePollToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return `${POLL_TOKEN_PREFIX}${toBase64Url(bytes)}`;
-}
-
-async function accountHash(accountId: string): Promise<string> {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', encoder.encode(accountId))
-  );
-  return toHex(bytes.subarray(0, 8));
 }
 
 async function deriveCursorKey(secret: string): Promise<CryptoKey> {
@@ -153,36 +151,6 @@ export async function decodePollCursor(
   return seq;
 }
 
-function readInstallationId(body: Record<string, unknown>): string {
-  const value = body.installation_id;
-  if (typeof value !== 'string') {
-    throw apiError('invalid_body', 'installation_id must be a string', {
-      details: { field: 'installation_id' }
-    });
-  }
-  const trimmed = value.trim();
-  if (
-    trimmed.length < INSTALLATION_ID_MIN ||
-    trimmed.length > INSTALLATION_ID_MAX ||
-    !validIdentifier(trimmed)
-  ) {
-    throw apiError('invalid_body', 'installation_id is invalid', {
-      details: { field: 'installation_id' }
-    });
-  }
-  return trimmed;
-}
-
-function readRevokeHash(body: Record<string, unknown>): string {
-  const value = body.revoke_hash;
-  if (typeof value !== 'string' || !SHA256_HEX.test(value)) {
-    throw apiError('invalid_body', 'revoke_hash is invalid', {
-      details: { field: 'revoke_hash' }
-    });
-  }
-  return value;
-}
-
 export type GhostPollSlot = 'android' | 'desktop';
 
 function readOptionalPollSlot(
@@ -196,16 +164,6 @@ function readOptionalPollSlot(
   throw apiError('invalid_body', 'slot must be android or desktop', {
     details: { field: 'slot' }
   });
-}
-
-function readOptionalReplace(body: Record<string, unknown>): boolean {
-  if (body.replace === undefined) return false;
-  if (typeof body.replace !== 'boolean') {
-    throw apiError('invalid_body', 'replace must be a boolean', {
-      details: { field: 'replace' }
-    });
-  }
-  return body.replace;
 }
 
 function readOptionalExpectedGeneration(

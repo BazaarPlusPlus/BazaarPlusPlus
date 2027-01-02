@@ -39,7 +39,7 @@ export type ParsedBearerToken =
   | { readonly present: false }
   | { readonly present: true; readonly token: string | null };
 
-async function accountHash(accountId: string): Promise<string> {
+export async function accountHash(accountId: string): Promise<string> {
   const bytes = new Uint8Array(
     await crypto.subtle.digest('SHA-256', encoder.encode(accountId))
   );

@@ -19,7 +19,7 @@ namespace BazaarPlusPlus.Game.FullRunReplay;
 internal sealed class DesktopFullRunReplayHud(
     FullRunReplaySession session,
     Func<Task> exit,
-    Func<FullRunReplayTargetHint?, bool> updateNativeHighlight
+    IFullRunReplayHighlight highlight
 ) : IFullRunReplayHud
 {
     internal const int FallbackSortingOrder = 145;
@@ -76,7 +76,7 @@ internal sealed class DesktopFullRunReplayHud(
         if (snapshot.CurrentStep == null || snapshot.Phase is Idle or Exiting)
         {
             CancelInput();
-            updateNativeHighlight(null);
+            highlight.UpdateHint(null);
             return;
         }
         DesktopNativeSkin.Request();
@@ -131,11 +131,8 @@ internal sealed class DesktopFullRunReplayHud(
 
     private void RefreshCard(FullRunReplayHudSnapshot snapshot)
     {
-        var hint = transport.Study.TargetHint(
-            _chinese,
-            DesktopFullRunReplayHighlightAdapter.IsVisible
-        );
-        updateNativeHighlight(hint);
+        var hint = transport.Study.TargetHint(_chinese, highlight.IsVisible);
+        highlight.UpdateHint(hint);
         card.Tick(snapshot, hint);
         PlaceCard();
     }
@@ -365,7 +362,7 @@ internal sealed class DesktopFullRunReplayHud(
 
     public void Dispose()
     {
-        updateNativeHighlight(null);
+        highlight.UpdateHint(null);
         CancelInput();
         dragPill = null;
         if (_root != null)

@@ -5,30 +5,8 @@ using BepInEx.Bootstrap;
 
 namespace BazaarPlusPlus.Host;
 
-internal static class MonoIntegrity
+internal static partial class MonoIntegrity
 {
-    internal static readonly string[] Plugins =
-    [
-        "BazaarPlusPlus.dll",
-        "BazaarPlusPlus.Core.dll",
-        "BazaarPlusPlus.ModApi.dll",
-        "BazaarPlusPlus.Storage.dll",
-        "BazaarPlusPlus.version",
-        "BazaarPlusPlus.history-database.json",
-        "BazaarPlusPlus.managed-manifest.txt",
-        "BazaarPlusPlus.managed-manifest.txt.minisig",
-        "Microsoft.Data.Sqlite.dll",
-        "SQLitePCLRaw.batteries_v2.dll",
-        "SQLitePCLRaw.core.dll",
-        "SQLitePCLRaw.provider.e_sqlite3.dll",
-        "libe_sqlite3.dylib",
-        "e_sqlite3.dll",
-        "libBppMacAudio.dylib",
-        "BppAttest.dll",
-        "libBppAttest.dylib",
-    ];
-    internal static readonly string[] Patchers = ["BazaarPlusPlus.Updater.dll"];
-
     internal static EnvironmentIntegrityProbe Desktop() =>
         new(
             HostPlatformKey.Current ?? "desktop",

@@ -287,6 +287,10 @@ const RELEASE_INPUTS: [string, string[]][] = [
   ['release/test-support/', ['release']],
   ['release/payload.json', ['release', 'mod', 'mod-windows', 'installer']],
   ['release/generated/Payload.targets', ['release', 'mod', 'mod-windows']],
+  [
+    'release/generated/IntegrityAllowlists.g.cs',
+    ['release', 'mod', 'mod-windows']
+  ],
   ['release/downloads.ts', ['release', 'bot', 'site', 'installer', 'mod']],
   ...[
     'release/manifest.ts',

@@ -245,6 +245,7 @@ function fixture() {
     'VERSION',
     'release/payload.json',
     'release/generated/Payload.targets',
+    'release/generated/IntegrityAllowlists.g.cs',
     'bazaarplusplus-mod/src/BazaarPlusPlus.Storage/BazaarPlusPlus.history-database.json'
   ])
     write(

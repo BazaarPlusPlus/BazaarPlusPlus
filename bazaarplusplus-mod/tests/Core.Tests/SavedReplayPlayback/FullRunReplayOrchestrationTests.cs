@@ -194,7 +194,7 @@ public sealed partial class FullRunReplayTests
         if (action == "next")
             await session.StepNextAsync();
         else if (action == "rewind")
-            await session.StepPreviousAsync();
+            await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
         else
             await runtime.Exit();
         Assert.False(status.HasCompletedCombatPlayback);
@@ -567,7 +567,7 @@ public sealed partial class FullRunReplayTests
         Assert.False(runtime.Host.StorageOpen);
         await runtime.Host.SyncStorageAsync(move);
         runtime.Events.Clear();
-        await session.StepPreviousAsync();
+        await session.JumpToStepAsync(session.Snapshot.CurrentIndex - 1);
         Assert.False(runtime.Host.StorageOpen);
         Assert.Equal(["clear", "close stash", "snapshot", "reset"], runtime.Events.Take(4));
         await session.StepNextAsync();
@@ -625,6 +625,8 @@ public sealed partial class FullRunReplayTests
     private sealed class HighlightLog : IFullRunReplayHighlight
     {
         public List<string> Events { get; } = [];
+
+        public bool IsVisible(FullRunReplayTargetHint hint) => false;
 
         public bool UpdateHint(FullRunReplayTargetHint? hint) => false;
 
