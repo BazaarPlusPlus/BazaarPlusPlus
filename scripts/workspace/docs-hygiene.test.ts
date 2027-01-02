@@ -64,6 +64,14 @@ function headingAnchors(filePath: string): Set<string> {
 }
 
 describe('repo-wide documentation hygiene', () => {
+  test('generated artifacts and decompiled trees stay untracked', () => {
+    expect(
+      tracked.filter((file) =>
+        /(^|\/)(?:artifacts|decompiled(?:-v[^/]*)?)\//.test(file)
+      )
+    ).toEqual([]);
+  });
+
   test('the iOS Mono patch series is ordered, tracked and documented', () => {
     const dir = 'bazaarplusplus-ios/runtime/mono/patches';
     const read = (name: string) =>
