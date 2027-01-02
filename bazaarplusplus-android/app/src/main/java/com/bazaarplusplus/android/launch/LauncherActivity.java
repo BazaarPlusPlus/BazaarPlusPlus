@@ -405,7 +405,9 @@ public final class LauncherActivity extends Activity implements LauncherSession.
         for (Announcements.Release release : releases) {
             if (body.length() > 0) body.append("\n\n");
             body.append(getString(R.string.version_value, release.version())).append(" · ")
-                    .append(release.publishedAt()).append("\n").append(localized(release.headline()));
+                    .append(release.publishedAt());
+            String headline = release.headline() == null ? "" : localized(release.headline());
+            if (!headline.isEmpty()) body.append("\n").append(headline);
             appendBullets(body, R.string.release_added, release.added());
             appendBullets(body, R.string.release_fixed, release.fixed());
             appendBullets(body, R.string.release_improved, release.improved());

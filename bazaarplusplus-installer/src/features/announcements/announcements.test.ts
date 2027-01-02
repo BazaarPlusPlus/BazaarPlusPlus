@@ -60,6 +60,7 @@ it('rejects broken documents and wrong types without coercion', () => {
       { dismissible: 'true' },
       { platforms: ['other'] },
       { title: { zh: 3, en: 'x' } },
+      { title: { zh: '维护', en: 123 } },
       { startsAt: 'never' },
       { maxAppVersion: '06.1.2' }
     ].map((fields) => ({ notices: [{ ...notice, ...fields }] }))
@@ -195,4 +196,57 @@ it('caches only validated responses and times out after five seconds', async () 
   const pending = fetchAnnouncements();
   await vi.advanceTimersByTimeAsync(5000);
   expect(await pending).toEqual(parse());
+});
+
+it('falls back to Chinese for missing and null English text', () => {
+  const feed = parse({
+    notices: [
+      { ...notice, title: { zh: '维护' }, body: { zh: '稍后', en: null } }
+    ],
+    releases: [
+      {
+        ...release,
+        headline: { zh: '改进' },
+        sections: { added: [{ zh: '登录' }] }
+      }
+    ]
+  });
+  expect(resolveText(feed.notices[0].title, 'en')).toBe('维护');
+  expect(resolveText(feed.notices[0].body, 'en')).toBe('稍后');
+  expect(resolveText(feed.releases[0].headline!, 'en')).toBe('改进');
+  expect(resolveText(feed.releases[0].sections.added[0], 'en')).toBe('登录');
+});
+
+it.each([undefined, null])(
+  'keeps shared bullets with headline %s',
+  (headline) => {
+    const feed = parse({
+      releases: [
+        {
+          ...release,
+          headline,
+          sections: { added: [{ ...title, platforms: null }], fixed: null }
+        }
+      ]
+    });
+    const [entry] = releasesFor(feed, 'windows');
+    expect(entry.headline).toBeNull();
+    expect(entry.sections.added).toEqual([title]);
+    expect(entry.sections.fixed).toEqual([]);
+  }
+);
+
+it('respects timestamp offsets across midnight', () => {
+  const feed = parse({
+    updatedAt: '2027-01-02T22:15:00+08:00',
+    notices: [
+      {
+        ...notice,
+        startsAt: '2027-01-02T23:00:00+08:00',
+        expiresAt: '2027-01-03T01:30:00+08:00'
+      }
+    ]
+  });
+  expect(feed.notices[0].startsAt).toBe(now);
+  expect(feed.notices[0].expiresAt).toBe(Date.parse('2027-01-02T17:30:00Z'));
 });

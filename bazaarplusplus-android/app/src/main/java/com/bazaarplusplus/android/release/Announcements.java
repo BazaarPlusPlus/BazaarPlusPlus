@@ -8,6 +8,7 @@ import org.json.JSONTokener;
 import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -88,7 +89,7 @@ public final class Announcements {
             JSONTokener input = new JSONTokener(json);
             JSONObject root = new JSONObject(input);
             if (input.nextClean() != 0 || StrictJson.integer(root, "schemaVersion") != 1) return null;
-            Instant.parse(StrictJson.string(root, "updatedAt"));
+            OffsetDateTime.parse(StrictJson.string(root, "updatedAt")).toInstant();
             List<Notice> notices = new ArrayList<>();
             JSONArray items = root.getJSONArray("notices");
             for (int i = 0; i < items.length(); i++) {
@@ -102,8 +103,8 @@ public final class Announcements {
                 Notice notice = new Notice(StrictJson.string(n, "id"), severity,
                         n.isNull("minAppVersion") ? null : StrictJson.version(n, "minAppVersion"),
                         n.isNull("maxAppVersion") ? null : StrictJson.version(n, "maxAppVersion"),
-                        n.isNull("startsAt") ? null : Instant.parse(StrictJson.string(n, "startsAt")),
-                        n.isNull("expiresAt") ? null : Instant.parse(StrictJson.string(n, "expiresAt")),
+                        n.isNull("startsAt") ? null : OffsetDateTime.parse(StrictJson.string(n, "startsAt")).toInstant(),
+                        n.isNull("expiresAt") ? null : OffsetDateTime.parse(StrictJson.string(n, "expiresAt")).toInstant(),
                         StrictJson.bool(n, "dismissible"), text(n.getJSONObject("title")),
                         text(n.getJSONObject("body")), action(n));
                 if (android(n)) notices.add(notice);
@@ -114,7 +115,8 @@ public final class Announcements {
                 JSONObject r = history.getJSONObject(i);
                 JSONObject sections = r.getJSONObject("sections");
                 Release release = new Release(StrictJson.version(r, "version"),
-                        LocalDate.parse(StrictJson.string(r, "publishedAt")).toString(), text(r.getJSONObject("headline")),
+                        LocalDate.parse(StrictJson.string(r, "publishedAt")).toString(),
+                        r.isNull("headline") ? null : text(r.getJSONObject("headline")),
                         bullets(sections, "added"), bullets(sections, "fixed"), bullets(sections, "improved"));
                 if (android(r)) releases.add(release);
             }
@@ -139,8 +141,10 @@ public final class Announcements {
     }
 
     private static LocalizedText text(JSONObject value) throws MalformedReleaseException {
+        String zh = StrictJson.string(value, "zh");
+        if (value.isNull("en")) return new LocalizedText(zh, "");
         if (!(value.opt("en") instanceof String en)) throw new MalformedReleaseException("en");
-        return new LocalizedText(StrictJson.string(value, "zh"), en);
+        return new LocalizedText(zh, en);
     }
 
     private static Action action(JSONObject n) throws JSONException, MalformedReleaseException {
@@ -158,11 +162,11 @@ public final class Announcements {
 
     private static List<Bullet> bullets(JSONObject sections, String key) throws JSONException, MalformedReleaseException {
         List<Bullet> result = new ArrayList<>();
-        if (!sections.has(key)) return result;
+        if (sections.isNull(key)) return result;
         JSONArray items = sections.getJSONArray(key);
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.getJSONObject(i);
-            if (!item.has("platforms") || android(item)) result.add(new Bullet(text(item)));
+            if (item.isNull("platforms") || android(item)) result.add(new Bullet(text(item)));
         }
         return result;
     }

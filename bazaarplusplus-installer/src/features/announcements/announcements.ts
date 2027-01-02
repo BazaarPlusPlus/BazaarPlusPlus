@@ -6,7 +6,7 @@ export type Release = {
   version: string;
   publishedAt: string;
   platforms: Platform[];
-  headline: LocalizedText;
+  headline: LocalizedText | null;
   sections: Record<(typeof sections)[number], Bullet[]>;
 };
 const priority = { urgent: 0, warn: 1, info: 2 };
@@ -64,8 +64,8 @@ function platforms(value: unknown) {
 }
 function localized(value: unknown) {
   const { zh, en } = object(value);
-  requireValid(typeof en === 'string');
-  return { zh: string(zh), en };
+  requireValid(en == null || typeof en === 'string');
+  return { zh: string(zh), en: en ?? '' };
 }
 function version(value: unknown) {
   const v = string(value);
@@ -119,11 +119,11 @@ function release(value: unknown): Release {
   const r = object(value);
   const s = object(r.sections);
   const bullets = (items: unknown) =>
-    list(items === undefined ? [] : items, (item) => {
+    list(items == null ? [] : items, (item) => {
       const p = object(item).platforms;
       return {
         ...localized(item),
-        platforms: p === undefined ? undefined : platforms(p)
+        platforms: p == null ? undefined : platforms(p)
       };
     });
   const publishedAt = string(r.publishedAt);
@@ -135,7 +135,7 @@ function release(value: unknown): Release {
     version: version(r.version),
     publishedAt,
     platforms: platforms(r.platforms),
-    headline: localized(r.headline),
+    headline: r.headline == null ? null : localized(r.headline),
     sections: {
       added: bullets(s.added),
       fixed: bullets(s.fixed),

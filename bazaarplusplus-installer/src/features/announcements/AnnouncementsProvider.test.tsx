@@ -25,7 +25,6 @@ vi.mock('../../api/commandClient', () => ({
 
 it('waits behind a confirmation, remembers both dismissals and keeps history available', async () => {
   const platforms = ['macos', 'windows'];
-  const headline = { zh: '改进', en: 'Smoother play' };
   const fetcher = vi.fn(async () =>
     Response.json({
       schemaVersion: 1,
@@ -45,7 +44,7 @@ it('waits behind a confirmation, remembers both dismissals and keeps history ava
           version: '6.11.3',
           publishedAt: '2027-01-02',
           platforms,
-          headline,
+          headline: null,
           sections: { fixed: [{ zh: '登录', en: 'Login' }] }
         }
       ]
@@ -98,6 +97,8 @@ it('waits behind a confirmation, remembers both dismissals and keeps history ava
     expect(document.querySelector('#whats-new-title')).toBeNull();
     expect(localStorage.getItem('lastSeenReleaseVersion')).toBeNull();
     await render(false);
+    expect(container.querySelector('article strong')).toBeNull();
+    expect(document.querySelector('dialog li')?.textContent).toBe('Login');
     expect(document.querySelector('#whats-new-title')?.textContent).toContain(
       '6.11.3'
     );

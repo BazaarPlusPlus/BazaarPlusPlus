@@ -52,6 +52,46 @@ public class AnnouncementsTest {
         return feed;
     }
 
+    @Test public void chineseOnlyTextFallsBackInEnglishAndRejectsNumbers() throws Exception {
+        JSONObject title = new JSONObject().put("zh", "维护");
+        JSONObject n = notice("a", "info").put("title", title)
+                .put("body", new JSONObject().put("zh", "稍后").put("en", JSONObject.NULL));
+        JSONObject r = release("6.10.2", "android").put("headline", new JSONObject().put("zh", "改进"))
+                .put("sections", new JSONObject().put("added", new JSONArray().put(new JSONObject().put("zh", "登录"))));
+        JSONObject json = root(n).put("releases", new JSONArray().put(r));
+        Announcements.Feed feed = parse(json);
+        Announcements.Notice notice = feed.notices().get(0);
+        Announcements.Release release = feed.releasesForAndroid().get(0);
+        assertEquals("维护", Announcements.resolveText(notice.title(), false));
+        assertEquals("稍后", Announcements.resolveText(notice.body(), false));
+        assertEquals("改进", Announcements.resolveText(release.headline(), false));
+        assertEquals("登录", Announcements.resolveText(release.added().get(0).text(), false));
+        title.put("en", 123);
+        assertNull(Announcements.parse(json.toString()));
+    }
+
+    @Test public void optionalHeadlineAndNullableSectionsKeepSharedBullets() throws Exception {
+        JSONObject r = release("6.10.2", "android").put("sections", new JSONObject()
+                .put("fixed", JSONObject.NULL)
+                .put("added", new JSONArray().put(text("Shared").put("platforms", JSONObject.NULL))));
+        r.remove("headline");
+        JSONObject json = root().put("releases", new JSONArray().put(r));
+        assertNull(parse(json).releasesForAndroid().get(0).headline());
+        r.put("headline", JSONObject.NULL);
+        Announcements.Release release = parse(json).releasesForAndroid().get(0);
+        assertNull(release.headline());
+        assertTrue(release.fixed().isEmpty());
+        assertEquals("Shared", release.added().get(0).text().en());
+    }
+
+    @Test public void timestampsRespectOffsetsAcrossMidnight() throws Exception {
+        JSONObject n = notice("a", "warn").put("startsAt", "2027-01-02T23:00:00+08:00")
+                .put("expiresAt", "2027-01-03T01:30:00+08:00");
+        Announcements.Notice parsed = parse(root(n).put("updatedAt", "2027-01-02T22:15:00+08:00")).notices().get(0);
+        assertEquals(NOW, parsed.start());
+        assertEquals(Instant.parse("2027-01-02T17:30:00Z"), parsed.expiry());
+    }
+
     @Test public void cacheSurvivesOfflineAndRejectedResponses() throws Exception {
         File file = Files.createTempFile("announcements", ".json").toFile();
         try {

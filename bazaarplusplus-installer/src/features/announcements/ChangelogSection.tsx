@@ -5,9 +5,10 @@ import { useAnnouncements } from './useAnnouncements';
 
 export function ReleaseNotes({ release }: { release: Release }) {
   const { locale, t } = useI18n();
+  const headline = release.headline && resolveText(release.headline, locale);
   return (
     <div className="flex flex-col gap-3 bpp-selectable">
-      <strong>{resolveText(release.headline, locale)}</strong>
+      {headline && <strong>{headline}</strong>}
       {sections.map(
         (section) =>
           release.sections[section].length > 0 && (
