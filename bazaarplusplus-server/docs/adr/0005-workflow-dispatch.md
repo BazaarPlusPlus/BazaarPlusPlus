@@ -5,7 +5,7 @@ Date: 2026-11-23
 
 ## Context
 
-`.github/workflows/daily-report.yml` must send the previous UTC day's report at about 10:00 Beijing time. Its own `on.schedule` (`50 1 * * *`) started between 08:05 and 09:50 UTC on every run from 2026-11-09 to 2026-11-23, so the groups got the report six to eight hours late. GitHub runs schedules on a best-effort basis; the hourly `analyzer.yml` schedule fires three or four times a day for the same reason. Cloudflare Cron Triggers have started this Worker's D1 retention on schedule, and the Worker already has one.
+`.github/workflows/daily-report.yml` must send the previous UTC day's report at about 10:00 Beijing time. GitHub runs schedules on a best-effort basis: over two weeks, a 01:50 UTC `on.schedule` started six to eight hours late every day, and an hourly one fired three or four times a day. Cloudflare Cron Triggers start this Worker's D1 retention on time.
 
 An analyzer run costs about two and a half minutes of setup, restore, and mirror, plus intake that grows with the Source Hours since the last run: about 75 seconds after two hours, 280 seconds after seven, 540 seconds after eight and a half. The report waits for its own analyzer run, so a long gap before 01:50 UTC delays the report.
 
@@ -16,7 +16,7 @@ An analyzer run costs about two and a half minutes of setup, restore, and mirror
 - `0 1 * * *` and `0 12 * * *` start `analyzer.yml`. The 01:00 run seals the previous UTC day, so the report's analyzer run at 01:50 has about one Source Hour of intake; the 12:00 run caps the gap before 01:00 at thirteen hours.
 - `50 1 * * *` starts `daily-report.yml` with `send=report`. The workflow has no `on.schedule`, so GitHub's late run cannot send a second report.
 
-`scheduled` looks up `controller.cron`; the retention trigger never dispatches, and a dispatch trigger never prunes. `analyzer.yml` keeps its own GitHub schedule, now every three hours; its `analyzer-v6` concurrency group serializes the Worker's runs with GitHub's.
+`scheduled` looks up `controller.cron`; the retention trigger never dispatches, and a dispatch trigger never prunes. `analyzer.yml` keeps one daily GitHub schedule of its own; its `analyzer-v6` concurrency group serializes the Worker's runs with GitHub's.
 
 The token is the Worker secret `GITHUB_DISPATCH_TOKEN`: a fine-grained token for `BazaarPlusPlus/BazaarPlusPlus` only, with Actions read and write and nothing else. A missing token, a failed request, or a rejected request fails the invocation and logs `workflow.dispatch.failed` with the workflow, and the HTTP status when GitHub answered. There is no retry: a second dispatch after a lost response would send the report twice.
 

@@ -127,8 +127,8 @@ Android App 在已装游戏的全部 APK 里计算 `libil2cpp.so` 与 `global-me
 
 ## 否决的方案
 
-- **A：注入官方 APK，由 BPP 签名分发。** 6.2.5 之前曾这样做：把 LemonLoader、interop 与 Mods 注入官方 APK，由 BPP 签名后整包分发。因为代价太高而放弃：用户要先卸载官方版；游戏每更新一次，都要等 BPP 重新注入，再下载约 2.8 GB；每个版本在 R2 多存约 2.9 GB；注入只能在 Linux x64 上跑。注入版已装的副本不迁移数据，也收不到提示。
-- **兼容模式与预适配 interop。** Android App 首次发布前曾计划：游戏更新后、适配版本发布前，由 watch 工作流发布预适配 interop，用户可以主动选择用它启动；mod 关闭上传，把对局记成 History-Only Run。发布前就去掉了。它要 mod 在 Android 上带一套上传开关。Android Host 会成为 History-Only Run 的第二个写入方（另一个是 installer 的 V5 导入，[ADR 0006](0006-v6-data-root.md)），History 要为它特别显示，每次启动还要关闭遗留的 active 行。Android 发布密钥还要进 watch 工作流的签名 job。公开桶里也要长期留着不进平台清单的预适配记录。
+- **A：注入官方 APK，由 BPP 签名分发。** 6.2.5 之前这样做。代价太高：用户要先卸载官方版；游戏每更新一次，都要等 BPP 重新注入，再下载约 2.8 GB；每个版本在 R2 多存约 2.9 GB；注入只能在 Linux x64 上跑。注入版已装的副本不迁移数据，也收不到提示。
+- **兼容模式与预适配 interop。** 游戏更新后、适配版本发布前，由 watch 工作流发布预适配 interop，让用户主动选用。这要给 mod 加一套上传开关，让 Android Host 成为 History-Only Run 的另一个写入方，还要把 Android 发布密钥放进 watch 工作流，并在公开桶里长期保留不进平台清单的记录。
 - **游戏代码不同时也用最新发布的 interop 启动。** 模拟器上每次都在启动时闪退（[ADR 0016](0016-one-game-compatibility-rule.md)）。
 - **B2：直接用 FusionCore 与 BepInEx Fusion。** FusionCore 是 GPL-3.0，复制它的代码会让 Android App 也必须用 GPL。它用自己 fork 的 BepInEx，`BazaarPlusPlus.Android` 要从 MelonLoader API 迁过去，并跟着一个贡献者很少的上游走。
 - **B3：TAP-APIA 的路线。** 它在预编译的基线 APK 上改二进制 Manifest、追加 dex，不从源码构建，许可与源码状态都不清楚。MelonLoader 兼容层套在 BepInEx 上，两层加载器每次升级都可能断。它用前台服务、心跳和 wake lock 防止系统杀进程，更耗电。

@@ -10,8 +10,8 @@ using UnityEngine.UI;
 namespace BazaarPlusPlus.Game.Tooltips;
 
 /// <summary>
-/// The Mono host's item tooltip for the Mobile UI's preview switches on a mobile platform
-/// (ADR-0025): it reads the shown tooltip each frame. The upgrade preview is
+/// The Mono host's item tooltip for the Mobile UI's preview switches on a mobile platform:
+/// it reads the shown tooltip each frame. The upgrade preview is
 /// <see cref="TouchUpgradePreview"/>'s, which the desktop's tooltip patches read through
 /// <c>BppHotkeyService</c>; the enchantments are the Mobile UI's enchant preview's
 /// (<see cref="TouchEnchantPreviewHost.Preview"/>).

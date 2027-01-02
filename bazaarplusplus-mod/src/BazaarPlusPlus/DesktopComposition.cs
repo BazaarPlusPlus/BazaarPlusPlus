@@ -292,7 +292,7 @@ internal sealed class DesktopComposition : IDisposable
         var overlayPanelHostMount = new OverlayPanelHostMount();
         if (TouchPlatform.IsMobile)
         {
-            // Before any touch surface builds Mobile UI (ADR-0025).
+            // Before any touch surface builds Mobile UI.
             MobilePlatform.Install(new TouchMobilePlatform(() => overlayPanelHostMount.Host));
             var upgradePreview = TouchUpgradePreviewSetting.Bind(settingsStore);
             TouchUpgradePreview.Bind(

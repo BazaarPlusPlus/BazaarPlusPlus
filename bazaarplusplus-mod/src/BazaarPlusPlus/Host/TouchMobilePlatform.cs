@@ -18,13 +18,13 @@ using UnityEngine.UI;
 namespace BazaarPlusPlus.Host;
 
 /// <summary>
-/// The Mono host's Mobile Platform Port (ADR-0025), installed on a mobile platform only, on the
+/// The Mono host's Mobile Platform Port, installed on a mobile platform only, on the
 /// main thread. Unity's own synchronization context already carries the main thread, so the
 /// main-thread scope is empty and a pool-thread completion posts back through the context captured
 /// here; liveness, casts and listeners are plain Unity and C#; the native skin's sprites come from
 /// <see cref="TouchNativeArt"/>, and game reads from the host's own adapters. Overlay panels
 /// register with <see cref="DesktopOverlayPanels"/> without a toggle hotkey: a touch screen has
-/// no keyboard (ADR-0024).
+/// no keyboard.
 /// </summary>
 internal sealed class TouchMobilePlatform(Func<DesktopOverlayPanels?> overlayPanels)
     : IMobilePlatformPort

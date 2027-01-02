@@ -4,7 +4,7 @@ using TheBazaar.Utilities;
 namespace BazaarPlusPlus.GameInterop.Touch;
 
 /// <summary>
-/// Whether the game runs its mobile build's behaviour (ADR-0024). The game decides it from
+/// Whether the game runs its mobile build's behaviour. The game decides it from
 /// <c>Application.platform</c> (<see cref="ApplicationUtils.IsMobilePlatform"/>), so the Mac build
 /// on the iOS engine already takes its mobile branches; BPP follows the same answer.
 /// </summary>

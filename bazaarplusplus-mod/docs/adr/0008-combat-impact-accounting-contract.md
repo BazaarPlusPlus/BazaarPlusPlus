@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-Combat Impact used to place effect applications, activation observations, amounts, and durations beside native totals as if they formed one additive breakdown. Values had different dimensions and evidence bases, while failed attribution disappeared during projection.
+Effect applications, activation observations, amounts, and durations have different dimensions and evidence bases, so they do not form one additive breakdown beside native totals. A failed attribution must stay visible instead of disappearing during projection.
 
 ## Decision
 

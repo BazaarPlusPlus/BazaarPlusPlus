@@ -8,7 +8,7 @@ using UnityEngine.InputSystem.EnhancedTouch;
 namespace BazaarPlusPlus.Patches.Input;
 
 /// <summary>
-/// The cosmetics Collections shelf on a mobile platform (ADR-0024): the Mac build's
+/// The cosmetics Collections shelf on a mobile platform: the Mac build's
 /// <c>CollectionsShelfController.Update</c> reads only the mouse, so a finger never scrolls the
 /// shelf. The game's own <c>ProceedMobileDrag</c> reads the first touch instead, as the mobile
 /// build does; it needs Enhanced Touch, which the game enables only for its inspection views.

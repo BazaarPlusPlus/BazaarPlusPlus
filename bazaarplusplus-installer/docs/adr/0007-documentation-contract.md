@@ -2,7 +2,7 @@
 
 ## Context
 
-Current behavior, future work, historical material, and architectural rationale once appeared as peers. Agents had to read documents before knowing whether their claims were authoritative.
+When current behavior, future work, historical material, and architectural rationale sit side by side, an agent must read a document before knowing whether its claims are authoritative.
 
 ## Decision
 
@@ -12,13 +12,12 @@ Current behavior, future work, historical material, and architectural rationale 
 
 ## Rejected Alternatives
 
-- Keep current documents under `docs/truth/`. The current root already has an unambiguous meaning because every other lifecycle has its own location.
 - Add `docs/INDEX.md`. It would compete with the entry map and cache metadata owned elsewhere.
 - Put all current behavior in `GLOSSARY.md` or `AGENTS.md`. Always-loaded detail raises context cost and weakens topic triggers.
 - Archive pruned current documentation. Git retains deleted mechanics without presenting stale claims as current search results.
 - Cite line ranges instead of symbols. Unrelated insertions silently retarget a valid range.
-- Keep a per-document `last-verified` commit stamp and its reachability check. It taxed every code pull request with a hash refresh, forced merge commits so a branch-local stamp stayed reachable, and still proved nothing about the prose. It also failed on its own terms: at commit `7e49fc8` on `master`, `docs/install-reset.md` carried a stamp that a squash had already made unreachable, so the docs check reported a red tree over pure bookkeeping while every claim in the document was accurate.
-- Require `status` and `topic` frontmatter on current documents. `status: current` was constant, `topic` restated the filename, and topic uniqueness guarded a property no reader consults.
+- Keep a per-document `last-verified` commit stamp. It taxes every code pull request with a hash refresh, a squash merge makes the stamp unreachable, and it proves nothing about the prose.
+- Require `status` and `topic` frontmatter on current documents. Both would only restate the location and the filename.
 
 ## Consequences
 

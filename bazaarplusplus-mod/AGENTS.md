@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The mod (`just --list mod`). Read `docs/MEMORY.md` for silent runtime traps.
+The mod (`just --list mod`). Read `docs/MEMORY.md` for silent runtime traps, `docs/testing.md` before adding tests, and `docs/README.md` before adding or moving docs.
 
 - Deploy via `just mod::build --deploy` (macOS trampoline repair).
 - Core/Storage/ModApi changes also need `just mod::android-build` and `just mod::test-core`.

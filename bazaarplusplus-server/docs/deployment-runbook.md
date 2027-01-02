@@ -72,7 +72,7 @@ bun run wrangler secret put BUNDLE_SYNC_TOKEN
 bun run wrangler secret put BAZAARDB_DELIVERY_TOKEN
 ```
 
-Until they are set, signing and protected routes fail closed (`500 internal_error` or `503 storage_unavailable`). Mod 6.0 and later use V6, so players can encounter these errors during this window.
+Until they are set, signing and protected routes fail closed (`500 internal_error` or `503 storage_unavailable`). Players can see these errors until then.
 
 Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus/BazaarPlusPlus` only, with Actions read and write ([ADR 0005](adr/0005-workflow-dispatch.md)). Note its expiry date and rotate it before then; an expired token stops the daily report.
 
@@ -80,7 +80,7 @@ Set `GITHUB_DISPATCH_TOKEN` too: a fine-grained GitHub token for `BazaarPlusPlus
 bun run wrangler secret put GITHUB_DISPATCH_TOKEN
 ```
 
-BPP Accounts and Ghost discovery need `ACCOUNT_CODE_SECRET`, a random value of at least 16 characters after trimming surrounding whitespace. If the previous secret had surrounding whitespace, outstanding codes and sessions signed with that padding will need to be reissued. It signs Bind Codes, email codes, and Ghost session tokens; until it is set, `POST /account/bind`, the website routes that issue or check those codes, `POST /ghost-battles/session`, and authenticated `GET /ghost-battles` fail closed with `500 internal_error`. Rotating it invalidates every outstanding Bind Code, email code, and Ghost session at once. Account emails come from `ACCOUNT_EMAIL_FROM`, which defaults to `noreply@bazaarplusplus.com`.
+BPP Accounts and Ghost discovery need `ACCOUNT_CODE_SECRET`, a random value of at least 16 characters after trimming surrounding whitespace. It signs Bind Codes, email codes, and Ghost session tokens; until it is set, `POST /account/bind`, the website routes that issue or check those codes, `POST /ghost-battles/session`, and authenticated `GET /ghost-battles` fail closed with `500 internal_error`. Rotating it invalidates every outstanding Bind Code, email code, and Ghost session at once. Account emails come from `ACCOUNT_EMAIL_FROM`, which defaults to `noreply@bazaarplusplus.com`.
 
 ```sh
 bun run wrangler secret put ACCOUNT_CODE_SECRET
@@ -100,7 +100,7 @@ bun run wrangler secret put REVIEW_INGEST_TOKEN
 
 Verify the custom domain resolves only to `bazaarplusplus-mod-api-v6` and that the Worker has every Cron Trigger from `wrangler.toml`: `* * * * *` dispatches due APNs notifications, `*/15 * * * *` runs D1 retention, `0 1 * * *` and `0 12 * * *` dispatch `analyzer.yml`, and `50 1 * * *` dispatches `daily-report.yml`. Allow up to 15 minutes for trigger configuration to propagate.
 
-Set `BPP_BUNDLE_SYNC_TOKEN` in `bazaarplusplus-analyzer/.env` to the Worker's `BUNDLE_SYNC_TOKEN`. The analyzer already uses the V6 base URL. Send BazaarDB the [integration guide](bazaardb-integration.md) and, separately, the V6 delivery token for `GET /bazaardb/bundles`.
+Set `BPP_BUNDLE_SYNC_TOKEN` in `bazaarplusplus-analyzer/.env` to the Worker's `BUNDLE_SYNC_TOKEN`. Send BazaarDB the [integration guide](bazaardb-integration.md) and, separately, the V6 delivery token for `GET /bazaardb/bundles`.
 
 ## 5. Production smoke test
 
@@ -120,10 +120,7 @@ After deployment, use a generated Bundle from the checked-in V6 contract impleme
 12. Inject a D1 commit failure after a valid R2 PUT, then repeat the original `POST /bundles` and confirm the idempotent retry commits the R2-only object while preserving its R2 upload time.
 13. Confirm logs contain no service token, R2 secret, Bundle body, projection JSON, Screenshot bytes, or complete presigned URL.
 
-### Known consequences of a new deployment
-
-- **Empty Ghost pool.** Ghost discovery reads only this D1, which starts empty, and `bundle_uploaders` starts empty. 6.0 players see few Ghost Battles until about five days of 6.0 uploads accumulate.
-- **BazaarDB moves.** BazaarDB must page `GET /bazaardb/bundles` on `mod-api-v6.bazaarplusplus.com` with the V6 delivery token, keep its own cursor, and decode Bundle V6. Screenshot-bearing Bundles from 6.0 players are delivered only through V6.
+Ghost discovery reads only this D1, so a new database starts with an empty Ghost pool; it takes about five days of uploads to fill.
 
 ## 6. Post-deploy checks
 
@@ -254,15 +251,17 @@ requires recovery from an available D1 backup rather than a Worker rollback.
 
 Failure modes: without the secret the three routes return `500 internal_error` (logged as `web_api.http_error`); a site built with Cloudflare's test site key against the real secret gets `403 captcha_failed` for every visitor. Classified 4xx responses are not logged, so after the deploy sign in once on each host to confirm.
 
-## 9. Ghost Push rollout
+## 9. Ghost Push
 
-1. Production already has migration `0011_ghost_inbox_and_push_grants.sql` and secrets `PUSH_TOKEN_SECRET`, `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY_P8`. Verify these prerequisites and `ACCOUNT_CODE_SECRET` before enabling delivery in another environment.
-2. Before deploying the Android background polling routes (`/push/poll/register` and `/ghost-battles/inbox/poll`) and trilingual APNs `loc-key` alerts (`BPP_GHOST_PUSH_TITLE` / `BPP_GHOST_PUSH_BODY`), apply `0012_ghost_poll_grants.sql` on `bazaarplusplus-mod-api-v6-db` (`bun run wrangler d1 migrations apply bazaarplusplus-mod-api-v6-db --remote`, or dispatch `Delivery / Backend` with `target=server` and `apply_migrations=true`). `Delivery / Backend` fails closed before `wrangler deploy` if any remote D1 migration remains unapplied.
-3. Deploy with `APNS_PUSH_ENABLED = "true"` and the minute schedule `* * * * *` in both Wrangler and the governance registry. Confirm the production topic and APNs environment, and verify `POST /push/poll/register` with `{}` returns `400 invalid_body` rather than `404` or `500`.
-4. Upload a fresh eligible battle with a matching Ghost session. Check `ghost.push.gate` counts and confirm a registered receiver can resolve the notification after dispatch (on iOS via APNs, or on Android via `GET /ghost-battles/inbox/poll`). Without a grant, expect inbox delivery only. Investigate `ghost.push.enqueue_failed` separately from successful uploads.
-5. To pause APNs delivery, set `APNS_PUSH_ENABLED = "false"` and redeploy. Inbox creation and Android read-only inbox polling continue.
+Production runs with `APNS_PUSH_ENABLED = "true"`. In another environment:
 
-## Client attestation rollout
+1. Apply every migration in `migrations-v6/` (section 4), and set `ACCOUNT_CODE_SECRET`, `PUSH_TOKEN_SECRET`, `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY_P8`. `Delivery / Backend` fails closed before `wrangler deploy` if any remote D1 migration remains unapplied.
+2. Deploy with `APNS_PUSH_ENABLED = "true"` and the minute schedule `* * * * *` in both Wrangler and the governance registry. Confirm the production topic and APNs environment, and verify `POST /push/poll/register` with `{}` returns `400 invalid_body` rather than `404` or `500`.
+3. Upload a fresh eligible battle with a matching Ghost session. Check `ghost.push.gate` counts and confirm a registered receiver can resolve the notification after dispatch (on iOS via APNs, or on Android via `GET /ghost-battles/inbox/poll`). Without a grant, expect inbox delivery only. Investigate `ghost.push.enqueue_failed` separately from successful uploads.
+
+To pause APNs delivery, set `APNS_PUSH_ENABLED = "false"` and redeploy. Inbox creation and Android read-only inbox polling continue.
+
+## 10. Client attestation rollout
 
 1. Apply `0016_client_attestation.sql` to the main D1 database before deploying the Worker. Scheduled auth retention removes expired challenges. Registered App Attest keys persist across sessions.
 2. Keep `ATTEST_MODE = "shadow"` during rollout. Missing or empty values select shadow mode. Every other nonempty value enables enforcement, including typos.

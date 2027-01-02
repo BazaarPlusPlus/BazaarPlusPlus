@@ -4,15 +4,7 @@ Status: Accepted
 
 ## Context
 
-仓库此前没有任何 lint 或格式化工具，验证只有 `npm test` 和 `npm run typecheck`。同时 TypeScript 7 已发布，是 Go 原生移植版，`tsc --noEmit` 明显更快。
-
-两者存在硬冲突。TypeScript 7 的 npm 包不再导出 JS 编译器 API，`exports["."]` 只指向 `./lib/version.cjs`，其余是各平台原生二进制。`typescript-eslint` 通过 `require("typescript")` 取编译器 API，因此在 TS 7 下直接抛错拒绝启动：
-
-```
-typescript-eslint does not support TS 7.0.
-```
-
-这不是 peer range 滞后。截至决策时 `typescript-eslint` 的 `latest`（8.67.0）与 `canary` peer 均为 `typescript >=4.8.4 <6.1.0`，不存在支持 TS 7 的版本；上游跟踪见 typescript-eslint#10940，目标是 TS >=7.1。用别名安装 TS 6 也绕不过，因为解析入口是硬编码的 `require("typescript")`。
+TypeScript 7 是 Go 原生移植版，`tsc --noEmit` 明显更快，但它的 npm 包不再导出 JS 编译器 API。`typescript-eslint` 通过 `require("typescript")` 取这个 API，因此在 TS 7 下直接拒绝启动；这不是 peer range 滞后，用别名安装 TS 6 也绕不过。上游跟踪见 typescript-eslint#10940。
 
 因此在 ESLint 路线下，类型感知 lint 与 TypeScript 7 只能二选一。
 
@@ -43,5 +35,5 @@ lint 配置写在 `scripts/web/web-vite.ts` 的 `webLint`，site 的 `vite.confi
 
 - oxlint、oxfmt 和类型感知后端由 `vite-plus` 固定版本（根目录 [ADR 0017](../../../docs/adr/0017-vite-plus.md)）。
 - 放弃 typescript-eslint 的规则广度。若后续需要它独有的规则，需回退到 TypeScript 6，届时应新开 ADR 推翻本决策。
-- 首次接入 `oxfmt` 产生了一次性全量重排。此后由 `just site::check` 把关，本地 pre-commit 和 CI 都跑它。
+- 格式由 `just site::check` 把关，本地 pre-commit 和 CI 都跑它。
 - 关闭的规则清单是对本仓库既有写法的判断，不是通用建议；写法变化时应重新评估。

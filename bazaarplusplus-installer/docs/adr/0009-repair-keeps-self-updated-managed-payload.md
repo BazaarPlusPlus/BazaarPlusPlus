@@ -2,7 +2,7 @@
 
 ## Context
 
-The mod updates its own Managed Payload (root `GLOSSARY.md`, mod [ADR-0014](../../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)). The installed copy can therefore be newer than the one in the installer's bundled `BepInEx.zip`. Until now readiness required `BazaarPlusPlus.version` to equal the bundled version, and Repair extracted the whole bundled zip. Such an installer would report a self-updated mod as needing Repair, and Repair would write the older mod back. On the next start the mod would stage the newer release again, and the loop would repeat. [ADR-0002](0002-macos-launch-trampoline.md) defined Repair's final state as whatever the installer bundles.
+The mod updates its own Managed Payload (root `GLOSSARY.md`, mod [ADR-0014](../../../bazaarplusplus-mod/docs/adr/0014-managed-payload-self-update.md)). The installed copy can therefore be newer than the one in the installer's bundled `BepInEx.zip`. An installer that required `BazaarPlusPlus.version` to equal the bundled version would report a self-updated mod as needing Repair, and Repair would write the older mod back. On the next start the mod would stage the newer release again, and the loop would repeat.
 
 ## Decision
 
@@ -11,7 +11,7 @@ The mod updates its own Managed Payload (root `GLOSSARY.md`, mod [ADR-0014](../.
 - Repair never touches the Data Root, so a payload the mod has staged under `Updates/<version>/` stays there for the Updater.
 - The installer stays the only writer of native files, bootstrap files, the Updater, the macOS trampoline, and the signature repair of the application bundle.
 
-The release this installer bundles is the floor of the final state; a verified newer Managed Payload already on disk raises it. A newer release that is not yet on disk reaches the user through the installer's own updater ([ADR-0001](0001-in-app-updater.md)), which checks at startup, or through the mod's self-update. A desktop Platform Release Manifest names the installer's own version, so a newer one means a newer installer.
+The release this installer bundles is the floor of the final state; a verified newer Managed Payload already on disk raises it. A newer release that is not yet on disk reaches the user through the installer's own updater ([Updater](../updater.md)), which checks at startup, or through the mod's self-update. A desktop Platform Release Manifest names the installer's own version, so a newer one means a newer installer.
 
 ## Rejected Alternatives
 

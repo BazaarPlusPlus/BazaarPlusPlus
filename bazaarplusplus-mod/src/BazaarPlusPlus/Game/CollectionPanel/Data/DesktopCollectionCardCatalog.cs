@@ -4,8 +4,8 @@ using BazaarPlusPlus.Mobile.Collection;
 namespace BazaarPlusPlus.Game.CollectionPanel.Data;
 
 /// <summary>
-/// The Mono host's <see cref="ICollectionCardCatalog"/> for the touch Collection (ADR-0025
-/// decision 4), over the desktop's <see cref="CollectionCatalog"/>: the open panel steps it at the
+/// The Mono host's <see cref="ICollectionCardCatalog"/> for the touch Collection,
+/// over the desktop's <see cref="CollectionCatalog"/>: the open panel steps it at the
 /// shared waiting budget. Background slices check the clock after each template.
 /// </summary>
 internal sealed class DesktopCollectionCardCatalog(CollectionCatalog catalog)

@@ -43,7 +43,7 @@
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
-  <!-- The compiled host is loaded and the code that never calls into IL2CPP runs here (ADR-0016).
+  <!-- The compiled host is loaded and the code that never calls into IL2CPP runs here (docs/testing.md).
        Only the interop assembly that holds the card enums and Il2CppInterop.Runtime, which the
        host's replay types name, are copied beside the tests; the rest is compile-time metadata. -->
   <ItemGroup>

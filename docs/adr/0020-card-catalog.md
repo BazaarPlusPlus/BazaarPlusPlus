@@ -33,7 +33,7 @@ QQ 机器人的战绩图、网站的对局详情和图鉴、安装器的本地�
 
 - 导出器是 Rust crate `card-catalog`，位于 `bazaarplusplus-installer/src-tauri/card-catalog/`，是安装器 Cargo workspace 的成员。发布工作流经 `just installer::card-art` 运行它。安装器用它导出本机安装的游戏。
 - 它自己读 Unity 资源。UnityFS 资源包和 SerializedFile 按资源包内嵌的类型树解析，只支持 SerializedFile 格式 22 及以后。纹理用 `texture2ddecoder` 解码。Addressables 目录的解析也是自己写的。
-- 输出逐字节稳定，已发布的文件名才不变。这些规则继承自原来的 Python 导出器：
+- 输出逐字节稳定，已发布的文件名才不变。第一批文件由 Python 导出器发布，所以现在的导出器仍按它的规则编码：
   - 缩放照搬 Pillow 12 `libImaging/Resample.c` 的定点实现。
   - WebP 用 libwebp 1.6.0 和 Pillow 12 相同的参数编码，并经过 WebPMux。
   - JSON 按 Python `json.dumps(sort_keys=True, ensure_ascii=False, separators=(",", ":"))` 写出。浮点数按 Python `repr` 输出，取整按 Python `round`（.5 取偶数）。
@@ -67,14 +67,11 @@ QQ 机器人的战绩图、网站的对局详情和图鉴、安装器的本地�
 - 挂在 `steam-snapshot-channel.yml` 后面运行：提取失败时每小时重下约 1.5 GB，还会让快照工作流变红，掩盖登录失效等问题。
 - 每个物品、每种附魔烘焙一张图：按 1,428 个物品、16 种附魔估算，一套约 536 MiB，动画还要更多帧。
 - 只用 CSS 颜色和边框提示附魔：表达不了材质驱动的纹理位移和局部明暗。
-- Python 导出器：曾经由 `bazaarplusplus-bot/tools/card-art/` 的脚本（UnityPy、Pillow）导出，只在发布工作流里运行。安装器也要导出时放弃了它：
-  - 随安装器附带 Python 或打包后的导出程序，多一份运行时和一份代码，安装包大 30–40 MB。
-  - 用 PyO3 嵌入，仍要带 Python 运行时和原生扩展。导出时的崩溃和 3–4 GB 内存会直接影响安装器。
-  - 切换前，Python 和 Rust 的输出在同一 Steam build 上逐文件一致。
+- Python 导出器（UnityPy、Pillow）：发布工作流最初用它，安装器也要导出时放弃。随安装器附带 Python 或打包后的导出程序，安装包大 30–40 MB，还多一份代码；用 PyO3 嵌入，导出时的崩溃和 3–4 GB 内存会直接影响安装器。
 - 安装器从 CDN 下载素材：断网就没有卡图。
 - 在安装器主进程里导出：panic 会让安装器退出，内存峰值也留在安装器进程里。
 - 每次导出用一个新的空目录：游戏删掉的卡会失去卡图，导出期间也没有可用的目录。
-- 网站经 Worker 同源转发 `/card-art/`：曾经这样做，每个文件都算一次 Worker 调用。现在浏览器直接读 CDN，跨域头由上面的 Transform Rule 负责。
+- 网站经 Worker 同源转发 `/card-art/`：每个文件都算一次 Worker 调用。
 - 把小文件合并成容器文件（多个文件首尾相接，index 记录每个成员的位置）：
   - 一张附魔卡只读 1 到 5 张特效贴图。合并后每个页面都要读全部约 590 KB，第一个特效也要等整个文件。
   - 英雄图单独请求已经划算。

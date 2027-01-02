@@ -9,7 +9,7 @@ argument-hint: [version and platforms, e.g. 7.0.0 desktop | 6.9.8 android]
 
 Follow the exact release sequence in [docs/release.md](../../../docs/release.md#发布顺序). Do not skip verification gates, and do not change anything live (`promote`, `publish-announcements --upload`) without explicit user confirmation.
 
-`docs/release.md` is the single source of truth for invariants, R2 object keys, secret tables, and recovery rules. Check `bun release/cli.ts --help` for exact flags.
+`docs/release.md` is the single source of truth for invariants, R2 object keys, and recovery rules; `release/github-secrets.json` lists every secret. Check `bun release/cli.ts --help` for exact flags.
 
 ## 1. Confirm scope and preconditions
 
