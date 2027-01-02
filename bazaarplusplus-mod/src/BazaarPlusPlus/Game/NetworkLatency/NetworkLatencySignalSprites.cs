@@ -1,29 +1,9 @@
 #nullable enable
 using BazaarPlusPlus.GameInterop.NativeSkin;
+using BazaarPlusPlus.Mobile.Hud;
 using UnityEngine;
 
 namespace BazaarPlusPlus.Game.NetworkLatency;
-
-internal readonly record struct NetworkLatencySignalSet(
-    Sprite Halo,
-    Sprite Track,
-    Sprite Lit1,
-    Sprite Lit2,
-    Sprite Lit3,
-    Sprite ErrorHalo,
-    Sprite ErrorTrack,
-    Sprite ErrorMark
-)
-{
-    public Sprite? LitFor(int bars) =>
-        bars switch
-        {
-            1 => Lit1,
-            2 => Lit2,
-            >= 3 => Lit3,
-            _ => null,
-        };
-}
 
 internal static class NetworkLatencySignalSprites
 {
