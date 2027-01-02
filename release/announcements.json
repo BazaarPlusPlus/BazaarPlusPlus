@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2027-01-02T15:29:22Z",
+  "notices": [],
+  "releases": [
+    {
+      "version": "6.9.7",
+      "publishedAt": "2027-01-01",
+      "platforms": ["windows", "macos", "android"],
+      "headline": {
+        "zh": "游戏账号验证更稳定",
+        "en": "More reliable game account verification"
+      },
+      "sections": {
+        "fixed": [
+          {
+            "zh": "修复账号数据较多时可能无法完成验证的问题",
+            "en": "Fixed a verification failure for accounts with a lot of game data."
+          }
+        ]
+      }
+    },
+    {
+      "version": "6.9.6",
+      "publishedAt": "2027-01-01",
+      "platforms": ["windows", "macos", "android"],
+      "headline": {
+        "zh": "维护版本",
+        "en": "Maintenance release"
+      },
+      "sections": {
+        "improved": [
+          {
+            "zh": "版本号更新至 6.9.6，游戏功能与 6.9.5 相同",
+            "en": "Updated the version number to 6.9.6. Gameplay features are unchanged from 6.9.5."
+          }
+        ]
+      }
+    },
+    {
+      "version": "6.9.5",
+      "publishedAt": "2027-01-01",
+      "platforms": ["windows", "macos", "android"],
+      "headline": {
+        "zh": "版本号更容易核对",
+        "en": "Easier version checks"
+      },
+      "sections": {
+        "improved": [
+          {
+            "zh": "桌面和安卓统一使用简短的版本号",
+            "en": "Desktop and Android now use the same short version format."
+          }
+        ]
+      }
+    }
+  ]
+}

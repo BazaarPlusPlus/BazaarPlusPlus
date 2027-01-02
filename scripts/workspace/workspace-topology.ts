@@ -47,6 +47,7 @@ export function productOf(file: string) {
 // Product-owned contracts and the checks that consume them. A trailing slash
 // denotes a directory. Platform expansion stays with the CI policy.
 export const SHARED_INPUTS: [string, string[]][] = [
+  ['governance/announcements.ts', ['site', 'release']],
   [
     'governance/domain/heroes.json',
     ['ui', 'site', 'analyzer', 'bot', 'mod', 'release']

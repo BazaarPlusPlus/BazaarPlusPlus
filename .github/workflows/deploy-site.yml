@@ -16,6 +16,7 @@ on:
       - '!bazaarplusplus-site/**/*.md'
       - packages/ui/**
       - packages/runs/**
+      - governance/announcements.ts
       - release/downloads.ts
       - release/fixtures/latest/**
       - release/fixtures/game-status.json

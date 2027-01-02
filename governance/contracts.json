@@ -2,6 +2,17 @@
   "version": 1,
   "contracts": [
     {
+      "id": "C0-announcements",
+      "name": "Announcements Feed v1",
+      "tier": "C0",
+      "producer": "release/announcements.ts",
+      "consumers": ["installer", "android", "site"],
+      "schemaPaths": ["governance/announcements.ts"],
+      "fixturePaths": ["release/announcements.json"],
+      "compatibilitySla": "Backward compatible within schema version 1",
+      "rolloutOrder": "Expand -> publish -> observe -> contract"
+    },
+    {
       "id": "C0-ui-public-api",
       "name": "UI package exports and CSS custom properties",
       "tier": "C0",

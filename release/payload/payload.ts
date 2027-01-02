@@ -212,6 +212,7 @@ export function payloadPaths(
 
 // release-inputs.test.ts verifies these paths exist because missing inputs are skipped.
 export const PAYLOAD_TOOLING_INPUTS = [
+  'governance/announcements.ts',
   'scripts/workspace/git-command.ts',
   'packages/ui/catalog.ts',
   'packages/ui/src/catalog/index.ts',

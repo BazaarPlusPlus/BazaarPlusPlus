@@ -46,6 +46,7 @@ function fixture() {
     'README.md',
     'README_en.md',
     'release/payload.json',
+    'release/announcements.json',
     'release/generated/Payload.targets',
     'release/generated/IntegrityAllowlists.g.cs',
     GAME_LIBS_LOCK_PATH,
@@ -831,5 +832,26 @@ test.each([
   await expect(main(['check'], options)).rejects.toThrow(
     /Data Root BazaarPlusPlusV\d[\s\S]*installer reads BazaarPlusPlusV\d/
   );
+  expect(options.createStore).not.toHaveBeenCalled();
+});
+
+test('check and announcements commands reject invalid tracked data before any upload', async () => {
+  const options = fixture();
+  await main(['announcements', 'check'], options);
+  await main(['announcements', 'publish'], options);
+  await expect(
+    main(['announcements', 'check', '--upload'], options)
+  ).rejects.toThrow();
+  fs.writeFileSync(
+    path.join(options.workspaceRoot, 'release/announcements.json'),
+    '{}'
+  );
+  for (const args of [
+    ['check'],
+    ['announcements', 'check'],
+    ['announcements', 'publish', '--upload']
+  ]) {
+    await expect(main(args, options)).rejects.toThrow(/schemaVersion/);
+  }
   expect(options.createStore).not.toHaveBeenCalled();
 });

@@ -260,6 +260,11 @@ export type DownloadPageCopy = {
     linux: string;
     linkLabel: string;
   };
+  releaseNotes: string;
+  added: string;
+  fixed: string;
+  improved: string;
+  dismissNotice: string;
   desktopNoteTitle: string;
   noteParagraphs: string[];
 };
@@ -1140,6 +1145,11 @@ const zh: LocalizedSiteCopy = {
         'Linux / Steam Proton：社区维护，BPP 团队不提供支持，问题请到该 fork 的 Issues 反馈。',
       linkLabel: 'yceachan/BazaarPlusPlus'
     },
+    releaseNotes: '更新公告',
+    added: '新增',
+    fixed: '修复',
+    improved: '改进',
+    dismissNotice: '关闭公告',
     desktopNoteTitle: 'Windows 与 macOS 安装提示',
     noteParagraphs: [
       '安装或更新前请先退出游戏。已有版本可直接通过安装器更新或修复，无需先卸载，也不会删除本地数据。',
@@ -1889,6 +1899,11 @@ const en: LocalizedSiteCopy = {
         "Linux / Steam Proton: community-maintained. The BPP team doesn't support it; report problems on that fork's Issues.",
       linkLabel: 'yceachan/BazaarPlusPlus'
     },
+    releaseNotes: 'Release Notes',
+    added: 'Added',
+    fixed: 'Fixed',
+    improved: 'Improved',
+    dismissNotice: 'Dismiss notice',
     desktopNoteTitle: 'Windows and macOS install notes',
     noteParagraphs: [
       'Quit the game before installing or updating. Existing installs update or repair in place through the installer without uninstalling or deleting local data.',

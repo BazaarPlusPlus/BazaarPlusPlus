@@ -9,6 +9,12 @@ argument-hint: [release notes]
 
 `scripts/announce.ts` does the work; run it from the repository root. It sends through the shared client `scripts/qqbot/client.ts`, which reads the bot's AppID and AppSecret from `config.toml` `[qqbot]`; the `qqbot` profile injects them, so a `--send` run starts with `bun scripts/workspace.ts run qqbot --`. Every message it sends is public at once and cannot be recalled by this skill, so each send waits for the user's yes.
 
+## Shared feed
+
+Edit `release/announcements.json` and preview with `just release::publish-announcements`. Add `--upload` only to publish the validated feed and purge its CDN URL. Publishing does not send QQ messages.
+
+In steps 3–5, replace `--notes <file>` with `--from-announcements [version]` for the tracked Chinese notes (newest by default). The dry run prints the Markdown. Use `--platforms ''` for notes only. Check the version against the selected files before sending.
+
 ## Groups
 
 `scripts/qqbot/groups.json` lists the groups by name and `group_openid`:
