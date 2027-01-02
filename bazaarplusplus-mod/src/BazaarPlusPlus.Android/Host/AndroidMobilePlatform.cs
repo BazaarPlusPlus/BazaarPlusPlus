@@ -198,7 +198,8 @@ internal sealed class AndroidMobilePlatform(Func<AndroidOverlayPanels?> overlayP
             AndroidNativeHud.IsInspectingCard && !Patches.TooltipPositionPatch.AnyDockedLeft(),
             Il2CppTheBazaar.AppState.CurrentState is { } state
                 && Il2CppTheBazaar.DataExtensions.IsEndOfRunState(state),
-            AndroidNativeHud.IsChangingScene
+            AndroidNativeHud.IsChangingScene,
+            AndroidNativeHud.IsCoveredByTransition
         );
 
     public TouchPlayState PlayState() =>

@@ -61,6 +61,22 @@ internal static class TouchNativeHud
     public static bool IsInspectingCard =>
         TheBazaar.Data.TooltipParentComponent?.CardTooltipController?.CurrentCard != null;
 
+    public static bool IsCoveredByTransition
+    {
+        get
+        {
+            try
+            {
+                return global::SearchOpponentTransition.IsInTransition
+                    || TheBazaar.Data.NewDayTransitionController?.IsActive == true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>Whether a scene transition or loading screen currently covers the HUD.</summary>
     public static bool IsChangingScene
     {

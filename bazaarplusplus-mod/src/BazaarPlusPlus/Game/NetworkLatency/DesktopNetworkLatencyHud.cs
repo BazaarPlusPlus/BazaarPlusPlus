@@ -182,7 +182,8 @@ internal sealed class DesktopNetworkLatencyHud : MonoBehaviour
             TouchNativeHud.HasPopup,
             TouchNativeHud.IsInspectingCard,
             AppState.CurrentState is { } state && state.IsEndOfRunState(),
-            TouchNativeHud.IsChangingScene
+            TouchNativeHud.IsChangingScene,
+            TouchNativeHud.IsCoveredByTransition
         );
         var panelOpen = _overlayPanels?.Invoke()?.OpenPanelId != null;
 

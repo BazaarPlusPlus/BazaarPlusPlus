@@ -6,6 +6,33 @@ namespace SettingsDockCore.Tests;
 public sealed class HudVisibilityTests
 {
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void Scene_loads_and_in_scene_transitions_independently_hide_the_hud(
+        bool changingScene,
+        bool covered,
+        bool visible
+    )
+    {
+        var native = new NativeHudState(
+            HasPopup: false,
+            IsInspectingCard: false,
+            IsEndOfRun: false,
+            IsChangingScene: changingScene,
+            IsCoveredByTransition: covered
+        );
+
+        Assert.Equal(visible, HudVisibility.TouchCombatClock(native, false, true));
+        Assert.Equal(visible, HudVisibility.TouchShortcuts(native, false, false, true));
+        Assert.Equal(visible, HudVisibility.TouchNetworkLatency(native, false, true, true));
+        Assert.Equal(
+            visible,
+            HudVisibility.DesktopNetworkLatency(native, false, true, true, false)
+        );
+    }
+
+    [Theory]
     [InlineData(true, false, false, false)]
     [InlineData(false, true, false, false)]
     [InlineData(false, false, true, false)]
